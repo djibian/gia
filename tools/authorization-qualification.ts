@@ -12,6 +12,9 @@ const imagePrefix = "gristlabs/grist-oss:";
 const tableId = "QualificationItems";
 const projectionTable = "QualificationProjection";
 const sourceMarker = "initial-alpha";
+const memberTable = "QualificationMembers";
+const memberItems = "QualificationMemberItems";
+const attributeScope = "disposable_synthetic_user_attribute" as const;
 
 export type QualificationStatus = "PASS" | "FAIL" | "UNKNOWN" | "NOT_TESTED" | "UNSUPPORTED";
 type Decision = "allow" | "deny";
@@ -106,6 +109,7 @@ interface Fixture {
   beta: { email: string; key: string };
   recordsPath: string;
   projectionPath: string;
+  memberPath: string;
 }
 
 async function fixture(baseUrl: string): Promise<Fixture> {
@@ -148,27 +152,83 @@ async function fixture(baseUrl: string): Promise<Fixture> {
       resource: -2, aclFormula: "user.Access != OWNER", permissionsText: "-R"
     }]
   ]);
+  // Separate native policy: the assignment is a user-attribute value, not
+  // the identity itself. The lookup table is not writable by the editors.
+  await applyActions(baseUrl, owner, documentId, [
+    ["AddTable", memberTable, [{ id: "Email", type: "Text" }, { id: "Team", type: "Text" }]],
+    ["AddRecord", memberTable, 1, { Email: alphaEmail, Team: "alpha-team" }],
+    ["AddRecord", memberTable, 2, { Email: betaEmail, Team: "beta-team" }],
+    ["AddTable", memberItems, [{ id: "Principal", type: "Text" }, { id: "Value", type: "Text" }]],
+    ["AddRecord", memberItems, 1, { Principal: "alpha-team", Value: "member-alpha" }],
+    ["AddRecord", memberItems, 2, { Principal: "beta-team", Value: "member-beta" }],
+    ["AddRecord", memberItems, 3, { Principal: "alpha-team", Value: "member-control-alpha" }],
+    ["AddRecord", memberItems, 4, { Principal: "beta-team", Value: "member-control-beta" }],
+    ["AddRecord", "_grist_ACLResources", -1, { tableId: memberTable, colIds: "*" }],
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: -1, aclFormula: "user.Access != OWNER", permissionsText: "-CUD"
+    }]
+  ]);
+  const resourcePath = `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLResources/records`;
+  const defaults = async () => recordsFrom(await gristApi(baseUrl, owner, resourcePath))
+    .filter(row => row.fields.tableId === "*" && row.fields.colIds === "*");
+  let defaultResources = await defaults();
+  if (defaultResources.length === 0) {
+    await applyActions(baseUrl, owner, documentId, [
+      ["AddRecord", "_grist_ACLResources", null, { tableId: "*", colIds: "*" }]
+    ]);
+    defaultResources = await defaults();
+  }
+  if (defaultResources.length !== 1) throw new Error("qualification_default_resource_ambiguous");
+  await applyActions(baseUrl, owner, documentId, [
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: defaultResources[0]!.id, rulePos: 50,
+      userAttributes: JSON.stringify({
+        name: "QualificationMember", tableId: memberTable, lookupColId: "Email", charId: "Email"
+      })
+    }]
+  ]);
+  await applyActions(baseUrl, owner, documentId, [
+    ["AddRecord", "_grist_ACLResources", -1, { tableId: memberItems, colIds: "*" }],
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: -1, aclFormula: "user.Access == OWNER", permissionsText: "+RCUD"
+    }],
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: -1, aclFormula: "rec.Principal == user.QualificationMember.Team", permissionsText: "+RD"
+    }],
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: -1, aclFormula: "newRec.Principal == user.QualificationMember.Team", permissionsText: "+C"
+    }],
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: -1,
+      aclFormula: "rec.Principal == user.QualificationMember.Team and newRec.Principal == user.QualificationMember.Team",
+      permissionsText: "+U"
+    }],
+    ["AddRecord", "_grist_ACLRules", null, { resource: -1, aclFormula: "", permissionsText: "-RCUD" }]
+  ]);
   return {
     owner, alpha: { email: alphaEmail, key: alphaKey }, beta: { email: betaEmail, key: betaKey },
     recordsPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${tableId}/records`,
-    projectionPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${projectionTable}/records?cellFormat=typed`
+    projectionPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${projectionTable}/records?cellFormat=typed`,
+    memberPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${memberItems}/records`
   };
 }
 
 interface NativeCase {
   id: string;
   operation: Operation;
-  scope?: "disposable_synthetic_indirect_formula";
+  scope?: "disposable_synthetic_indirect_formula" | typeof attributeScope;
   expected: Decision;
   run: () => Promise<Observation>;
 }
 
-function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, projectionPath }: Fixture): NativeCase[] {
-  const read = async (key: string) => recordsFrom(await gristApi(baseUrl, key, recordsPath, { redirect: "error" }));
-  const valueAt = async (id: number) => (await read(owner)).find((entry) => entry.id === id)?.fields.Value;
-  const readRow = async (key: string, target: number, control: number): Promise<Observation> => {
-    if (await valueAt(target) === undefined) return {};
-    const visible = await read(key);
+function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, projectionPath, memberPath }: Fixture): NativeCase[] {
+  const read = async (key: string, path = recordsPath) =>
+    recordsFrom(await gristApi(baseUrl, key, path, { redirect: "error" }));
+  const valueAt = async (id: number, path = recordsPath) =>
+    (await read(owner, path)).find((entry) => entry.id === id)?.fields.Value;
+  const readRow = async (key: string, target: number, control: number, path = recordsPath): Promise<Observation> => {
+    if (await valueAt(target, path) === undefined) return {};
+    const visible = await read(key, path);
     if (!visible.some(({ id }) => id === control)) return {};
     return { decision: visible.some(({ id }) => id === target) ? "allow" : "deny" };
   };
@@ -194,9 +254,9 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
   type Rows = Awaited<ReturnType<typeof read>>;
   const mutate = async (operation: Exclude<Operation, "read">, key: string,
     path: string, method: string, body: unknown, applied: (rows: Rows) => boolean): Promise<Observation> => {
-    const before = await read(owner);
+    const before = await read(owner, path);
     if (applied(before)) return {};
-    const response = await fetch(new URL(path, baseUrl), {
+    const response = await fetch(new URL(operation === "delete" ? path + "/delete" : path, baseUrl), {
       method, redirect: "error", signal: AbortSignal.timeout(20_000),
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -205,20 +265,20 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
       ? await response.json().catch(() => undefined) as { error?: unknown } | undefined
       : undefined;
     if (response.status !== 403) await response.arrayBuffer();
-    const after = await read(owner);
+    const after = await read(owner, path);
     return mutationObservation(operation, response.status, error?.error, applied(after), isDeepStrictEqual(before, after));
   };
 
-  const create = (key: string, principal: string, value: string) => mutate(
-    "create", key, recordsPath, "POST", { records: [{ fields: { Principal: principal, Value: value } }] },
+  const create = (key: string, principal: string, value: string, path = recordsPath) => mutate(
+    "create", key, path, "POST", { records: [{ fields: { Principal: principal, Value: value } }] },
     (rows) => rows.filter(({ fields }) => fields.Value === value && fields.Principal === principal).length === 1
   );
-  const update = (key: string, id: number, value: string) => mutate(
-    "update", key, recordsPath, "PATCH", { records: [{ id, fields: { Value: value } }] },
+  const update = (key: string, id: number, value: string, path = recordsPath) => mutate(
+    "update", key, path, "PATCH", { records: [{ id, fields: { Value: value } }] },
     (rows) => rows.some((entry) => entry.id === id && entry.fields.Value === value)
   );
-  const remove = (key: string, id: number) => mutate(
-    "delete", key, recordsPath + "/delete", "POST", [id], (rows) => rows.every((entry) => entry.id !== id)
+  const remove = (key: string, id: number, path = recordsPath) => mutate(
+    "delete", key, path, "POST", [id], (rows) => rows.every((entry) => entry.id !== id)
   );
 
   return [
@@ -237,7 +297,30 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
     { id: "update-denied-other-row", operation: "update", expected: "deny", run: () =>
       update(alpha.key, 2, "refused-update") },
     { id: "delete-denied-other-row", operation: "delete", expected: "deny", run: () => remove(beta.key, 1) },
-    { id: "delete-allowed-own-row", operation: "delete", expected: "allow", run: () => remove(alpha.key, 1) }
+    { id: "delete-allowed-own-row", operation: "delete", expected: "allow", run: () => remove(alpha.key, 1) },
+    { id: "attribute-read-own-team", operation: "read", scope: attributeScope, expected: "allow",
+      run: () => readRow(alpha.key, 1, 3, memberPath) },
+    { id: "attribute-read-other-team", operation: "read", scope: attributeScope, expected: "deny",
+      run: () => readRow(beta.key, 1, 4, memberPath) },
+    { id: "attribute-create-own-team", operation: "create", scope: attributeScope, expected: "allow",
+      run: () => create(alpha.key, "alpha-team", "member-created", memberPath) },
+    { id: "attribute-create-other-team", operation: "create", scope: attributeScope, expected: "deny",
+      run: () => create(beta.key, "alpha-team", "member-refused-create", memberPath) },
+    { id: "attribute-update-own-team", operation: "update", scope: attributeScope, expected: "allow",
+      run: () => update(alpha.key, 1, "member-updated", memberPath) },
+    { id: "attribute-update-other-team", operation: "update", scope: attributeScope, expected: "deny",
+      run: () => update(beta.key, 1, "member-refused-update", memberPath) },
+    { id: "attribute-update-transfer-out", operation: "update", scope: attributeScope, expected: "deny",
+      run: async () => {
+        if ((await readRow(alpha.key, 1, 3, memberPath)).decision !== "allow") return {};
+        return mutate("update", alpha.key, memberPath, "PATCH",
+          { records: [{ id: 1, fields: { Principal: "beta-team" } }] },
+          rows => rows.some(row => row.id === 1 && row.fields.Principal === "beta-team"));
+      } },
+    { id: "attribute-delete-other-team", operation: "delete", scope: attributeScope, expected: "deny",
+      run: () => remove(beta.key, 1, memberPath) },
+    { id: "attribute-delete-own-team", operation: "delete", scope: attributeScope, expected: "allow",
+      run: () => remove(alpha.key, 1, memberPath) }
   ];
 }
 

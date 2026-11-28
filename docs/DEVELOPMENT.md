@@ -139,6 +139,10 @@ indirect-formula scope checks that a denied source row may still be disclosed
 through a readable derived cell, and that a targeted column read restriction
 protects the other derived cell in the exercised native REST context. Owner
 values and a visible control establish the fixture; no cell value is logged.
+A distinct synthetic user-attribute scope qualifies R/C/U/D for matching and
+nonmatching team membership, including denial of a proposed transfer of an
+otherwise editable row to another team. The native lookup is keyed by email,
+and mutation effects are checked independently by the Owner on that table.
 
 The native reference-locking step uses the same container guard and evidence
 states. A synthetic editor first proves permitted C/U/D operations while
