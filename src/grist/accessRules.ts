@@ -1947,6 +1947,19 @@ export function projectAccessRuleSchemaImpact(
     conditionCoverage: "supported_rules" | "unknown";
   }> = [];
   let protectedOrdinaryGroupCount = 0;
+  const possibleConditionGroups: Array<{
+    target: { tableId: string; columnIds?: string[] };
+    reasons: Array<"record_condition" | "user_attribute_reference">;
+    evidence: "persisted_parsed_ast";
+  }> = [];
+  const nativeRules = new Map(snapshot.rules.map(rule => [rule.id, rule]));
+  const attributeTables = new Map<string, TableInfo>();
+  if (attributes.protectedDefinitionCount === 0) {
+    for (const definition of attributes.definitions) {
+      const table = snapshot.tables.get(definition.tableId);
+      if (table) attributeTables.set(definition.name, table);
+    }
+  }
 
   for (const group of snapshot.groups) {
     const reasons: Array<"resource_target" | "record_condition" | "user_attribute_reference"> = [];
@@ -1956,9 +1969,9 @@ export function projectAccessRuleSchemaImpact(
     }
     if (!group.normalizedRules) protectedOrdinaryGroupCount++;
     // A protected group can still contain independently validated typed rules.
-    // Keep the group coverage unknown; report only their known references.
-    const knownRules = group.normalizedRules ??
-      rulePatchCandidates(snapshot, group).map(candidate => candidate.normalized);
+    // Keep coverage unknown and separate known references from parsed-tree hints.
+    const candidates = group.normalizedRules ? [] : rulePatchCandidates(snapshot, group);
+    const knownRules = group.normalizedRules ?? candidates.map(candidate => candidate.normalized);
     const dependencies = projectGroupDependencies(knownRules);
     if (group.target.tableId === target.tableId &&
         (target.kind === "table"
@@ -1974,6 +1987,51 @@ export function projectAccessRuleSchemaImpact(
           field.attributeColumnId === target.columnId);
     })) {
       reasons.push("user_attribute_reference");
+    }
+    // Reuse the secret-safe, bounded native projection for opaque rules only.
+    // A stored tree can be stale or inconsistent with formula text: these are
+    // possible references, not proof, and never feed mutation or simulation.
+    if (!group.normalizedRules && group.ruleRecordIds.length <= MAX_ACCESS_RULES_PER_GROUP) {
+      const knownIds = new Set(candidates.map(candidate => candidate.rule.id));
+      const possible = new Set<"record_condition" | "user_attribute_reference">();
+      function visit(node: unknown): void {
+        if (!Array.isArray(node)) return;
+        if (node[0] === "Attr" && node.length === 3 && typeof node[2] === "string") {
+          const [, base, field] = node;
+          if (Array.isArray(base) && base[0] === "Name" &&
+              (base[1] === "rec" || base[1] === "newRec") &&
+              group.target.tableId === target.tableId &&
+              (target.kind === "table" || field === target.columnId)) {
+            possible.add("record_condition");
+          }
+          if (Array.isArray(base) && base[0] === "Attr" &&
+              Array.isArray(base[1]) && base[1][0] === "Name" && base[1][1] === "user" &&
+              typeof base[2] === "string" && attributeTables.has(base[2])) {
+            const definition = definitions.get(base[2]);
+            if (definition?.tableId === target.tableId &&
+                (target.kind === "table" || definition.lookupColId === target.columnId ||
+                  field === target.columnId)) {
+              possible.add("user_attribute_reference");
+            }
+          }
+        }
+        node.slice(1).forEach(visit);
+      }
+      for (const id of group.ruleRecordIds) {
+        const rule = nativeRules.get(id);
+        if (rule && !knownIds.has(id)) {
+          visit(projectNativePredicate(rule, snapshot.tables.get(group.target.tableId), attributeTables));
+        }
+      }
+      if (possible.size) {
+        possibleConditionGroups.push({
+          target: group.target.columnIds.length === 0
+            ? { tableId: group.target.tableId }
+            : { tableId: group.target.tableId, columnIds: [...group.target.columnIds] },
+          reasons: [...possible].sort(),
+          evidence: "persisted_parsed_ast"
+        });
+      }
     }
     if (reasons.length) {
       affectedGroups.push({
@@ -1991,12 +2049,13 @@ export function projectAccessRuleSchemaImpact(
     referenceOnly: true,
     affectedGroups,
     affectedUserAttributes,
+    possibleConditionGroups,
     unknownCoverage: {
       protectedOrdinaryGroupCount,
       protectedOtherPolicyResourceCount: snapshot.protectedPersistedGroupCount,
       protectedUserAttributeDefinitionCount: attributes.protectedDefinitionCount
     },
-    note: "Only known structural references are reported. Protected or opaque policy may also depend on this schema identity. Native rename/delete effects, effective enforcement and confidentiality are not predicted or verified."
+    note: "Known structural references and possible references from redacted persisted parsed trees are separate. Possible references may be stale or incomplete; unknown policy may also depend on this identity. Native rename/delete effects, effective enforcement and confidentiality are not predicted or verified."
   };
 }
 
