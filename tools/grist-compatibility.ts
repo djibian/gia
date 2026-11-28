@@ -4571,6 +4571,24 @@ async function run(): Promise<void> {
       await observe(ACL_TABLE_ID, deniedPrincipal.id, "not_returned");
       await observe(ACL_TABLE_ID, Math.max(...principals.records.map(row => row.id)) + 1, "not_returned");
       await observe(patchTable, 1, "http_403");
+      const paired = resultJson(await callTool(observationBase, "grist_query", {
+        action: "observe_record_access", documentId, tableId: ACL_TABLE_ID,
+        recordId: deniedPrincipal.id, controlRecordId: allowedPrincipal.id
+      }), "native_paired_record_observation");
+      assert(isDeepStrictEqual(paired, {documentId, tableId: ACL_TABLE_ID,
+        recordId: deniedPrincipal.id, operation: "read", channel: "native_rest_api",
+        identity: "current_grist_credential", policyAttested: false, observation: "not_returned",
+        control: {recordId: allowedPrincipal.id, observation: "visible"}}),
+        "native_paired_record_observation_mismatch");
+      const pairedField = resultJson(await callTool(observationBase, "grist_query", {
+        action: "observe_record_access", documentId, tableId: observationTable,
+        recordId: 2, controlRecordId: 1, columnId: "Payload"
+      }), "native_paired_field_observation");
+      assert(isDeepStrictEqual(pairedField, {documentId, tableId: observationTable, recordId: 2,
+        columnId: "Payload", operation: "read", channel: "native_rest_api",
+        identity: "current_grist_credential", policyAttested: false, observation: "visible",
+        fieldObservation: maskedField, control: {recordId: 1, observation: "visible", fieldObservation: "returned"}}),
+        "native_paired_field_observation_mismatch");
       for (const [recordId, fieldObservation] of [[1, "returned"], [2, maskedField]] as const) {
         const result = resultJson(await callTool(observationBase, "grist_query", {
           action: "observe_record_access", documentId, tableId: observationTable,
