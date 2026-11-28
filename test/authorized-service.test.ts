@@ -313,6 +313,7 @@ test("paired native read observation uses one bounded query and rejects unusable
   const cases = [
     [{records: [visible]}, "not_returned", "unknown", "visible", "returned"],
     [{records: [visible, masked]}, "visible", "censored", "visible", "returned"],
+    [{records: [masked, visible]}, "visible", "censored", "visible", "returned"],
     [{records: []}, "not_returned", "unknown", "not_returned", "unknown"],
     [{records: [visible, visible]}, "unknown", "unknown", "unknown", "unknown"],
     [{records: [visible, {id: 9}]}, "unknown", "unknown", "unknown", "unknown"],
