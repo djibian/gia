@@ -50,6 +50,14 @@ query requests typed cells. The result also identifies that column and reports
 A returned field is not proof of its semantic validity; an absent field is not
 proof of its existence or the reason for omission. Only the observed field
 and channel are covered, not indirect disclosure or other contexts.
+An optional distinct positive `controlRecordId` on the same table makes one
+native query with both IDs and limit two (subject to the configured read cap).
+The additional `control: {recordId, observation, fieldObservation?}` reports
+the same evidence for the control, including the same column if requested.
+Unexpected or duplicate returned IDs make both observations unknown; a native
+HTTP 403 applies to the request, not an individual row. The shared query
+reduces differences between separately executed observations but does not
+prove row existence, policy stability, or the cause of a missing row.
 
 `grist_add_structure(action="create_tables")` requires a nonempty `columns` array per new table, matching native Grist TablePost. Missing or empty arrays are refused before any native write; Gia does not invent application columns.
 
