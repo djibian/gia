@@ -2156,6 +2156,13 @@ test("schema impact preserves independently typed references within an opaque gr
   }]);
   assert.equal(impact("OwnerEmail").unknownCoverage.protectedOrdinaryGroupCount, 1);
   assert.deepEqual(impact("Title").affectedGroups, []);
+  assert.deepEqual(impact("Title").possibleConditionGroups, [{
+    target: {tableId: "Projects"}, reasons: ["record_condition"], evidence: "persisted_parsed_ast"
+  }]);
+  assert.deepEqual(impact("OwnerEmail").possibleConditionGroups, []);
+  assert.deepEqual(impact("ShareToken").possibleConditionGroups, []);
+  assert.deepEqual(impact("Enabled").possibleConditionGroups, []);
+  assert.doesNotMatch(JSON.stringify(impact("Title")), /opaque-private|aclFormula|charId/);
   assert.doesNotMatch(JSON.stringify(impact("OwnerEmail")), /opaque-private|aclFormula|charId/);
   // A parsed tree contradicting the formula text must not become a known dependency.
   const inconsistent = snapshot(resources, [rules[0]!, {...rules[1]!,
@@ -2164,6 +2171,40 @@ test("schema impact preserves independently typed references within an opaque gr
     {kind: "column", tableId: "Projects", columnId: "OwnerEmail"}) as any).affectedGroups, []);
   assert.deepEqual((projectAccessRules(inconsistent) as any).groups[0].dependencies,
     {coverage: "unknown"});
+});
+
+test("schema impact keeps opaque parsed attribute references possible, never proven", () => {
+  const resources = [
+    {id: 1, fields: {tableId: "*", colIds: "*"}},
+    {id: 2, fields: {tableId: "Projects", colIds: "*"}}
+  ];
+  const definition = {id: 10, fields: {resource: 1, rulePos: 1, aclFormula: "",
+    aclFormulaParsed: "", permissionsText: "", userAttributes: JSON.stringify({
+      name: "Mentor", tableId: "Projects", lookupColId: "ShareToken", charId: "Email"
+    })}};
+  const opaque = {id: 20, fields: {resource: 2, rulePos: 2,
+    aclFormula: "user.Mentor.OwnerEmail == 'private-value'",
+    aclFormulaParsed: JSON.stringify(["Eq", ["Attr", ["Attr", ["Name", "user"], "Mentor"], "OwnerEmail"],
+      ["Const", "private-value"]]), permissionsText: "-R"}};
+  const impact = (state: ReturnType<typeof snapshot>, columnId: string) =>
+    projectAccessRuleSchemaImpact(state, {kind: "column", tableId: "Projects", columnId}) as any;
+  const state = snapshot(resources, [definition, opaque]);
+  for (const columnId of ["OwnerEmail", "ShareToken"]) {
+    const result = impact(state, columnId);
+    assert.deepEqual(result.affectedGroups, []);
+    assert.deepEqual(result.possibleConditionGroups, [{
+      target: {tableId: "Projects"}, reasons: ["user_attribute_reference"], evidence: "persisted_parsed_ast"
+    }]);
+    assert.equal(result.unknownCoverage.protectedOrdinaryGroupCount, 1);
+    assert.doesNotMatch(JSON.stringify(result), /private-value|aclFormula|charId/);
+  }
+  assert.deepEqual(impact(state, "Title").possibleConditionGroups, []);
+  const malformed = snapshot(resources, [definition, {...opaque, fields: {...opaque.fields,
+    aclFormulaParsed: "not-json"}}]);
+  assert.deepEqual(impact(malformed, "OwnerEmail").possibleConditionGroups, []);
+  const ambiguous = snapshot(resources, [definition, {...definition, id: 11,
+    fields: {...definition.fields, rulePos: 3}}, opaque]);
+  assert.deepEqual(impact(ambiguous, "OwnerEmail").possibleConditionGroups, []);
 });
 
 test("ACL group replacement allocates ordered positions beyond fractional siblings", () => {
