@@ -14,7 +14,7 @@ A v2 server exposes exactly these ten tools:
 | --- | --- |
 | `grist_discover` | discover explicitly allowed workspaces, documents, tables or columns |
 | `grist_inspect` | inspect compact semantic document/page/widget/access-rule context |
-| `grist_query` | query a bounded set of records or observe one native row ID without cell values |
+| `grist_query` | query a bounded set of records or observe a native target row and optional control without cell values |
 | `grist_add_records` | create a bounded record batch |
 | `grist_change_records` | update or delete explicitly targeted records |
 | `grist_add_structure` | create an empty document, copy an authorized source as a template or full data, or create bounded tables/columns |
