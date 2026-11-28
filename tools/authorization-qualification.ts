@@ -15,10 +15,12 @@ const sourceMarker = "initial-alpha";
 const memberTable = "QualificationMembers";
 const memberItems = "QualificationMemberItems";
 const attributeScope = "disposable_synthetic_user_attribute" as const;
+const structureScope = "disposable_synthetic_structure_permission" as const;
+const structureTable = "QualificationStructure";
 
 export type QualificationStatus = "PASS" | "FAIL" | "UNKNOWN" | "NOT_TESTED" | "UNSUPPORTED";
 type Decision = "allow" | "deny";
-type Operation = "read" | "create" | "update" | "delete";
+type Operation = "read" | "create" | "update" | "delete" | "structure";
 
 interface Observation {
   decision?: Decision;
@@ -110,6 +112,24 @@ interface Fixture {
   recordsPath: string;
   projectionPath: string;
   memberPath: string;
+  structureDataPath: string;
+  structureMetadataPath: string;
+  structureApplyPath: string;
+}
+
+async function ensureDefaultResource(baseUrl: string, owner: string, documentId: string): Promise<number> {
+  const resourcePath = `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLResources/records`;
+  const defaults = async () => recordsFrom(await gristApi(baseUrl, owner, resourcePath))
+    .filter(row => row.fields.tableId === "*" && row.fields.colIds === "*");
+  let defaultResources = await defaults();
+  if (defaultResources.length === 0) {
+    await applyActions(baseUrl, owner, documentId, [
+      ["AddRecord", "_grist_ACLResources", null, { tableId: "*", colIds: "*" }]
+    ]);
+    defaultResources = await defaults();
+  }
+  if (defaultResources.length !== 1) throw new Error("qualification_default_resource_ambiguous");
+  return defaultResources[0]!.id;
 }
 
 async function fixture(baseUrl: string): Promise<Fixture> {
@@ -168,20 +188,10 @@ async function fixture(baseUrl: string): Promise<Fixture> {
       resource: -1, aclFormula: "user.Access != OWNER", permissionsText: "-CUD"
     }]
   ]);
-  const resourcePath = `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLResources/records`;
-  const defaults = async () => recordsFrom(await gristApi(baseUrl, owner, resourcePath))
-    .filter(row => row.fields.tableId === "*" && row.fields.colIds === "*");
-  let defaultResources = await defaults();
-  if (defaultResources.length === 0) {
-    await applyActions(baseUrl, owner, documentId, [
-      ["AddRecord", "_grist_ACLResources", null, { tableId: "*", colIds: "*" }]
-    ]);
-    defaultResources = await defaults();
-  }
-  if (defaultResources.length !== 1) throw new Error("qualification_default_resource_ambiguous");
+  const defaultResourceId = await ensureDefaultResource(baseUrl, owner, documentId);
   await applyActions(baseUrl, owner, documentId, [
     ["AddRecord", "_grist_ACLRules", null, {
-      resource: defaultResources[0]!.id, rulePos: 50,
+      resource: defaultResourceId, rulePos: 50,
       userAttributes: JSON.stringify({
         name: "QualificationMember", tableId: memberTable, lookupColId: "Email", charId: "Email"
       })
@@ -205,23 +215,43 @@ async function fixture(baseUrl: string): Promise<Fixture> {
     }],
     ["AddRecord", "_grist_ACLRules", null, { resource: -1, aclFormula: "", permissionsText: "-RCUD" }]
   ]);
+  // Separate document so a document-wide S restriction cannot alter the
+  // preconditions of the existing row and user-attribute cases.
+  const structureDoc = await createDoc(baseUrl, owner, workspaceId, "Synthetic structure permission");
+  await applyActions(baseUrl, owner, structureDoc, [
+    ["AddTable", structureTable, [{ id: "Value", type: "Text" }]],
+    ["AddRecord", structureTable, 1, { Value: "structure-control" }]
+  ]);
+  const structureResource = await ensureDefaultResource(baseUrl, owner, structureDoc);
+  await applyActions(baseUrl, owner, structureDoc, [
+    ["AddRecord", "_grist_ACLRules", null, {
+      resource: structureResource, rulePos: 50,
+      aclFormula: "user.Access == EDITOR and user.Email == " + JSON.stringify(betaEmail),
+      permissionsText: "-S"
+    }]
+  ]);
+  const structureRoot = `/api/docs/${encodeURIComponent(structureDoc)}`;
   return {
     owner, alpha: { email: alphaEmail, key: alphaKey }, beta: { email: betaEmail, key: betaKey },
     recordsPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${tableId}/records`,
     projectionPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${projectionTable}/records?cellFormat=typed`,
-    memberPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${memberItems}/records`
+    memberPath: `/api/docs/${encodeURIComponent(documentId)}/tables/${memberItems}/records`,
+    structureDataPath: `${structureRoot}/tables/${structureTable}/records`,
+    structureMetadataPath: `${structureRoot}/tables/_grist_Tables_column/records`,
+    structureApplyPath: `${structureRoot}/apply`
   };
 }
 
 interface NativeCase {
   id: string;
   operation: Operation;
-  scope?: "disposable_synthetic_indirect_formula" | typeof attributeScope;
+  scope?: "disposable_synthetic_indirect_formula" | typeof attributeScope | typeof structureScope;
   expected: Decision;
   run: () => Promise<Observation>;
 }
 
-function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, projectionPath, memberPath }: Fixture): NativeCase[] {
+function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, projectionPath, memberPath,
+  structureDataPath, structureMetadataPath, structureApplyPath }: Fixture): NativeCase[] {
   const read = async (key: string, path = recordsPath) =>
     recordsFrom(await gristApi(baseUrl, key, path, { redirect: "error" }));
   const valueAt = async (id: number, path = recordsPath) =>
@@ -253,10 +283,11 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
 
   type Rows = Awaited<ReturnType<typeof read>>;
   const mutate = async (operation: Exclude<Operation, "read">, key: string,
-    path: string, method: string, body: unknown, applied: (rows: Rows) => boolean): Promise<Observation> => {
+    path: string, method: string, body: unknown, applied: (rows: Rows) => boolean,
+    requestPath = operation === "delete" ? path + "/delete" : path): Promise<Observation> => {
     const before = await read(owner, path);
     if (applied(before)) return {};
-    const response = await fetch(new URL(operation === "delete" ? path + "/delete" : path, baseUrl), {
+    const response = await fetch(new URL(requestPath, baseUrl), {
       method, redirect: "error", signal: AbortSignal.timeout(20_000),
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify(body)
@@ -280,6 +311,15 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
   const remove = (key: string, id: number, path = recordsPath) => mutate(
     "delete", key, path, "POST", [id], (rows) => rows.every((entry) => entry.id !== id)
   );
+
+  // Attempt exactly the same valid formula-column creation first as the
+  // restricted editor, then as the other editor. Owner metadata is independent
+  // of the acting credential and denial must leave the full column snapshot intact.
+  const addFormula = (key: string) => mutate("structure", key, structureMetadataPath, "POST",
+    [["AddColumn", structureTable, "QualificationFormula", { type: "Int", isFormula: true, formula: "1" }]],
+    rows => rows.filter(({ fields }) => fields.colId === "QualificationFormula" &&
+      fields.type === "Int" && fields.isFormula === true && fields.formula === "1").length === 1,
+    structureApplyPath);
 
   return [
     { id: "read-allowed-own-row", operation: "read", expected: "allow", run: () => readRow(alpha.key, 1, 3) },
@@ -320,7 +360,13 @@ function nativeCases(baseUrl: string, { owner, alpha, beta, recordsPath, project
     { id: "attribute-delete-other-team", operation: "delete", scope: attributeScope, expected: "deny",
       run: () => remove(beta.key, 1, memberPath) },
     { id: "attribute-delete-own-team", operation: "delete", scope: attributeScope, expected: "allow",
-      run: () => remove(alpha.key, 1, memberPath) }
+      run: () => remove(alpha.key, 1, memberPath) },
+    { id: "structure-restricted-editor-data-update", operation: "update", scope: structureScope, expected: "allow",
+      run: () => update(beta.key, 1, "structure-control-updated", structureDataPath) },
+    { id: "structure-denied-formula-column", operation: "structure", scope: structureScope, expected: "deny",
+      run: () => addFormula(beta.key) },
+    { id: "structure-allowed-formula-column", operation: "structure", scope: structureScope, expected: "allow",
+      run: () => addFormula(alpha.key) }
   ];
 }
 

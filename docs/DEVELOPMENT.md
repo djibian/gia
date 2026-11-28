@@ -143,6 +143,10 @@ A distinct synthetic user-attribute scope qualifies R/C/U/D for matching and
 nonmatching team membership, including denial of a proposed transfer of an
 otherwise editable row to another team. The native lookup is keyed by email,
 and mutation effects are checked independently by the Owner on that table.
+A separate document qualifies native structure (`S`) permission using two
+synthetic editors: ordinary data update remains allowed for the restricted
+editor, but creating a calculated column is denied with unchanged Owner column
+metadata; the other editor performs the same native action successfully.
 
 The native reference-locking step uses the same container guard and evidence
 states. A synthetic editor first proves permitted C/U/D operations while
