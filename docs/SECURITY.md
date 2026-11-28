@@ -182,8 +182,12 @@ typed rules in mixed groups contribute known references without resolving
 the group's unknown coverage. Unresolved ordinary groups, special/default
 policy and opaque user attributes are explicitly
 unknown; absence of a reported reference is not a safety guarantee. The
-same fresh native Owner proof is required. It neither writes nor simulates
-native schema rewrites, effective access or confidentiality.
+separate possible-condition groups reuse the bounded redacted native AST
+projection for opaque rules. Their verified schema identities are hints only:
+formula/AST agreement is not established, and these hints cannot authorize
+mutation or simulation. The same fresh native Owner proof is required. It
+neither writes nor simulates native schema rewrites, effective access or
+confidentiality.
 
 Owner-only inspection has distinct evidence levels. The optional
 `policyCoverage` classifies persisted ordinary components for the requested
