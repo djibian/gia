@@ -4385,12 +4385,16 @@ async function run(): Promise<void> {
       }), "native_mixed_group_dependencies_lost_known_reference");
     const mixedImpact = mixedPatchInspection.schemaChangeImpact as {
       affectedGroups: Array<{target: {tableId: string}; reasons: string[]; conditionCoverage: string}>;
+      possibleConditionGroups: Array<{target: {tableId: string}; reasons: string[]; evidence: string}>;
       unknownCoverage: {protectedOrdinaryGroupCount: number};
     };
     assert(mixedImpact.affectedGroups.some(group => group.target.tableId === patchTable &&
       group.reasons.includes("record_condition") && group.conditionCoverage === "unknown") &&
       mixedImpact.unknownCoverage.protectedOrdinaryGroupCount > 0 &&
       !JSON.stringify(mixedImpact).includes("synthetic-opaque"), "native_mixed_schema_impact_lost_known_reference");
+    assert(mixedImpact.possibleConditionGroups.some(group => group.target.tableId === patchTable &&
+      group.reasons.includes("record_condition") && group.evidence === "persisted_parsed_ast"),
+      "native_mixed_schema_impact_lost_possible_reference");
     const patchPath = `${docPath}/tables/${patchTable}/records`;
     const patchBefore = await readNativeAcl();
     const patchRow = patchBefore.find(r => r.fields.rulePos === startPos &&
