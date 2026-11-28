@@ -44,6 +44,12 @@ test("only operation-specific native ACL denial with unchanged state qualifies a
     mutationObservation("delete", 403, "Blocked by row delete access rules", false, false)), "FAIL");
   assert.equal(qualificationStatus("allow", mutationObservation("create", 201, undefined, false, true)), "FAIL");
   assert.equal(qualificationStatus("allow", mutationObservation("delete", 200, undefined, true, false)), "PASS");
+  assert.equal(qualificationStatus("deny",
+    mutationObservation("structure", 403, "Blocked by full structure access rules", false, true)), "PASS");
+  assert.equal(qualificationStatus("deny",
+    mutationObservation("structure", 403, "Blocked by full update access rules", false, true)), "UNKNOWN");
+  assert.equal(qualificationStatus("deny",
+    mutationObservation("structure", 403, "Blocked by full structure access rules", false, false)), "FAIL");
 });
 
 test("disposable qualification refuses Node environment-proxy routing before HTTP", () => {
