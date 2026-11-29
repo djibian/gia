@@ -2257,7 +2257,8 @@ test("schema impact retains redacted possible document-policy attribute referenc
   const rule = (id: number, resource: number, rulePos: number, field: string) => {
     const formula = "user.Mentor." + field + " == 'synthetic-private'";
     return {id, fields: {resource, rulePos, aclFormula: formula,
-      aclFormulaParsed: nativeAclFixture(formula), permissionsText: "-R"}};
+      aclFormulaParsed: JSON.stringify(["Eq", ["Attr", ["Attr", ["Name", "user"], "Mentor"], field],
+        ["Const", "synthetic-private"]]), permissionsText: "-R"}};
   };
   const general = rule(20, 1, 2, "OwnerEmail");
   const special = rule(21, 2, 3, "OwnerEmail");
