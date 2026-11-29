@@ -4698,19 +4698,34 @@ async function run(): Promise<void> {
     const wideRules = await readNativeAcl();
     const wideResource = wideResources.find(r => r.fields.tableId === wideTable);
     assert(wideResource, "native_wide_acl_resource_missing");
-    const wideInspection = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
-      action: "access_rules", documentId,
-      schemaImpact: {kind: "column", tableId: wideTable, columnId: wideColumns[50]}
-    }), "native_wide_acl_inspection");
-    const wideGroups = wideInspection.groups as Array<{target: {tableId: string; columnIds?: string[]};
-      scopeOutsideWriteBounds?: boolean; editable: boolean; rules?: unknown; patchableRules?: unknown}>;
-    const wideGroup = wideGroups.find(group => group.target.tableId === wideTable);
-    assert(wideInspection.mutationBlockedByWideScope === true && wideGroup?.scopeOutsideWriteBounds === true &&
-      wideGroup.editable === false && wideGroup.rules === undefined && wideGroup.patchableRules === undefined &&
-      isDeepStrictEqual(wideGroup.target.columnIds, wideColumns) &&
-      wideGroups.some(group => group.target.tableId === observationTable && group.editable),
-      "native_wide_acl_inspection_lost_independent_scope_or_exposed_selector");
-    await callToolExpectError(bridgeBaseUrl, "grist_change_structure", retargetRequest);
+    // The shared compatibility bridge intentionally caps metadata reads at 100.
+    // This fixture adds 51 columns to an already populated document. Use an
+    // isolated bridge so the existing bounded-read regressions remain intact.
+    const widePort = await freePort();
+    const wideBridgeBase = `http://127.0.0.1:${widePort}`;
+    const wideBridge = startBridge({
+      ...bridgeEnvironment({gristBaseUrl, apiKey, documentId, workspaceId, port: widePort}),
+      GRIST_MAX_READ_RECORDS: "200"
+    });
+    try {
+      await waitForUrl(`${wideBridgeBase}/healthz`);
+      const wideInspection = resultJson(await callTool(wideBridgeBase, "grist_inspect", {
+        action: "access_rules", documentId,
+        schemaImpact: {kind: "column", tableId: wideTable, columnId: wideColumns[50]}
+      }), "native_wide_acl_inspection");
+      const wideGroups = wideInspection.groups as Array<{target: {tableId: string; columnIds?: string[]};
+        scopeOutsideWriteBounds?: boolean; editable: boolean; rules?: unknown; patchableRules?: unknown}>;
+      const wideGroup = wideGroups.find(group => group.target.tableId === wideTable);
+      assert(wideInspection.mutationBlockedByWideScope === true && wideGroup?.scopeOutsideWriteBounds === true &&
+        wideGroup.editable === false && wideGroup.rules === undefined && wideGroup.patchableRules === undefined &&
+        isDeepStrictEqual(wideGroup.target.columnIds, wideColumns) &&
+        wideGroups.some(group => group.target.tableId === observationTable && group.editable),
+        "native_wide_acl_inspection_lost_independent_scope_or_exposed_selector");
+      const refused = await callToolExpectError(wideBridgeBase, "grist_change_structure", retargetRequest);
+      assert(JSON.stringify(refused).includes("at most 50 target columns"), "native_wide_acl_refusal_wrong_reason");
+    } finally {
+      await stopBridge(wideBridge);
+    }
     assert(isDeepStrictEqual(byId(await readNativeAcl()), byId(wideRules)) &&
       isDeepStrictEqual(byId(await readRetargetResources()), byId(wideResources)), "native_wide_acl_mutation_not_refused");
     await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
