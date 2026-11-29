@@ -2777,9 +2777,6 @@ export function resolveUserAttributeMutation(
     : definition?.source.kind === "link_key"
       ? `LinkKey.${definition.source.name}`
       : undefined;
-  const nativeDefinition = definition === undefined ? undefined : JSON.stringify({
-    name, tableId: definition.tableId, lookupColId: definition.lookupColId, charId
-  });
   const selectedRuleId = selected[0]?.id;
   const existingNative = selected[0]?.fields.userAttributes;
   const sameDefinition = existing && definition && existing.tableId === definition.tableId &&
@@ -2787,8 +2784,13 @@ export function resolveUserAttributeMutation(
   if (mode === "ensure" && existing && !sameDefinition) {
     throw new Error("The existing native user attribute differs from the requested definition.");
   }
-  const unchanged = mode === "ensure" ? sameDefinition :
-    mode === "replace" && existingNative === nativeDefinition;
+  // Native JSON field order and whitespace are not policy semantics. Preserve
+  // the original bytes for a verified semantic no-op, including with dependencies.
+  const unchanged = (mode === "ensure" || mode === "replace") && sameDefinition;
+  const nativeDefinition = unchanged && typeof existingNative === "string" ? existingNative :
+    definition === undefined ? undefined : JSON.stringify({
+      name, tableId: definition.tableId, lookupColId: definition.lookupColId, charId
+    });
   // An ACL dependency may rely on the lookup table/field. Do not silently
   // rebind an attribute with dependent policies, even when the target is typed.
   if (mode === "replace" && !unchanged) {

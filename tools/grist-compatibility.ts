@@ -2630,9 +2630,9 @@ async function run(): Promise<void> {
         body: JSON.stringify([["AddRecord", "_grist_ACLRules", null, {
           resource: defaultAclResource.id, rulePos: 50,
           userAttributes: JSON.stringify({
-            name: "CompatMember", tableId: ACL_TABLE_ID,
-            lookupColId: "ShareToken", charId: "Email"
-          })
+            charId: "Email", lookupColId: "ShareToken",
+            name: "CompatMember", tableId: ACL_TABLE_ID
+          }, null, 2)
         }]])
       });
     const nativeAttrsInspected = resultJson(
@@ -4990,6 +4990,26 @@ async function run(): Promise<void> {
       {resource: "SeedRule", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}
     ]) && !JSON.stringify(documentPolicyImpact).includes("synthetic-document-policy-private"),
       "native_document_policy_schema_impact_lost_reference_or_leaked_literal");
+
+    // Native formatting is not a rebind: replay an equivalent definition
+    // while the general and special rules depend on it; preserve every ACL row.
+    const beforeAttributeReplay = await readNativeAcl();
+    const originalMember = beforeAttributeReplay.find(row =>
+      row.fields.userAttributes === JSON.stringify({
+        charId: "Email", lookupColId: "ShareToken",
+        name: "CompatMember", tableId: ACL_TABLE_ID
+      }, null, 2));
+    assert(originalMember, "native_noncanonical_attribute_fixture_missing");
+    const memberReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
+      action: "access_rule_group", documentId, mode: "replace",
+      target: { userAttributeName: "CompatMember" },
+      definition: { tableId: ACL_TABLE_ID, lookupColId: "ShareToken",
+        source: { kind: "user_property", property: "Email" } }
+    }), "native_semantic_attribute_replace");
+    assert(memberReplay.changed === false && memberReplay.persistedDefinitionVerified === true &&
+      memberReplay.effectiveEnforcementVerified === false &&
+      isDeepStrictEqual(await readNativeAcl(), beforeAttributeReplay),
+      "native_semantic_attribute_replace_changed_policy");
 
     // #295: one bounded native batch makes mixed Form/Custom/Grid sections from zero.
     const batchPageResponse = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
