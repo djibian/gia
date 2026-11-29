@@ -170,7 +170,8 @@ unknown coverage and reports only references from independently validated
 typed rules, never guesses from opaque formulas or unvalidated parsed trees.
 Protected ordinary groups additionally expose a bounded ordered observation
 of the persisted parsed AST and recognized permission bits; ambiguous ordering
-or excessive group size gives no observation. Only fixed native node tags,
+gives no observation. For larger groups with verified order, only the first
+20 rules and the total count are exposed, not a complete observation. Only fixed native node tags,
 verified schema names and fixed built-in symbols may be returned. All literal
 values, comments, unverified names and LinkKey operands remain redacted.
 The same redaction applies to bounded persisted general and known special
@@ -198,8 +199,10 @@ typed rules in mixed groups contribute known references without resolving
 the group's unknown coverage. Unresolved ordinary groups, special/default
 policy and opaque user attributes are explicitly
 unknown; absence of a reported reference is not a safety guarantee. The
-separate possible-condition groups reuse the bounded redacted native AST
-projection for opaque rules. Their verified schema identities are hints only:
+separate possible-condition groups and possible document-policy references
+reuse the bounded redacted native AST observations (including ordered
+prefixes) for opaque ordinary rules and verified user-attribute references
+in general/known special policy respectively. Their verified schema identities are hints only:
 formula/AST agreement is not established, and these hints cannot authorize
 mutation. The same fresh native Owner proof is required. It neither writes
 nor predicts native schema rewrites, effective access or confidentiality.
