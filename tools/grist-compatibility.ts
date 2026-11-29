@@ -4694,7 +4694,9 @@ async function run(): Promise<void> {
         ["AddRecord", "_grist_ACLResources", -1, {tableId: wideTable, colIds: wideColumns.join(",")}],
         ...Array.from({length: 21}, (_, i) => ["AddRecord", "_grist_ACLRules", null, {
           resource: -1, rulePos: firstWideRulePos + i,
-          aclFormula: i === 0 ? "user.Access != OWNER" : 'user.Email == "synthetic-prefix-' + i + '@example.invalid"',
+          aclFormula: i === 0 ? "user.Access != OWNER" : i === 1
+            ? 'rec.F50 == "synthetic-prefix-field"'
+            : 'user.Email == "synthetic-prefix-' + i + '@example.invalid"',
           permissionsText: i % 2 === 0 ? "-R" : "+R"
         }])
       ])
@@ -4735,6 +4737,17 @@ async function run(): Promise<void> {
         prefix.rules.every((rule, i) => rule.permissions?.read === (i % 2 === 0 ? "deny" : "allow")) &&
         !JSON.stringify(prefix).includes("synthetic-prefix-"),
         "native_over_limit_acl_prefix_not_ordered_bounded_or_redacted");
+      const wideImpact = wideInspection.schemaChangeImpact as {
+        affectedGroups: Array<{target: {tableId: string}; reasons: string[]; conditionCoverage: string}>;
+        possibleConditionGroups: Array<{target: {tableId: string}; reasons: string[]; evidence: string}>;
+        unknownCoverage: {protectedOrdinaryGroupCount: number};
+      };
+      assert(wideImpact.possibleConditionGroups.some(group => group.target.tableId === wideTable &&
+        group.reasons.includes("record_condition") && group.evidence === "persisted_parsed_ast") &&
+        wideImpact.affectedGroups.some(group => group.target.tableId === wideTable &&
+          group.conditionCoverage === "unknown" && !group.reasons.includes("record_condition")) &&
+        wideImpact.unknownCoverage.protectedOrdinaryGroupCount > 0 &&
+        !JSON.stringify(wideImpact).includes("synthetic-prefix-"), "native_wide_acl_schema_impact_lost_partial_evidence");
       const refused = await callToolExpectError(wideBridgeBase, "grist_change_structure", retargetRequest);
       assert(JSON.stringify(refused).includes("at most 50 target columns"), "native_wide_acl_refusal_wrong_reason");
     } finally {
