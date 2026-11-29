@@ -70,6 +70,7 @@ async function selectTablePage(driverBase: string, sessionId: string, baseUrl: s
 }
 
 type VisibleRows = "alpha" | "beta" | "both" | "none";
+interface PageObservation { rows: VisibleRows; noVisibleToken: boolean }
 const surface = "web";
 const scope = "authenticated_viewer_link_key_row_visibility";
 
@@ -81,10 +82,20 @@ export function linkKeyVisibilityStatus(
   return observed === expected ? "PASS" : "FAIL";
 }
 
-async function observePage(driverBase: string, sessionId: string, url: string): Promise<VisibleRows | undefined> {
+export function linkKeyAttributeStatus(
+  expected: Exclude<VisibleRows, "both">,
+  observed?: PageObservation
+): QualificationStatus {
+  if (!observed) return "UNKNOWN";
+  return observed.noVisibleToken ? linkKeyVisibilityStatus(expected, observed.rows) : "FAIL";
+}
+
+async function observePage(driverBase: string, sessionId: string, url: string,
+  forbiddenMarkers: readonly string[] = []): Promise<PageObservation | undefined> {
   await navigate(driverBase, sessionId, url);
   const intended = new URL(url);
   let previous: VisibleRows | undefined;
+  let noVisibleToken = true;
   for (let attempt = 0; attempt < 45; attempt += 1) {
     const page = await inspectPage(driverBase, sessionId);
     const current = new URL(page.url);
@@ -96,7 +107,10 @@ async function observePage(driverBase: string, sessionId: string, url: string): 
       const alpha = page.text.includes(visibleA);
       const beta = page.text.includes(visibleB);
       const observed = alpha ? (beta ? "both" : "alpha") : (beta ? "beta" : "none");
-      if (previous === observed) return observed;
+      // Bind confidentiality to the same confirmed route and rendered sample.
+      // A disclosure in any confirmed sample cannot be erased by a later one.
+      if (forbiddenMarkers.some(marker => page.text.includes(marker))) noVisibleToken = false;
+      if (previous === observed) return { rows: observed, noVisibleToken };
       previous = observed;
     } else {
       previous = undefined;
@@ -203,13 +217,14 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         { id: "correct-key-first-row", expected: "alpha", token: tokenA },
         { id: "correct-key-second-row", expected: "beta", token: tokenB },
         { id: "missing-key", expected: "none", token: undefined },
-        { id: "wrong-key", expected: "none", token: randomUUID() }
+        { id: "wrong-key", expected: "none", token: randomUUID() },
+        { id: "empty-key", expected: "none", token: "" }
       ] as const;
       for (const { id, expected, token } of cases) {
         const observed = await observePage(driverBase, sessionId, urlFor(token)).catch(() => undefined);
-        const status = linkKeyVisibilityStatus(expected, observed);
+        const status = linkKeyVisibilityStatus(expected, observed?.rows);
         console.log(JSON.stringify({ version, surface, scope, id, expected,
-          observed: observed ?? "UNKNOWN", status }));
+          observed: observed?.rows ?? "UNKNOWN", status }));
         if (status !== "PASS") process.exitCode = 1;
       }
 
@@ -292,13 +307,12 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         !reconciled.changed && reconciled.persistedDefinitionVerified, "linkkey_attribute_policy_not_reconciled");
       const attributeScope = "authenticated_viewer_link_key_user_attribute_visibility";
       const qualifyAttribute = async (id: string, expected: Exclude<VisibleRows, "both">, token?: string) => {
-        const observed = await observePage(driverBase, sessionId, urlFor(token)).catch(() => undefined);
-        const status = linkKeyVisibilityStatus(expected, observed);
-        const rendered = await inspectPage(driverBase, sessionId);
-        const noVisibleToken = ![tokenA, tokenB].some(marker => rendered.text.includes(marker));
+        const observed = await observePage(driverBase, sessionId, urlFor(token), [tokenA, tokenB])
+          .catch(() => undefined);
+        const status = linkKeyAttributeStatus(expected, observed);
         console.log(JSON.stringify({version, surface, scope: attributeScope, id, expected,
-          observed: observed ?? "UNKNOWN", status, noVisibleToken}));
-        if (status !== "PASS" || !noVisibleToken) process.exitCode = 1;
+          observed: observed?.rows ?? "UNKNOWN", status, noVisibleToken: observed?.noVisibleToken ?? null}));
+        if (status !== "PASS") process.exitCode = 1;
       };
       for (const {id, expected, token} of cases) await qualifyAttribute(id, expected, token);
       const setActive = (active: boolean) => callTool(bridge.baseUrl, "grist_change_records", {
