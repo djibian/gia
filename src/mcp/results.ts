@@ -44,6 +44,8 @@ export function errorResult(error: unknown) {
       error: "Uncertain Grist write outcome",
       operation: error.operation,
       effectState: "UNCERTAIN",
+      ...(error.cause instanceof GristApiError && error.cause.status >= 400 && error.cause.status <= 599
+        ? { status: error.cause.status } : {}),
       completedBatches: error.completedBatches,
       completedItems: error.completedItems,
       uncertainBatch: error.uncertainBatch,

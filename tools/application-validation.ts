@@ -2802,7 +2802,9 @@ async function validateFromEmptyStageTopology(
       if (!(error instanceof Error) || !error.message.startsWith(prefix)) throw error;
       const result = JSON.parse(error.message.slice(prefix.length));
       const body = JSON.parse(result.content[0].text);
-      refused = result.isError === true && body.code === "grist_upstream" && body.status === 403;
+      refused = result.isError === true && body.code === "uncertain_write" &&
+        body.status === 403 && body.effectState === "UNCERTAIN" &&
+        body.retryWholeOperation === false && body.completedItems === 0;
     }
     assertThat(refused && isDeepStrictEqual(await stageRecord(stageA), otherBefore),
       "witness_client_pp_foreign_contact_not_denied");

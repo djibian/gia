@@ -6,7 +6,8 @@ import { DocumentBootstrapVerificationError } from "../src/grist/authorizedServi
 import { GristApiError } from "../src/grist/client.js";
 import {
   PartialBatchError,
-  SchemaWriteVerificationError
+  SchemaWriteVerificationError,
+  UncertainWriteError
 } from "../src/grist/service.js";
 import { UiWriteVerificationError } from "../src/grist/uiActionsAdapter.js";
 import { errorResult } from "../src/mcp/results.js";
@@ -106,6 +107,26 @@ test("upstream errors expose a stable category and status without leaking respon
   assert.equal(parsed.status, 500);
   assert.equal(JSON.stringify(result).includes(secretBody), false);
   assertNoStructuredErrorContent(result);
+});
+
+test("uncertain batches expose native HTTP error status without changing effect knowledge", () => {
+  const secretBody = "private native ACL details";
+  const causes = [
+    new GristApiError("HTTP 403", 403, secretBody, "UNCERTAIN"),
+    new GristApiError("HTTP 503", 503, secretBody, "UNCERTAIN"),
+    new GristApiError("Invalid JSON", 200, secretBody, "UNCERTAIN"),
+    new Error("transport failure")
+  ];
+  for (const [index, cause] of causes.entries()) {
+    const result = errorResult(new UncertainWriteError("updateRecords", 0, 0, 1, 1, 0, 0, [], cause));
+    const parsed = body(result);
+    assert.equal(parsed.code, "uncertain_write");
+    assert.equal(parsed.effectState, "UNCERTAIN");
+    assert.equal(parsed.retryWholeOperation, false);
+    assert.equal(parsed.status, [403, 503, undefined, undefined][index]);
+    assert.equal(JSON.stringify(result).includes(secretBody), false);
+    assertNoStructuredErrorContent(result);
+  }
 });
 
 test("other failures use the generic typed category", () => {
