@@ -2835,12 +2835,24 @@ async function validateFromEmptyStageTopology(
       "witness_client_pp_reassignment_not_applied");
     await expectStageIds(context.teacherAKey, [stageC]);
     await expectStageIds(context.teacherBKey, [stageA, stageB]);
-    await updateWitnessRow("Stages", stageA, {Suivi_par: teacherA});
+    // The PP could see this row before reassignment, but could not edit its
+    // contact fields. Verify that the assignment also transfers write access.
+    const reassignedStage = await stageRecord(stageA);
+    assertThat(await updateStage(roleContext, context.teacherAKey, stageA, {Commentaire: "Ancien suivi interdit"}) === 403 &&
+      isDeepStrictEqual(await stageRecord(stageA), reassignedStage),
+      "witness_client_pp_previous_supervisor_contact_not_denied");
+    const transferredContact = "Contact après réaffectation synthétique";
+    assertThat(isDeepStrictEqual(await updateContact(stageA, transferredContact), {
+      tableId: "Stages", recordIds: [stageA], updated: true
+    }) && (await stageRecord(stageA)).Commentaire === transferredContact &&
+      (await stageRecord(stageA)).Suivi_par === teacherB,
+      "witness_client_pp_new_supervisor_contact_not_allowed");
+    await updateWitnessRow("Stages", stageA, {Suivi_par: teacherA, Commentaire: otherBefore.Commentaire});
     assertThat(isDeepStrictEqual(await stageRecord(stageA), otherBefore) &&
       isDeepStrictEqual(await stageRecord(stageC), foreignBefore),
       "witness_client_pp_assignment_not_restored");
     await expectStageIds(context.teacherAKey, [stageA, stageC]);
-    console.log("from-empty witness: client-facing PP scoped reassignment, native visibility transition and Owner restoration: PASS");
+    console.log("from-empty witness: client-facing PP scoped reassignment, native visibility/contact authority transition and Owner restoration: PASS");
   } finally {
     await stopBridge(ppObservationBridge.child);
   }
