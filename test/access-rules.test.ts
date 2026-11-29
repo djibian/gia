@@ -6,6 +6,7 @@ import {
   normalizeAccessRulesSnapshot,
   projectAccessRules,
   projectAccessRuleSchemaImpact,
+  projectAccessPolicyCoverage,
   resolveAccessRuleMutation,
   resolveAccessRuleColumnRetarget,
   verifyAccessRuleColumnRetarget,
@@ -2398,4 +2399,43 @@ test("ACL column retarget requires the complete expected definition and preserve
   assert.throws(() => verifyAccessRuleColumnRetarget(before, snapshot(updated, [rules[0]!,
     {...rules[1]!, fields: {...rules[1]!.fields, memo: "changed"}}]), plan), /preservation/);
   assert.throws(() => verifyAccessRuleColumnRetarget(before, snapshot([updated[0]!], [rules[0]!]), plan), /preservation/);
+});
+
+test("inspection preserves unrelated ACL groups while protecting every duplicate or overlapping scope", () => {
+  const resources = [
+    {id: 2, fields: {tableId: "Projects", colIds: "Title"}},
+    {id: 3, fields: {tableId: "Projects", colIds: "Title"}},
+    {id: 4, fields: {tableId: "Projects", colIds: "Title,ShareToken"}},
+    {id: 5, fields: {tableId: "Projects", colIds: "OwnerEmail"}}
+  ];
+  const rules = resources.map(r => ({id: r.id + 20, fields: {resource: r.id,
+    rulePos: r.id, aclFormula: "", aclFormulaParsed: "", permissionsText: "-R",
+    ...(r.id === 3 ? {memo: "private-memo-not-for-client"} : {})}}));
+  const meta = baseMetadata();
+  const observe = normalizeAccessRulesSnapshot({records: resources}, {records: rules},
+    meta.tables, meta.columns, true);
+  const view = projectAccessRules(observe) as any;
+  assert.equal(view.mutationBlockedByAmbiguousScope, true);
+  const ambiguous = view.groups.filter((group: any) => group.scopeAmbiguous);
+  assert.equal(ambiguous.length, 3);
+  for (const group of ambiguous) {
+    assert.equal(group.editable, false);
+    assert.equal(group.dependencies.coverage, "unknown");
+    assert.equal(group.rules, undefined);
+    assert.equal(group.patchableRules, undefined);
+    assert.equal(group.nativeRuleObservations.length, 1);
+  }
+  assert.equal(view.groups.find((group: any) => group.target.columnIds[0] === "OwnerEmail").editable, true);
+  assert(!JSON.stringify(view).includes("private-memo-not-for-client"));
+  const coverage = projectAccessPolicyCoverage(observe,
+    {target: {kind: "column", tableId: "Projects", columnId: "OwnerEmail"}, operation: "read"}) as any;
+  assert.equal(coverage.persistedStatus, "UNKNOWN");
+  assert.equal(coverage.ordinaryGroups[0].status, "SUPPORTED");
+  const impact = projectAccessRuleSchemaImpact(observe,
+    {kind: "column", tableId: "Projects", columnId: "Title"}) as any;
+  assert.equal(impact.unknownCoverage.protectedOrdinaryGroupCount, 3);
+  assert(impact.affectedGroups.every((group: any) => group.conditionCoverage === "unknown"));
+  assert.throws(() => snapshot(resources, rules), /Duplicate ACL resources/);
+  assert.throws(() => snapshot(resources.filter(r => r.id !== 3), rules.filter(r => r.id !== 23)),
+    /Overlapping ACL column resources/);
 });

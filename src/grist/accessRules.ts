@@ -215,6 +215,7 @@ interface AccessRuleGroupState {
   ruleRecordIds: number[];
   normalizedRules?: NormalizedAccessRule[];
   unsupportedReason?: string;
+  scopeAmbiguous?: true;
 }
 
 export interface AccessRulesSnapshot {
@@ -1372,7 +1373,8 @@ export function normalizeAccessRulesSnapshot(
   resourcesResponse: unknown,
   rulesResponse: unknown,
   tablesResponse: unknown,
-  columnsResponse: unknown
+  columnsResponse: unknown,
+  observeAmbiguousScopes = false
 ): AccessRulesSnapshot {
   const tableRecords = metadataRecords(tablesResponse, "table");
   const columnRecords = metadataRecords(columnsResponse, "column");
@@ -1451,8 +1453,9 @@ export function normalizeAccessRulesSnapshot(
   });
   const groups: AccessRuleGroupState[] = [];
   let protectedPersistedGroupCount = 0;
-  const seenTargets = new Set<string>();
-  const columnClaims = new Map<string, Set<string>>();
+  const seenTargets = new Map<string, number>();
+  const columnClaims = new Map<string, Map<string, number>>();
+  const ambiguousResources = new Set<number>();
 
   for (const resource of resources) {
     const target = normalizeResourceTarget(resource);
@@ -1475,20 +1478,32 @@ export function normalizeAccessRulesSnapshot(
     }
 
     const key = targetKey(target);
-    if (seenTargets.has(key)) {
-      throw new Error("Duplicate ACL resources resolve to the same stable table/column target.");
+    const sameScope = seenTargets.get(key);
+    if (sameScope !== undefined) {
+      if (!observeAmbiguousScopes) {
+        throw new Error("Duplicate ACL resources resolve to the same stable table/column target.");
+      }
+      ambiguousResources.add(sameScope);
+      ambiguousResources.add(resource.id);
+    } else {
+      seenTargets.set(key, resource.id);
     }
-    seenTargets.add(key);
 
     if (target.columnIds.length > 0) {
-      const claimed = columnClaims.get(target.tableId) ?? new Set<string>();
+      const claimed = columnClaims.get(target.tableId) ?? new Map<string, number>();
       for (const columnId of target.columnIds) {
-        if (claimed.has(columnId)) {
-          throw new Error(
-            `Overlapping ACL column resources exist for "${target.tableId}.${columnId}".`
-          );
+        const previous = claimed.get(columnId);
+        if (previous !== undefined) {
+          if (!observeAmbiguousScopes) {
+            throw new Error(
+              `Overlapping ACL column resources exist for "${target.tableId}.${columnId}".`
+            );
+          }
+          ambiguousResources.add(previous);
+          ambiguousResources.add(resource.id);
+        } else {
+          claimed.set(columnId, resource.id);
         }
-        claimed.add(columnId);
       }
       columnClaims.set(target.tableId, claimed);
     }
@@ -1496,6 +1511,15 @@ export function normalizeAccessRulesSnapshot(
     groups.push(buildGroupState(resource, rulesByResource.get(resource.id) ?? [], table, attributes));
   }
 
+  // Inspection may preserve independent observations, but an ambiguous scope
+  // is never a writable selector. Mutation snapshots use the strict default.
+  for (const group of groups) {
+    if (ambiguousResources.has(group.resourceRecordId)) {
+      delete group.normalizedRules;
+      group.scopeAmbiguous = true;
+      group.unsupportedReason = "Duplicate or overlapping native ACL resource scope.";
+    }
+  }
   groups.sort((a, b) => targetKey(a.target).localeCompare(targetKey(b.target)));
   return { resources, rules, tables, groups, protectedPersistedGroupCount };
 }
@@ -1830,6 +1854,8 @@ export function projectAccessRules(snapshot: AccessRulesSnapshot): unknown {
     policyState: "persisted",
     effectiveEnforcementVerified: false,
     protectedPersistedGroupCount: snapshot.protectedPersistedGroupCount,
+    ...(snapshot.groups.some(group => group.scopeAmbiguous)
+      ? { mutationBlockedByAmbiguousScope: true } : {}),
     generalPolicy: projectDocumentPolicy(snapshot,
       snapshot.resources.filter(r => r.tableId === "*" && r.colIds === "*"), attributeTables),
     specialPolicy: projectSpecialPolicy(snapshot, attributeTables),
@@ -1858,6 +1884,7 @@ export function projectAccessRules(snapshot: AccessRulesSnapshot): unknown {
             ? { tableId: group.target.tableId }
             : { tableId: group.target.tableId, columnIds: [...group.target.columnIds] },
         editable: Boolean(group.normalizedRules),
+        ...(group.scopeAmbiguous ? { scopeAmbiguous: true } : {}),
         dependencies,
         // null means unknown coverage, never a positive lint result.
         diagnostics: group.normalizedRules
@@ -2080,7 +2107,8 @@ export function projectAccessPolicyCoverage(
     snapshot.protectedPersistedGroupCount - defaults.length - ignoredLegacyResourceCount;
 
   const incomplete = protectedDefaults || otherProtectedResourceCount > 0 ||
-    attributes.protectedDefinitionCount > 0 || ordinaryGroups.some((group) => group.status === "PROTECTED");
+    attributes.protectedDefinitionCount > 0 || snapshot.groups.some(group => group.scopeAmbiguous) ||
+    ordinaryGroups.some((group) => group.status === "PROTECTED");
   return {
     target,
     operation,
@@ -2114,6 +2142,7 @@ export type AccessRulePatchPlan = { ruleId: number; changed: boolean } & (
 );
 
 function rulePatchCandidates(snapshot: AccessRulesSnapshot, group: AccessRuleGroupState) {
+  if (group.scopeAmbiguous) return [];
   const resource = snapshot.resources.find(r => r.id === group.resourceRecordId)!;
   const table = snapshot.tables.get(group.target.tableId)!;
   const ordered = group.ruleRecordIds.map(id => snapshot.rules.find(r => r.id === id)!);

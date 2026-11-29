@@ -28,7 +28,7 @@ const principal: Principal = {
 };
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
-  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
+  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; ambiguousScope?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -49,6 +49,14 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     resources.push({ id: 3, fields: { tableId: "Projects", colIds: options.columnGroup ? "Title" : "*" } });
     rules.push({ id: 12, fields: { resource: 3, aclFormula: "",
       aclFormulaParsed: "", permissionsText: "+R", rulePos: 3 } });
+  }
+  if (options.ambiguousScope) {
+    resources.push({id: 4, fields: {tableId: "Projects", colIds: "Title,ShareToken"}});
+    resources.push({id: 5, fields: {tableId: "Projects", colIds: "OwnerEmail"}});
+    rules.push({id: 15, fields: {resource: 4, aclFormula: "", aclFormulaParsed: "",
+      permissionsText: "-R", rulePos: 4}});
+    rules.push({id: 16, fields: {resource: 5, aclFormula: "", aclFormulaParsed: "",
+      permissionsText: "+R", rulePos: 5}});
   }
   if (options.mixedGroup) {
     rules.push({id: 14, fields: {resource: 3, aclFormula: "user.Access == VIEWER",
@@ -522,4 +530,19 @@ test("ACL column retarget is Owner/schema-gated, detects staleness and verifies 
   const lost = harness({columnGroup: true, applyWrite: false});
   await assert.rejects(() => lost.service.retargetAccessRuleColumns("doc-1", target, expected, ["OwnerEmail"]),
     AccessRuleWriteVerificationError);
+});
+
+test("Owner inspection can observe ambiguous scopes but even unrelated ACL writes fail closed", async () => {
+  const h = harness({columnGroup: true, ambiguousScope: true});
+  const view = await h.service.inspectAccessRules("doc-1") as any;
+  assert.equal(h.ownerChecks[0], "doc-1");
+  assert.equal(view.mutationBlockedByAmbiguousScope, true);
+  assert.equal(view.groups.filter((group: any) => group.scopeAmbiguous).length, 2);
+  const target = {tableId: "Projects", columnIds: ["OwnerEmail"]};
+  assert.equal(view.groups.find((group: any) => group.target.columnIds[0] === "OwnerEmail").editable, true);
+  const expected = {condition: {kind: "everyone"}, permissions: {read: "allow", update: "unspecified"}} as const;
+  await assert.rejects(() => h.service.changeAccessRuleGroup("doc-1", target, "replace", [expected]), /Overlapping ACL column resources/);
+  await assert.rejects(() => h.service.patchAccessRule("doc-1", target, expected, {permissions: {read: "deny", update: "unspecified"}}), /Overlapping ACL column resources/);
+  await assert.rejects(() => h.service.retargetAccessRuleColumns("doc-1", target, [expected], ["OwnerEmail"]), /Overlapping ACL column resources/);
+  assert.equal(h.writes.length + h.patches.length + h.retargets.length, 0);
 });
