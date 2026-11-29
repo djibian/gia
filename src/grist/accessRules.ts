@@ -2012,7 +2012,14 @@ export function projectAccessRuleSchemaImpact(
     // Reuse the secret-safe, bounded native projection for opaque rules only.
     // A stored tree can be stale or inconsistent with formula text: these are
     // possible references, not proof, and never feed mutation.
-    if (!group.normalizedRules && group.ruleRecordIds.length <= MAX_ACCESS_RULES_PER_GROUP) {
+    const ruleIds = group.ruleRecordIds;
+    // For oversized protected groups, only inspect the same ordered prefix
+    // as the native observations. Ambiguous order cannot establish that prefix.
+    const positions = ruleIds.length > MAX_ACCESS_RULES_PER_GROUP
+      ? ruleIds.map(id => nativeRules.get(id)?.rulePos) : [];
+    const prefixKnown = positions.every(pos => pos !== undefined) &&
+      new Set(positions).size === positions.length;
+    if (!group.normalizedRules && prefixKnown) {
       const knownIds = new Set(candidates.map(candidate => candidate.rule.id));
       const possible = new Set<"record_condition" | "user_attribute_reference">();
       function visit(node: unknown): void {
@@ -2038,7 +2045,7 @@ export function projectAccessRuleSchemaImpact(
         }
         node.slice(1).forEach(visit);
       }
-      for (const id of group.ruleRecordIds) {
+      for (const id of ruleIds.slice(0, MAX_ACCESS_RULES_PER_GROUP)) {
         const rule = nativeRules.get(id);
         if (rule && !knownIds.has(id)) {
           visit(projectNativePredicate(rule, snapshot.tables.get(group.target.tableId), attributeTables));
