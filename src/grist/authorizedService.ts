@@ -428,7 +428,7 @@ export class AuthorizedGristService {
   ): Promise<unknown> {
     return this.execute("inspect_access_rules", documentIdOrUrl, undefined, async (id) => {
       await this.inner.assertDocumentOwner(id);
-      const snapshot = await this.loadAccessRulesSnapshot(id);
+      const snapshot = await this.loadAccessRulesSnapshot(id, true);
       // Native shares can generate rules outside the persisted ACL tables.
       // Observe only presence, never share identifiers, options or public keys.
       let shareMetadataObservation: "row_observed" | "empty_result" | "unknown" = "unknown";
@@ -3709,7 +3709,8 @@ export class AuthorizedGristService {
   }
 
   private async loadAccessRulesSnapshot(
-    documentId: string
+    documentId: string,
+    observeAmbiguousScopes = false
   ): Promise<AccessRulesSnapshot> {
     const metadataLimit = this.inner.maxReadRecords > 0
       ? this.inner.maxReadRecords
@@ -3731,7 +3732,7 @@ export class AuthorizedGristService {
         "Grist access-rule metadata reached the configured read limit and may be incomplete; refusing to inspect or mutate policy state."
       );
     }
-    return normalizeAccessRulesSnapshot(resources, rules, tables, columns);
+    return normalizeAccessRulesSnapshot(resources, rules, tables, columns, observeAmbiguousScopes);
   }
 
   private async inspectNavigation(documentId: string): Promise<

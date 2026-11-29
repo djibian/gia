@@ -101,7 +101,11 @@ typed leaves are bounded in width, depth, total node count and output formula
 length; nested `everyone` and unrecognized expressions refuse mutation. Opaque formulas, memos, user attributes,
 legacy/special/default/schema-edit policy and virtual overlays are not converted
 into editable model content. Incomplete/censored/truncated metadata, overlapping
-targets or lossy normalization refuses mutation. Untargeted persisted policy is
+targets or lossy normalization refuses mutation. Read-only Owner inspection may
+retain unrelated structural projections when ordinary resource scopes overlap
+or duplicate; all affected groups are protected, no writable selector is exposed
+for them, and a root marker explicitly states the global mutation block.
+Untargeted persisted policy is
 fingerprinted internally and verified unchanged after the write.
 
 User-attribute definitions are inspected only from the default native ACL
