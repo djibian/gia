@@ -430,9 +430,25 @@ export class AuthorizedGristService {
     return this.execute("inspect_access_rules", documentIdOrUrl, undefined, async (id) => {
       await this.inner.assertDocumentOwner(id);
       const snapshot = await this.loadAccessRulesSnapshot(id);
+      // Native shares can generate rules outside the persisted ACL tables.
+      // Observe only presence, never share identifiers, options or public keys.
+      let shareMetadataObservation: "row_observed" | "empty_result" | "unknown" = "unknown";
+      try {
+        const response = await this.inner.queryRecords(id, "_grist_Shares", { limit: 1, hidden: true });
+        const rows = (response as {records?: unknown} | null)?.records;
+        if (Array.isArray(rows)) {
+          if (rows.length === 0) shareMetadataObservation = "empty_result";
+          else if (rows.length === 1 && Number.isSafeInteger(rows[0]?.id) && rows[0].id > 0) {
+            shareMetadataObservation = "row_observed";
+          }
+        }
+      } catch {
+        // Unavailable share metadata does not erase independently read ACLs.
+      }
       return {
         documentId: id,
         ...(projectAccessRules(snapshot) as Record<string, unknown>),
+        sharePolicyContext: {metadataObservation: shareMetadataObservation, effectiveRulesObserved: false},
         ...(schemaImpact ? { schemaChangeImpact: projectAccessRuleSchemaImpact(snapshot, schemaImpact) } : {}),
         ...(simulation ? { simulatedPolicyGroup: projectAccessRuleSimulation(snapshot, simulation) } : {}),
         ...(policyCoverage ? { policyCoverage: projectAccessPolicyCoverage(snapshot, policyCoverage) } : {})
