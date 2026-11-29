@@ -4540,11 +4540,17 @@ async function run(): Promise<void> {
     const observationTable = "Compat_ObserveCells";
     await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
       method: "POST", body: JSON.stringify([
-        ["AddTable", observationTable, [{id: "Mask", type: "Bool"}, {id: "Payload", type: "Text"}]],
-        ["AddRecord", observationTable, 1, {Mask: false, Payload: "synthetic-visible-cell"}],
-        ["AddRecord", observationTable, 2, {Mask: true, Payload: "synthetic-masked-cell"}],
+        ["AddTable", observationTable, [{id: "Mask", type: "Bool"}, {id: "Payload", type: "Text"},
+          {id: "Source", type: `Ref:${ACL_TABLE_ID}`},
+          {id: "ExposedDerived", type: "Text", isFormula: true, formula: "$Source.ShareToken"},
+          {id: "ProtectedDerived", type: "Text", isFormula: true, formula: "$Source.ShareToken"}]],
+        ["AddRecord", observationTable, 1, {Mask: false, Payload: "synthetic-visible-cell", Source: allowedPrincipal.id}],
+        ["AddRecord", observationTable, 2, {Mask: true, Payload: "synthetic-masked-cell", Source: deniedPrincipal.id}],
         ["AddRecord", "_grist_ACLResources", -1, {tableId: observationTable, colIds: "Payload"}],
         ["AddRecord", "_grist_ACLRules", null, {resource: -1,
+          aclFormula: "user.Access != OWNER and rec.Mask == True", permissionsText: "-R"}],
+        ["AddRecord", "_grist_ACLResources", -2, {tableId: observationTable, colIds: "ProtectedDerived"}],
+        ["AddRecord", "_grist_ACLRules", null, {resource: -2,
           aclFormula: "user.Access != OWNER and rec.Mask == True", permissionsText: "-R"}]
       ])
     });
@@ -4561,6 +4567,18 @@ async function run(): Promise<void> {
       ? "censored" : "not_returned";
     assert(maskedField === "not_returned" || isDeepStrictEqual(viewerMasked!.fields.Payload, ["C"]),
       "native_field_observation_masked_value_exposed_or_unrecognized");
+    // A hidden source row does not imply confidentiality of its readable derivatives.
+    // Check actual synthetic values independently; the MCP observation returns none.
+    assert(ownerMasked?.fields.ExposedDerived === deniedFlagEmail &&
+      ownerMasked?.fields.ProtectedDerived === deniedFlagEmail &&
+      viewerMasked?.fields.ExposedDerived === deniedFlagEmail &&
+      viewerVisible?.fields.ExposedDerived === allowedFlagEmail &&
+      viewerVisible?.fields.ProtectedDerived === allowedFlagEmail,
+      "native_indirect_formula_controls");
+    const maskedDerived = Object.prototype.hasOwnProperty.call(viewerMasked!.fields, "ProtectedDerived")
+      ? "censored" : "not_returned";
+    assert(maskedDerived === "not_returned" || isDeepStrictEqual(viewerMasked!.fields.ProtectedDerived, ["C"]),
+      "native_indirect_formula_protected_value_exposed_or_unrecognized");
     const observationPort = await freePort();
     const observationBase = `http://127.0.0.1:${observationPort}`;
     const observationBridge = startBridge({
@@ -4599,6 +4617,19 @@ async function run(): Promise<void> {
         identity: "current_grist_credential", policyAttested: false, observation: "visible",
         fieldObservation: maskedField, control: {recordId: 1, observation: "visible", fieldObservation: "returned"}}),
         "native_paired_field_observation_mismatch");
+      for (const [columnId, fieldObservation] of [
+        ["ExposedDerived", "returned"], ["ProtectedDerived", maskedDerived]
+      ] as const) {
+        const result = resultJson(await callTool(observationBase, "grist_query", {
+          action: "observe_record_access", documentId, tableId: observationTable,
+          recordId: 2, controlRecordId: 1, columnId
+        }), "native_indirect_field_observation");
+        assert(isDeepStrictEqual(result, {documentId, tableId: observationTable, recordId: 2,
+          columnId, operation: "read", channel: "native_rest_api",
+          identity: "current_grist_credential", policyAttested: false, observation: "visible",
+          fieldObservation, control: {recordId: 1, observation: "visible", fieldObservation: "returned"}}),
+          "native_indirect_field_observation_mismatch");
+      }
       for (const [recordId, fieldObservation] of [[1, "returned"], [2, maskedField]] as const) {
         const result = resultJson(await callTool(observationBase, "grist_query", {
           action: "observe_record_access", documentId, tableId: observationTable,
