@@ -1063,6 +1063,15 @@ editable groups. These are stored bits, not computed effective permissions;
 SeedRule is seed metadata rather than an effective grant. Neither observation
 infers implicit defaults, share-generated rules or mutation authority.
 
+The separate read-only `sharePolicyContext` reports
+`metadataObservation: "row_observed" | "empty_result" | "unknown"` from
+one native Owner-gated `_grist_Shares` read with limit one. It does not
+expose share rows, identifiers, options or keys. An unavailable or unusable
+share response leaves the independently read persisted ACL projection intact.
+`effectiveRulesObserved:false` distinguishes the metadata observation from
+dynamic share-generated rules; neither presence nor absence establishes an
+active public share, effective permission, revocation or confidentiality.
+
 Mutations require local `doc.schema:write` and remain subject to Grist's native Owner enforcement. The bridge verifies the requested persisted definition and an internal fingerprint of all untargeted persisted ACL state after re-read. A successful result explicitly does **not** claim effective enforcement verification; persisted rule rows alone are not treated as a confidentiality proof. Native `user.LinkKey` context exists in the Grist web client but not in API calls, so Gia's persisted LinkKey-rule verification is deliberately not presented as an end-to-end LinkKey authorization test. If post-write persisted verification fails, the MCP result preserves the operation's `UNCERTAIN` effect knowledge with `retryWholeOperation: false` rather than collapsing it into a generic failure.
 
 ## Document bootstrap
