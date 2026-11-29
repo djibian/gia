@@ -136,6 +136,13 @@ the inserted definition and complete native order without changing any
 pre-existing resource or rule. Local removal selects one supported
 rule explicitly, refuses removal of the last rule in a group and verifies
 exact preservation of all resources and remaining rule fields.
+Column resource retargeting requires the complete expected ordered supported
+rule group and explicit old/new nonempty same-table column scopes. It refuses
+overlap with other column resources and opaque selected groups because changing
+their scope could alter unrecognized semantics. Fresh Owner/schema authority,
+complete stale-state preflight and exact preservation of all native rule rows
+and unrelated resources are required. It does not change publication, sharing,
+general/special permissions or identity authority.
 Opaque rules are never accepted as writable selectors or rewritten.
 Deletion and non-noop replacement refuse existing native ACL dependencies,
 including opaque or noncanonical predicate forms. Typed `match_user_attribute`

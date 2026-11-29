@@ -7,6 +7,8 @@ import {
   projectAccessRules,
   projectAccessRuleSchemaImpact,
   resolveAccessRuleMutation,
+  resolveAccessRuleColumnRetarget,
+  verifyAccessRuleColumnRetarget,
   resolveAccessRulePatch,
   verifyAccessRulePatch,
   resolveUserAttributeMutation,
@@ -2362,4 +2364,38 @@ test("local ACL permission patch preserves opaque siblings and native rule ident
   const unconditional = {...second, fields: {...second.fields, aclFormula: "", aclFormulaParsed: ""}};
   assert.throws(() => resolveAccessRulePatch(snapshot(resources, [rule, opaque, unconditional]),
     target, expected, {swapWith: {...expected, condition: {kind: "everyone"}}}), /final rule/);
+});
+
+test("ACL column retarget requires the complete expected definition and preserves every native rule", () => {
+  const target = {tableId: "Projects", columnIds: ["Title"]};
+  const resources = [{id: 2, fields: {tableId: "Projects", colIds: "Title"}},
+    {id: 3, fields: {tableId: "Projects", colIds: "ShareToken"}}];
+  const formula = "user.Access == VIEWER";
+  const rules = [{id: 20, fields: {resource: 2, rulePos: 1, aclFormula: formula,
+    aclFormulaParsed: nativeAclFixture(formula), permissionsText: "-R"}},
+    {id: 21, fields: {resource: 3, rulePos: 2, aclFormula: "", aclFormulaParsed: "",
+      permissionsText: "-R", memo: "private opaque sibling"}}];
+  const expected = [{condition: {kind: "user_access", operator: "equals", role: "viewer"},
+    permissions: {read: "deny", update: "unspecified"}}] as const;
+  const before = snapshot(resources, rules);
+  const plan = resolveAccessRuleColumnRetarget(before, target, expected, ["OwnerEmail", "Title"]);
+  assert.deepEqual(plan, {resourceRecordId: 2, target: {tableId: "Projects",
+    columnIds: ["OwnerEmail", "Title"]}, colIds: "OwnerEmail,Title", changed: true});
+  const updated = [{...resources[0]!, fields: {...resources[0]!.fields, colIds: plan.colIds}}, resources[1]!];
+  const after = snapshot(updated, rules);
+  verifyAccessRuleColumnRetarget(before, after, plan);
+  assert.equal(resolveAccessRuleColumnRetarget(after, plan.target, expected, ["Title", "OwnerEmail"]).changed, false);
+  assert.throws(() => resolveAccessRuleColumnRetarget(after, target, expected, ["OwnerEmail"]), /absent/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, target, expected, ["ShareToken"]), /overlaps/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, target, expected, []), /empty/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, target, expected, ["Missing"]), /does not exist/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, {tableId: "Projects"}, expected, ["Title"]), /explicit/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, target,
+    [{...expected[0], permissions: {read: "allow", update: "unspecified"}}], ["OwnerEmail"]), /differ/);
+  assert.throws(() => resolveAccessRuleColumnRetarget(before, {tableId: "Projects", columnIds: ["ShareToken"]},
+    expected, ["OwnerEmail"]), /protected/);
+  assert.throws(() => verifyAccessRuleColumnRetarget(before, before, plan), /postcondition/);
+  assert.throws(() => verifyAccessRuleColumnRetarget(before, snapshot(updated, [rules[0]!,
+    {...rules[1]!, fields: {...rules[1]!.fields, memo: "changed"}}]), plan), /preservation/);
+  assert.throws(() => verifyAccessRuleColumnRetarget(before, snapshot([updated[0]!], [rules[0]!]), plan), /preservation/);
 });

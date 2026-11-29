@@ -955,3 +955,21 @@ test("native record observation is a closed read-only query action", async () =>
   ]) assert.throws(() => schema.parse(invalid));
   assert.equal(tool.options.annotations?.readOnlyHint, true);
 });
+
+test("ACL resource retarget accepts only an explicit column group and complete typed rules", async () => {
+  const calls: unknown[][] = [];
+  const tool = capture({retargetAccessRuleColumns: async (...args: unknown[]) => { calls.push(args); return {}; }})
+    .find(entry => entry.name === "grist_change_structure")!;
+  const request = {action: "retarget_access_rule_columns", documentId: "doc-1",
+    target: {tableId: "Projects", columnIds: ["Title"]},
+    expectedRules: [{condition: {kind: "everyone"}, permissions: {read: "deny", update: "unspecified"}}],
+    newColumnIds: ["OwnerEmail"]};
+  await tool.callback(tool.options.inputSchema!.parse(request));
+  assert.deepEqual(calls, [[request.documentId, request.target, request.expectedRules, request.newColumnIds]]);
+  for (const invalid of [{...request, target: {tableId: "Projects"}},
+    {...request, newColumnIds: []}, {...request, newColumnIds: ["Title", "Title"]},
+    {...request, expectedRules: []}, {...request, resourceId: 3},
+    {...request, expectedRules: [{aclFormula: "True"}]}]) {
+    assert.throws(() => tool.options.inputSchema!.parse(invalid));
+  }
+});

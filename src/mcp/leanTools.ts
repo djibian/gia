@@ -1376,6 +1376,13 @@ export function registerLeanTools(
           })
           .strict(),
         z.object({
+          action: z.literal("retarget_access_rule_columns"),
+          documentId: documentIdSchema,
+          target: accessRuleTargetSchema.extend({columnIds: accessRuleTargetSchema.shape.columnIds.unwrap()}),
+          expectedRules: z.array(accessRuleSchema).min(1).max(MAX_ACCESS_RULES_PER_GROUP),
+          newColumnIds: accessRuleTargetSchema.shape.columnIds.unwrap()
+        }).strict(),
+        z.object({
           action: z.literal("patch_access_rule_permissions"),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
@@ -1564,6 +1571,10 @@ export function registerLeanTools(
           case "grant_document_user":
             return textResult(await grist.grantDocumentUser(
               input.documentId, input.email, input.role
+            ));
+          case "retarget_access_rule_columns":
+            return textResult(await grist.retargetAccessRuleColumns(
+              input.documentId, input.target, input.expectedRules, input.newColumnIds
             ));
           case "patch_access_rule_permissions":
             return textResult(await grist.patchAccessRule(
