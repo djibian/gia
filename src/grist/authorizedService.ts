@@ -3710,7 +3710,7 @@ export class AuthorizedGristService {
 
   private async loadAccessRulesSnapshot(
     documentId: string,
-    observeAmbiguousScopes = false
+    observeProtectedScopes = false
   ): Promise<AccessRulesSnapshot> {
     const metadataLimit = this.inner.maxReadRecords > 0
       ? this.inner.maxReadRecords
@@ -3732,7 +3732,7 @@ export class AuthorizedGristService {
         "Grist access-rule metadata reached the configured read limit and may be incomplete; refusing to inspect or mutate policy state."
       );
     }
-    return normalizeAccessRulesSnapshot(resources, rules, tables, columns, observeAmbiguousScopes);
+    return normalizeAccessRulesSnapshot(resources, rules, tables, columns, observeProtectedScopes);
   }
 
   private async inspectNavigation(documentId: string): Promise<

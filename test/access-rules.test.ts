@@ -2439,3 +2439,41 @@ test("inspection preserves unrelated ACL groups while protecting every duplicate
   assert.throws(() => snapshot(resources.filter(r => r.id !== 3), rules.filter(r => r.id !== 23)),
     /Overlapping ACL column resources/);
 });
+
+
+test("read-only inspection observes native column scopes wider than the write bound", () => {
+  const meta = baseMetadata();
+  const columnIds = Array.from({length: 51}, (_, i) => "Wide" + String(i).padStart(2, "0"));
+  meta.columns.records.push(...columnIds.map((colId, i) =>
+    ({id: 100 + i, fields: {parentId: 1, colId, type: "Text"}})));
+  const resources = [{id: 2, fields: {tableId: "Projects", colIds: columnIds.join(",")}},
+    {id: 3, fields: {tableId: "Projects", colIds: "Title"}}];
+  const rules = resources.map(r => ({id: r.id + 20, fields: {resource: r.id,
+    rulePos: r.id, aclFormula: "", aclFormulaParsed: "", permissionsText: "-R"}}));
+  const read = (observe: boolean) => normalizeAccessRulesSnapshot({records: resources}, {records: rules},
+    meta.tables, meta.columns, observe);
+  const view = projectAccessRules(read(true)) as any;
+  assert.equal(view.mutationBlockedByWideScope, true);
+  assert.equal(view.mutationBlockedByAmbiguousScope, undefined);
+  const wide = view.groups.find((g: any) => g.scopeOutsideWriteBounds);
+  assert.deepEqual(wide.target.columnIds, columnIds);
+  assert.equal(wide.editable, false);
+  assert.equal(wide.dependencies.coverage, "unknown");
+  assert.equal(wide.rules, undefined);
+  assert.equal(wide.patchableRules, undefined);
+  assert.equal(wide.nativeRuleObservations.length, 1);
+  assert.equal(view.groups.find((g: any) => g.target.columnIds[0] === "Title").editable, true);
+  const impact = projectAccessRuleSchemaImpact(read(true), {kind: "column", tableId: "Projects",
+    columnId: columnIds.at(-1)!}) as any;
+  assert.equal(impact.affectedGroups[0].conditionCoverage, "unknown");
+  assert.deepEqual(impact.affectedGroups[0].reasons, ["resource_target"]);
+  const coverage = projectAccessPolicyCoverage(read(true), {target: {kind: "column", tableId: "Projects",
+    columnId: "Title"}, operation: "read"}) as any;
+  assert.equal(coverage.persistedStatus, "UNKNOWN");
+  assert.throws(() => read(false), /at most 50 target columns/);
+  // Wider observation must not relax missing-identity or duplicate checks.
+  resources[0]!.fields.colIds += ",Missing";
+  assert.throws(() => read(true), /missing column/);
+  resources[0]!.fields.colIds = [...columnIds, columnIds[0]].join(",");
+  assert.throws(() => read(true), /must be unique/);
+});

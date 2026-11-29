@@ -105,6 +105,9 @@ targets or lossy normalization refuses mutation. Read-only Owner inspection may
 retain unrelated structural projections when ordinary resource scopes overlap
 or duplicate; all affected groups are protected, no writable selector is exposed
 for them, and a root marker explicitly states the global mutation block.
+Read-only inspection may likewise retain verified column scopes beyond the
+50-column write bound without relaxing the strict mutation snapshot or exposing
+writable selectors. Wide scopes and global mutation refusal are explicitly marked.
 Untargeted persisted policy is
 fingerprinted internally and verified unchanged after the write.
 
