@@ -910,8 +910,10 @@ An attribute target accepts no `rules`. Existing ordinary group semantics
 and tool count are unchanged. Names cannot shadow reserved properties or methods of Grist’s native ACL user.
 Only known, structurally verified native user-attribute definitions are
 mutable; any opaque/duplicate definition blocks user-attribute writes.
-Replacing preserves native rule identity; deletion refuses known references in
-persisted ACL conditions. Untargeted resources/rules must be unchanged and
+Replacing preserves native rule identity; a structurally identical verified
+definition is a no-op even when its native JSON field order or whitespace
+differs, preserving the original bytes and existing dependencies.
+Deletion refuses known references in persisted ACL conditions. Untargeted resources/rules must be unchanged and
 post-write definition/identity is re-read and verified. Unknown effects forbid
 blind replay. The operation does **not** verify effective enforcement.
 Editable ordinary ACL conditions additionally admit one closed
