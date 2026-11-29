@@ -70,6 +70,23 @@ const columns = (rules: unknown, options: unknown, formula = "") => ({
       isFormula:true,formula}}
   ]
 });
+test("Style inspection projects ordered pairs without private helper IDs or unrelated options", async () => {
+  const { projectNativeStyleSequence } = await import("../src/grist/styleRules.js");
+  const seq = readNativeColumnStyleSequence(tables, columns(["L",6],
+    '{"privateOption":"not-output","rulesOptions":[{"fillColor":"#112233"}]}',
+    "$Qty > 2"), "Items", "Name", 20, true);
+  assert.deepEqual(projectNativeStyleSequence(seq), [
+    {conditionFormula:"$Qty > 2",style:{fillColor:"#112233"}}
+  ]);
+  assert.deepEqual(projectNativeStyleSequence({...seq,rules:[]}), []);
+  assert.throws(() => projectNativeStyleSequence({...seq,rules:[
+    {...seq.rules[0]!,formula:""}
+  ]}), /incomplete/);
+  assert.throws(() => readNativeColumnStyleSequence(tables,
+    {records:[{id:4,fields:{parentId:1,colId:"Name",widgetOptions:"{}"}}]},
+    "Items","Name",20,true), /incomplete/);
+});
+
 const wanted = {conditionFormula:"$Qty > 2",style:{fillColor:"#123456"}};
 test("Style creation and idempotent re-read preserve untargeted options", () => {
   const initial = readNativeColumnStyle(tables,columns(null,'{"formRequired":true}'),
