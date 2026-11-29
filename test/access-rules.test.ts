@@ -2244,6 +2244,56 @@ test("schema impact keeps opaque parsed attribute references possible, never pro
   assert.deepEqual(impact(ambiguous, "OwnerEmail").possibleConditionGroups, []);
 });
 
+test("schema impact retains redacted possible document-policy attribute references", () => {
+  const resources = [
+    {id: 1, fields: {tableId: "*", colIds: "*"}},
+    {id: 2, fields: {tableId: "*SPECIAL", colIds: "DocCopies"}},
+    {id: 3, fields: {tableId: "*SPECIAL", colIds: "UnverifiedPrivateName"}}
+  ];
+  const definition = {id: 10, fields: {resource: 1, rulePos: 1, aclFormula: "",
+    aclFormulaParsed: "", permissionsText: "", userAttributes: JSON.stringify({
+      name: "Mentor", tableId: "Projects", lookupColId: "ShareToken", charId: "Email"
+    })}};
+  const rule = (id: number, resource: number, rulePos: number, field: string) => {
+    const formula = "user.Mentor." + field + " == 'synthetic-private'";
+    return {id, fields: {resource, rulePos, aclFormula: formula,
+      aclFormulaParsed: nativeAclFixture(formula), permissionsText: "-R"}};
+  };
+  const general = rule(20, 1, 2, "OwnerEmail");
+  const special = rule(21, 2, 3, "OwnerEmail");
+  const unknown = rule(22, 3, 4, "Title");
+  const impact = (rs: typeof resources, entries: Array<typeof definition | ReturnType<typeof rule>>, columnId: string) =>
+    projectAccessRuleSchemaImpact(snapshot(rs, entries), {kind: "column", tableId: "Projects", columnId}) as any;
+  for (const col of ["OwnerEmail", "ShareToken"]) {
+    const result = impact(resources, [definition, general, special, unknown], col);
+    assert.deepEqual(result.possibleDocumentPolicyReferences, [
+      {resource: "general", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"},
+      {resource: "DocCopies", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}
+    ]);
+    assert.deepEqual(result.affectedGroups, []);
+    assert.deepEqual(result.possibleConditionGroups, []);
+    assert.doesNotMatch(JSON.stringify(result), /synthetic-private|UnverifiedPrivateName|aclFormula|charId/);
+  }
+  assert.deepEqual(impact(resources, [definition, general, special, unknown], "Title")
+    .possibleDocumentPolicyReferences, []);
+  assert.deepEqual(impact([...resources, {id: 4, fields: {...resources[1]!.fields}}],
+    [definition, general, special], "OwnerEmail").possibleDocumentPolicyReferences,
+    [{resource: "general", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}]);
+  assert.deepEqual(impact(resources, [definition, {...general, fields: {...general.fields, rulePos: 1}},
+    special], "OwnerEmail").possibleDocumentPolicyReferences,
+    [{resource: "DocCopies", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}]);
+  const oversized = Array.from({length: 21}, (_, i) => rule(30 + i, 2, 10 + i,
+    i === 0 ? "OwnerEmail" : i === 20 ? "Title" : "Enabled"));
+  assert.deepEqual(impact(resources, [definition, ...oversized.reverse()], "OwnerEmail")
+    .possibleDocumentPolicyReferences,
+    [{resource: "DocCopies", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}]);
+  assert.deepEqual(impact(resources, [definition, ...oversized], "Title")
+    .possibleDocumentPolicyReferences, []);
+  assert.deepEqual(impact(resources, [definition, {...definition, id: 11,
+    fields: {...definition.fields, rulePos: 5}}, general, special], "OwnerEmail")
+    .possibleDocumentPolicyReferences, []);
+});
+
 test("ACL group replacement allocates ordered positions beyond fractional siblings", () => {
   const resource = { id: 2, fields: { tableId: "Projects", colIds: "*" } };
   const sibling = { id: 3, fields: { tableId: "Projects", colIds: "Title" } };
