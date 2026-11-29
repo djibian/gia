@@ -194,7 +194,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     constraints: [
       "Document inspection reports persisted locale and timezone when available, with explicit settings completeness.",
       "Page widget inspection projects native form fields using stable table and column IDs. Persisted section publication intent does not establish public access.",
-      "ACL inspection requires native Owner proof; optional schemaImpact identifies references, not effective security.",
+      "ACL inspection requires native Owner proof; optional schemaImpact identifies references, not effective security. Share context reports only whether a native share metadata row was observed, not dynamic rules or public access.",
       "Simulation evaluates one persisted group on invented symbolic context, not actual Grist enforcement or row confidentiality.",
       "Policy coverage classifies persisted components. An optional invented context asks for a bounded expected decision. Native qualification is untested."
     ],

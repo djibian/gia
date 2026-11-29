@@ -165,6 +165,8 @@ as grants. Unknown special names are counted, not returned. Permission
 bits (including native aliases and schema-edit) are observational only;
 absence is not evidence of implicit defaults or share-generated rules. This observation is not evidence of formula/AST
 agreement or dependencies and cannot authorize mutation or simulation.
+The separate Owner-gated share metadata presence observation returns no share
+identifiers, options, keys or native errors and never attests dynamic rules.
 Dependency lists do not imply rule reachability,
 native policy validity or effective confidentiality. Read-only lint reports
 only first-applicable-decision shadowing for the **same normalized condition
