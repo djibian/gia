@@ -629,6 +629,19 @@ access has changed or retry uncertain mutations to accelerate propagation.
 
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
+For reconstructing supported conditional formatting, use
+`grist_inspect(action="style_rules", documentId, tableId, columnId?)`.
+A stable column ID selects its native column styles; omitting it selects the
+native raw-table row styles, not arbitrary widget overrides. Fresh native
+Owner proof and `doc:read` are required before reading private helper metadata.
+The result contains ordered `rules:[{conditionFormula,style}]`, the stable
+target and persisted verification, never private native refs or unrelated
+options. The same bounded native sequence reader used for mutations refuses
+unknown, malformed or truncated metadata. Missing owner metadata, unconfigured
+rules and oversized formulas fail closed; an explicitly empty native sequence
+returns an empty list. This is ordinary Grist Python formula metadata, not ACL
+inspection, a rendering assertion or a new mutation authority.
+
 Expanded column discovery (`grist_discover(columns)` and
 `grist_discover(tables, expandColumns=true)`) reports
 `conditionalStyleRules: {status: "protected" | "incomplete"}` for

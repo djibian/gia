@@ -813,6 +813,14 @@ export function registerLeanTools(
           .strict(),
         z
           .object({
+            action: z.literal("style_rules"),
+            documentId: documentIdSchema,
+            tableId: tableIdSchema,
+            columnId: columnIdSchema.optional()
+          })
+          .strict(),
+        z
+          .object({
             action: z.literal("access_rules"),
             documentId: documentIdSchema,
             schemaImpact: accessRuleSchemaIdentity.optional(),
@@ -832,6 +840,10 @@ export function registerLeanTools(
             return textResult(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
+          case "style_rules":
+            return textResult(await grist.inspectStyleRules(
+              input.documentId, input.tableId, input.columnId
+            ));
           case "access_rules":
             return textResult(await grist.inspectAccessRules(
               input.documentId, input.schemaImpact, input.policyCoverage

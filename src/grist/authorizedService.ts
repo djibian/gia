@@ -88,6 +88,7 @@ import { resolveExistingDropdownCondition, type DropdownConditionInput } from ".
 import { planDropdownConditionUpdate } from "./dropdownConditionUpdate.js";
 import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
 import { planColumnStyle, readNativeColumnStyleSequence, readNativeRowStyleSequence,
+  projectNativeStyleSequence,
   planAppendColumnStyleRule, planExistingColumnStyleUpdate,
   planExistingStyleFormulaReplacement, planReorderRowStyleRules, planReorderColumnStyleRules,
   planRemoveColumnStyleRule, exclusiveNativeColumnStyleHelper,
@@ -417,6 +418,33 @@ export class AuthorizedGristService {
         ...(context as Record<string, unknown>),
         document,
         ...navigation
+      };
+    });
+  }
+
+  async inspectStyleRules(
+    documentIdOrUrl: string, tableId: string, columnId?: string
+  ): Promise<unknown> {
+    return this.execute("inspect_style_rules", documentIdOrUrl, undefined, async id => {
+      assertPublicTableId(tableId);
+      // Conditional helpers are private metadata. Do not expose their formula
+      // text to a principal without fresh native document Owner proof.
+      await this.inner.assertDocumentOwner(id);
+      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
+      const [tables, columns] = await Promise.all([
+        this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
+        this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
+      ]);
+      const sequence = columnId !== undefined
+        ? readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit, true)
+        : readNativeRowStyleSequence(tables,
+          await this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
+          columns, tableId, limit, true);
+      return {
+        documentId: id, tableId,
+        ...(columnId !== undefined ? { columnId, scope: "column" } : { scope: "raw_row" }),
+        rules: projectNativeStyleSequence(sequence),
+        persistedStyleVerified: true
       };
     });
   }

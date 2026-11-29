@@ -3808,6 +3808,18 @@ async function run(): Promise<void> {
       newOptions.rulesOptions[0].fontBold === true &&
       newOptions.rulesOptions[1].fillColor === "#ABCDEF",
       "native_style_append_failed_to_preserve_existing_colors");
+    const inspectNativeStyles = async (columnId?: string) => {
+      const result = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+        action: "style_rules", documentId, tableId: TABLE_ID,
+        ...(columnId !== undefined ? {columnId} : {})
+      }), "native_style_semantic_inspection");
+      assert(result.persistedStyleVerified === true, "native_style_inspection_not_verified");
+      return result.rules;
+    };
+    assert(isDeepStrictEqual(await inspectNativeStyles("Name"), [
+      {conditionFormula:"$Qty >= 10",style:newOptions.rulesOptions[0]},
+      {conditionFormula:"$Qty < 0",style:newOptions.rulesOptions[1]}
+    ]), "native_style_inspection_lost_pair_or_order");
     const repeatedAppend = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "append_style_rule", documentId, tableId: TABLE_ID, columnId: "Name",
       conditionFormula: "$Qty < 0", style: { fillColor: "#ABCDEF" }
@@ -3935,6 +3947,10 @@ async function run(): Promise<void> {
     assert(columnAfterReorder.records.find(row=>row.id===updatedRefs[1])?.fields.formula==="$Qty > 20" &&
       columnAfterReorder.records.find(row=>row.id===updatedRefs[2])?.fields.formula==="$Qty < 0",
       "native_column_style_reorder_mutated_helper_formulas");
+    assert(isDeepStrictEqual(await inspectNativeStyles("Name"), [
+      {conditionFormula:"$Qty < 0",style:reorderedColumnOptions.rulesOptions[0]},
+      {conditionFormula:"$Qty > 20",style:reorderedColumnOptions.rulesOptions[1]}
+    ]), "native_style_inspection_after_reorder_mismatch");
     const repeatedColumn = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
       action:"reorder_column_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",
       orderedFormulas:["$Qty < 0","$Qty > 20"]
@@ -3976,6 +3992,9 @@ async function run(): Promise<void> {
       remainingOptions.rulesOptions[0].textColor === "#FFFFFF" &&
       !columnsAfterRemove.records.some(row => row.id === updatedRefs[2]),
       "native_column_style_remove_broke_survivor_or_left_helper");
+    assert(isDeepStrictEqual(await inspectNativeStyles("Name"), [
+      {conditionFormula:"$Qty > 20",style:remainingOptions.rulesOptions[0]}
+    ]), "native_style_inspection_after_remove_mismatch");
     const originalOtherOptions = { ...boldOptions };
     delete originalOtherOptions.rulesOptions;
     delete remainingOptions.rulesOptions;
@@ -4141,6 +4160,10 @@ async function run(): Promise<void> {
     const reorderedOptions = JSON.parse(String(reorderedRow?.fields.options));
     assert(isDeepStrictEqual(reorderedOptions.rulesOptions,originalOptions.rulesOptions.slice().reverse()),
       "native_row_style_reorder_did_not_pair_colors");
+    assert(isDeepStrictEqual(await inspectNativeStyles(), [
+      {conditionFormula:"$Qty < 0",style:reorderedOptions.rulesOptions[0]},
+      {conditionFormula:"$Qty > 11",style:reorderedOptions.rulesOptions[1]}
+    ]), "native_raw_row_style_inspection_after_reorder_mismatch");
     const helperSnapshotAfter = await gristApi(gristBaseUrl,apiKey,
       `${docPath}/tables/_grist_Tables_column/records?hidden=true`) as MetaRecords;
     for (const ref of originalRefs.slice(1)) {
@@ -4199,6 +4222,9 @@ async function run(): Promise<void> {
     ), "native_row_style_remove_changed_unrelated_options");
 
 
+    assert(isDeepStrictEqual(await inspectNativeStyles(), [
+      {conditionFormula:"$Qty > 11",style:rowOptionsAfterRemove.rulesOptions[0]}
+    ]), "native_raw_row_style_inspection_after_remove_mismatch");
     const schemaWithStyle = resultJson(await callTool(bridgeBaseUrl, "grist_discover", {
       action: "columns", documentId, tableId: TABLE_ID
     }), "native_conditional_style_inspection");

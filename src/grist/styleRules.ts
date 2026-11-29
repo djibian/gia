@@ -105,10 +105,23 @@ function readVerifiedStyleSequence(
 }
 
 
+/** Project only ordinary configured conditions and their ordered styles.
+ * Native references and unrelated options never leave the adapter. */
+export function projectNativeStyleSequence(sequence: NativeStyleSequence) {
+  if (sequence.rules.some(rule => !rule.formula.trim() ||
+      rule.formula.length > MAX_FORMULA || rule.formula.includes("\0") ||
+      !Object.keys(rule.style).length)) {
+    throw new Error("Native conditional style sequence is incomplete or exceeds the supported bound.");
+  }
+  return sequence.rules.map(rule => ({
+    conditionFormula: rule.formula, style: rule.style
+  }));
+}
+
 /** Native _grist_Tables_column rules and rulesOptions are paired in order. */
 export function readNativeColumnStyleSequence(
   tableResponse: unknown, columnResponse: unknown,
-  tableId: string, columnId: string, limit: number
+  tableId: string, columnId: string, limit: number, requireExplicitOwnerMetadata = false
 ): NativeStyleSequence {
   if (!IDENTIFIER.test(tableId) || !IDENTIFIER.test(columnId) ||
       columnId.startsWith("gristHelper_")) {
@@ -123,6 +136,10 @@ export function readNativeColumnStyleSequence(
     row.fields.parentId === tableRef && row.fields.colId === columnId);
   if (matches.length !== 1) throw new Error("Style column identity missing or ambiguous.");
   const target = matches[0]!;
+  if (requireExplicitOwnerMetadata && (!Object.hasOwn(target.fields, "rules") ||
+      !Object.hasOwn(target.fields, "widgetOptions"))) {
+    throw new Error("Native column style metadata incomplete.");
+  }
   return readVerifiedStyleSequence(
     target.id, target.fields.rules, target.fields.widgetOptions,
     columns, tableRef, /^gristHelper_ConditionalRule\d*$/
@@ -132,7 +149,7 @@ export function readNativeColumnStyleSequence(
 /** Row formatting belongs to the table's native raw view section, not its visible grid widgets. */
 export function readNativeRowStyleSequence(
   tableResponse: unknown, sectionResponse: unknown, columnResponse: unknown,
-  tableId: string, limit: number
+  tableId: string, limit: number, requireExplicitOwnerMetadata = false
 ): NativeStyleSequence {
   if (!IDENTIFIER.test(tableId) || tableId.startsWith("_")) {
     throw new Error("Row style target requires a stable public table ID.");
@@ -149,6 +166,10 @@ export function readNativeRowStyleSequence(
   const owners = sections.filter(row => row.id === rawRef && row.fields.tableRef === table.id);
   if (owners.length !== 1) throw new Error("Native raw view section is missing or ambiguous.");
   const owner = owners[0]!;
+  if (requireExplicitOwnerMetadata && (!Object.hasOwn(owner.fields, "rules") ||
+      !Object.hasOwn(owner.fields, "options"))) {
+    throw new Error("Native row style metadata incomplete.");
+  }
   return readVerifiedStyleSequence(
     owner.id, owner.fields.rules, owner.fields.options,
     nativeRows(columnResponse, "Column", limit), table.id,

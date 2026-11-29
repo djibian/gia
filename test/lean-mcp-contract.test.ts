@@ -68,6 +68,20 @@ function capture(grist: any = {}, limits = {
   return registrations;
 }
 
+test("Style inspection dispatches only a closed stable-target request", async () => {
+  const calls: unknown[] = [];
+  const registration = capture({
+    inspectStyleRules: async (...args: unknown[]) => { calls.push(args); return {}; }
+  }).find(entry => entry.name === "grist_inspect")!;
+  const schema = registration.options.inputSchema!;
+  const input = {action:"style_rules",documentId:"doc-1",tableId:"Items"};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,columnId:"Name"}));
+  assert.deepEqual(calls,[["doc-1","Items",undefined],["doc-1","Items","Name"]]);
+  assert.throws(() => schema.parse({...input,helperRef:7}));
+  assert.throws(() => schema.parse({...input,columnId:7}));
+});
+
 test("ACL inspection dispatches only an explicit closed policy-coverage request", async () => {
   const calls: unknown[] = [];
   const registration = capture({
