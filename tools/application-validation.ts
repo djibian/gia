@@ -2755,6 +2755,39 @@ async function validateFromEmptyStageTopology(
     isDeepStrictEqual(await stageRecord(stageA), afterContact),
     "witness_mixed_contact_fixture_not_restored");
   console.log("from-empty witness: local compositional ACL permission patch, opaque sibling preservation and native denial/restoration: PASS");
+  // Exercise the actual model-facing native read observation with the PP's
+  // separately configured synthetic credential, never an identity override.
+  const ppObservationBridge = await startBridge({
+    baseUrl: context.baseUrl, apiKey: context.teacherBKey, documentIds: [documentId]
+  });
+  try {
+    const observePair = (tableId: string, recordId: number, controlRecordId: number, columnId: string) =>
+      callTool(ppObservationBridge.baseUrl, "grist_query", {
+        action: "observe_record_access", documentId, tableId, recordId, controlRecordId, columnId
+      });
+    const scope = (tableId: string, recordId: number, columnId: string) => ({
+      documentId, tableId, recordId, columnId, operation: "read", channel: "native_rest_api",
+      identity: "current_grist_credential", policyAttested: false
+    });
+    // Owner existence and separately observed PP scope establish the fixture.
+    await stageRecord(stageC);
+    await expectStageIds(context.teacherBKey, [stageA, stageB]);
+    assertThat(isDeepStrictEqual(await observePair("Stages", stageC, stageA, "Commentaire"), {
+      ...scope("Stages", stageC, "Commentaire"), observation: "not_returned", fieldObservation: "unknown",
+      control: {recordId: stageA, observation: "visible", fieldObservation: "returned"}
+    }), "witness_client_stage_observation_wrong");
+    await checkPeriods(context.teacherBKey, [periodA]);
+    const periodRows = await periods(context.teacherBKey);
+    const protectedPeriod = periodRows.find(row => row.id === periodB)!;
+    const expectedField = protectedPeriod.fields.Effectif === undefined ? "not_returned" : "censored";
+    assertThat(isDeepStrictEqual(await observePair("Periodes_de_stage", periodB, periodA, "Effectif"), {
+      ...scope("Periodes_de_stage", periodB, "Effectif"), observation: "visible", fieldObservation: expectedField,
+      control: {recordId: periodA, observation: "visible", fieldObservation: "returned"}
+    }), "witness_client_period_observation_wrong");
+    console.log("from-empty witness: client-facing PP row and field observations with native controls and no cell values: PASS");
+  } finally {
+    await stopBridge(ppObservationBridge.child);
+  }
   assertThat(await updateStage(roleContext, context.teacherAKey, stageA, {Cle: "cle-interdite"}) === 403 &&
     JSON.stringify(await stageRecord(stageA)) === JSON.stringify(afterContact),
     "witness_stage_source_acl_unlisted_update_allowed");
