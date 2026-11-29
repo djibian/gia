@@ -9,7 +9,7 @@ client owns intent, reasoning and orchestration.
 
 ## Current product
 
-Gia 0.12.0 implements [MCP contract major 3](MCP-CONTRACT.md) with exactly ten tools.
+Gia 0.13.0 implements [MCP contract major 3](MCP-CONTRACT.md) with exactly ten tools.
 The product supports resource discovery, compact structural inspection, bounded
 record/schema/document-metadata changes, stable human-facing Ref/RefList display
 selection, native pages/widgets, visible fields, saved filters and sorts, Card
