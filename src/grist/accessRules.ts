@@ -2161,7 +2161,7 @@ function rulePatchCandidates(snapshot: AccessRulesSnapshot, group: AccessRuleGro
       ordered.some((r, i) => r.aclFormula === "" && i !== ordered.length - 1)) return [];
   const attributes = userAttributeReferenceContext(snapshot);
   return ordered.flatMap(rule => {
-    const normalized = buildGroupState(resource, [rule], table, attributes).normalizedRules?.[0];
+    const normalized = buildGroupState(resource, group.target, [rule], table, attributes).normalizedRules?.[0];
     return normalized ? [{ rule, normalized }] : [];
   });
 }
