@@ -2683,6 +2683,78 @@ async function validateFromEmptyStageTopology(
   const afterContact = await stageRecord(stageA);
   assertThat(ownContact >= 200 && ownContact < 300 && afterContact.Commentaire === "Contact synthétique",
     "witness_stage_source_acl_contact_denied");
+  // Exercise a local change of a source-derived compositional policy while
+  // a native, deliberately unsupported sibling is present. Raw actions only
+  // seed/remove the synthetic opaque fixture; Gia performs both policy patches.
+  const contactTarget = {tableId: "Stages",
+    columnIds: ["Type_de_contact", "Ponctualite", "Implication", "Commentaire"]};
+  const contactResources = await metadata("_grist_ACLResources");
+  const contactRules = await metadata("_grist_ACLRules");
+  const contactResource = contactResources.filter(row => row.fields.tableId === "Stages" &&
+    typeof row.fields.colIds === "string" &&
+    isDeepStrictEqual(row.fields.colIds.split(",").sort(), [...contactTarget.columnIds].sort()));
+  assertThat(contactResource.length === 1, "witness_mixed_contact_resource_missing");
+  const contactRule = contactRules.filter(row => row.fields.resource === contactResource[0]!.id &&
+    compactFormula(row.fields.aclFormula) === compactFormula(assignedFormula) &&
+    row.fields.permissionsText === "+U");
+  assertThat(contactRule.length === 1, "witness_mixed_contact_rule_missing");
+  const opaqueFormula = "rec.Commentaire == 'synthetic-never-matches'";
+  const opaquePosition = Math.floor(Math.max(0, ...contactRules.map(row => Number(row.fields.rulePos) || 0))) + 1;
+  const nativeContactFixture = (actions: unknown[]) => gristApi(context.baseUrl, context.ownerKey,
+    path + "/apply", {method: "POST", body: JSON.stringify(actions)});
+  await nativeContactFixture([["AddRecord", "_grist_ACLRules", null, {
+    resource: contactResource[0]!.id, rulePos: opaquePosition, aclFormula: opaqueFormula,
+    permissionsText: "-U", memo: "synthetic-opaque-contact"
+  }]]);
+  const mixedContactRules = await metadata("_grist_ACLRules");
+  const opaqueContact = mixedContactRules.filter(row => row.fields.resource === contactResource[0]!.id &&
+    row.fields.aclFormula === opaqueFormula);
+  const aclById = (rows: typeof contactRules) => [...rows].sort((a,b) => a.id-b.id);
+  const sameAcl = (left: typeof contactRules, right: typeof contactRules) =>
+    isDeepStrictEqual(aclById(left), aclById(right));
+  assertThat(opaqueContact.length === 1 &&
+    sameAcl(mixedContactRules.filter(row => row.id !== opaqueContact[0]!.id), contactRules),
+    "witness_mixed_contact_fixture_changed_policy");
+  const contactInspection = await callTool(bridge, "grist_inspect", {
+    action: "access_rules", documentId
+  }) as {groups: Array<{target: AccessRuleTarget; editable: boolean}>};
+  assertThat(contactInspection.groups.some(group => group.target.tableId === "Stages" &&
+    isDeepStrictEqual([...(group.target.columnIds ?? [])].sort(), [...contactTarget.columnIds].sort()) &&
+    !group.editable) && !JSON.stringify(contactInspection).includes("synthetic-never-matches") &&
+    !JSON.stringify(contactInspection).includes("synthetic-opaque-contact"),
+    "witness_mixed_contact_projection_unsafe");
+  const patchContact = async (from: "allow" | "deny", to: "allow" | "deny") => {
+    const result = await callTool(bridge, "grist_change_structure", {
+      action: "patch_access_rule_permissions", documentId, target: contactTarget,
+      expected: {condition: assignedStage, permissions: {read: "unspecified", update: from}},
+      permissions: {read: "unspecified", update: to}
+    }) as {changed: boolean; persistedDefinitionVerified: boolean; effectiveEnforcementVerified: boolean};
+    assertThat(result.changed && result.persistedDefinitionVerified && !result.effectiveEnforcementVerified,
+      "witness_mixed_contact_patch_unverified");
+    assertThat(sameAcl(await metadata("_grist_ACLRules"), mixedContactRules.map(row =>
+      row.id === contactRule[0]!.id ? {...row, fields: {...row.fields,
+        permissionsText: to === "allow" ? "+U" : "-U"}} : row)) &&
+      sameAcl(await metadata("_grist_ACLResources"), contactResources),
+      "witness_mixed_contact_patch_changed_neighbors");
+  };
+  await patchContact("allow", "deny");
+  await expectStageIds(context.teacherAKey, [stageA, stageC]);
+  const contactMarker = "Contact après modification synthétique";
+  assertThat(await updateStage(roleContext, context.teacherAKey, stageA, {Commentaire: contactMarker}) === 403 &&
+    isDeepStrictEqual(await stageRecord(stageA), afterContact),
+    "witness_mixed_contact_patch_native_denial_failed");
+  await patchContact("deny", "allow");
+  const restoredContact = await updateStage(roleContext, context.teacherAKey, stageA, {Commentaire: contactMarker});
+  assertThat(restoredContact >= 200 && restoredContact < 300 &&
+    (await stageRecord(stageA)).Commentaire === contactMarker,
+    "witness_mixed_contact_patch_native_restore_failed");
+  await updateWitnessRow("Stages", stageA, {Commentaire: afterContact.Commentaire});
+  await nativeContactFixture([["RemoveRecord", "_grist_ACLRules", opaqueContact[0]!.id]]);
+  assertThat(sameAcl(await metadata("_grist_ACLRules"), contactRules) &&
+    sameAcl(await metadata("_grist_ACLResources"), contactResources) &&
+    isDeepStrictEqual(await stageRecord(stageA), afterContact),
+    "witness_mixed_contact_fixture_not_restored");
+  console.log("from-empty witness: local compositional ACL permission patch, opaque sibling preservation and native denial/restoration: PASS");
   assertThat(await updateStage(roleContext, context.teacherAKey, stageA, {Cle: "cle-interdite"}) === 403 &&
     JSON.stringify(await stageRecord(stageA)) === JSON.stringify(afterContact),
     "witness_stage_source_acl_unlisted_update_allowed");
