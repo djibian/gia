@@ -1265,7 +1265,7 @@ string keys and arbitrary nested cell values remain supported. Persisted custom
 mappings containing this unsupported key are explicitly marked incomplete.
 Schema verification failure retains applied effect knowledge; UI creation retains
 known created IDs. Partial and uncertain outcomes use explicit typed errors and
-`retryWholeOperation: false`. An uncertain batch error includes `status` when
+`retryWholeOperation: false`. An uncertain native write error (single request or batch) includes `status` when
 its native cause is an HTTP 4xx/5xx response; the status is an observation,
 not a no-effect or ACL-cause guarantee. Native response bodies remain private.
 Error content is text-only to avoid validation against
