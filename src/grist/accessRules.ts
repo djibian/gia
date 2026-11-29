@@ -357,10 +357,10 @@ function isNativeNullUserAttributeRule(
       typeof definition[key] === "string"));
 }
 
-function canonicalColumnIds(columnIds: readonly string[]): string[] {
+function canonicalColumnIds(columnIds: readonly string[], maxColumns = MAX_ACCESS_RULE_COLUMNS): string[] {
   if (columnIds.length === 0) throw new Error("Access-rule columnIds must not be empty.");
-  if (columnIds.length > MAX_ACCESS_RULE_COLUMNS) {
-    throw new Error(`Access-rule groups support at most ${MAX_ACCESS_RULE_COLUMNS} target columns.`);
+  if (columnIds.length > maxColumns) {
+    throw new Error(`Access-rule groups support at most ${maxColumns} target columns.`);
   }
   const normalized = columnIds.map((value) => value.trim());
   if (normalized.some((value) => !value)) {
@@ -373,7 +373,7 @@ function canonicalColumnIds(columnIds: readonly string[]): string[] {
   return [...unique].sort();
 }
 
-function normalizeResourceTarget(resource: PersistedResource): ResolvedAccessRuleTarget | null {
+function normalizeResourceTarget(resource: PersistedResource, maxColumns = MAX_ACCESS_RULE_COLUMNS): ResolvedAccessRuleTarget | null {
   const tableId = resource.tableId.trim();
   const colIds = resource.colIds.trim();
   if (!tableId || tableId.startsWith("*") || tableId.startsWith("_grist_")) return null;
@@ -381,7 +381,7 @@ function normalizeResourceTarget(resource: PersistedResource): ResolvedAccessRul
   if (!colIds) return null;
   return {
     tableId,
-    columnIds: canonicalColumnIds(colIds.split(",").map((value) => value.trim()))
+    columnIds: canonicalColumnIds(colIds.split(",").map((value) => value.trim()), maxColumns)
   };
 }
 
@@ -1138,20 +1138,22 @@ function unsupportedLegacyFields(fields: JsonRecord): boolean {
 
 function buildGroupState(
   resource: PersistedResource,
+  target: ResolvedAccessRuleTarget,
   rules: PersistedRule[],
   table: TableInfo,
   attributes: UserAttributeReferenceContext
 ): AccessRuleGroupState {
-  const target = normalizeResourceTarget(resource);
-  if (!target) {
-    throw new Error("Internal error: attempted to normalize a protected ACL resource as an editable group.");
-  }
   const ordered = [...rules].sort((a, b) => {
     if (a.rulePos !== undefined && b.rulePos !== undefined && a.rulePos !== b.rulePos) {
       return a.rulePos - b.rulePos;
     }
     return a.id - b.id;
   });
+
+  if (target.columnIds.length > MAX_ACCESS_RULE_COLUMNS) {
+    return {target, resourceRecordId: resource.id, ruleRecordIds: ordered.map(rule => rule.id),
+      unsupportedReason: "Native ACL scope exceeds the bounded write column count."};
+  }
 
   if (ordered.length === 0) {
     return {
@@ -1374,7 +1376,7 @@ export function normalizeAccessRulesSnapshot(
   rulesResponse: unknown,
   tablesResponse: unknown,
   columnsResponse: unknown,
-  observeAmbiguousScopes = false
+  observeProtectedScopes = false
 ): AccessRulesSnapshot {
   const tableRecords = metadataRecords(tablesResponse, "table");
   const columnRecords = metadataRecords(columnsResponse, "column");
@@ -1458,7 +1460,10 @@ export function normalizeAccessRulesSnapshot(
   const ambiguousResources = new Set<number>();
 
   for (const resource of resources) {
-    const target = normalizeResourceTarget(resource);
+    // Read-only inspection may resolve a wider native scope, bounded by the
+    // complete schema metadata already read; mutation retains the write cap.
+    const target = normalizeResourceTarget(resource,
+      observeProtectedScopes ? columnRecords.length : MAX_ACCESS_RULE_COLUMNS);
     if (!target) {
       protectedPersistedGroupCount++;
       continue;
@@ -1480,7 +1485,7 @@ export function normalizeAccessRulesSnapshot(
     const key = targetKey(target);
     const sameScope = seenTargets.get(key);
     if (sameScope !== undefined) {
-      if (!observeAmbiguousScopes) {
+      if (!observeProtectedScopes) {
         throw new Error("Duplicate ACL resources resolve to the same stable table/column target.");
       }
       ambiguousResources.add(sameScope);
@@ -1494,7 +1499,7 @@ export function normalizeAccessRulesSnapshot(
       for (const columnId of target.columnIds) {
         const previous = claimed.get(columnId);
         if (previous !== undefined) {
-          if (!observeAmbiguousScopes) {
+          if (!observeProtectedScopes) {
             throw new Error(
               `Overlapping ACL column resources exist for "${target.tableId}.${columnId}".`
             );
@@ -1508,7 +1513,7 @@ export function normalizeAccessRulesSnapshot(
       columnClaims.set(target.tableId, claimed);
     }
 
-    groups.push(buildGroupState(resource, rulesByResource.get(resource.id) ?? [], table, attributes));
+    groups.push(buildGroupState(resource, target, rulesByResource.get(resource.id) ?? [], table, attributes));
   }
 
   // Inspection may preserve independent observations, but an ambiguous scope
@@ -1856,6 +1861,8 @@ export function projectAccessRules(snapshot: AccessRulesSnapshot): unknown {
     protectedPersistedGroupCount: snapshot.protectedPersistedGroupCount,
     ...(snapshot.groups.some(group => group.scopeAmbiguous)
       ? { mutationBlockedByAmbiguousScope: true } : {}),
+    ...(snapshot.groups.some(group => group.target.columnIds.length > MAX_ACCESS_RULE_COLUMNS)
+      ? { mutationBlockedByWideScope: true } : {}),
     generalPolicy: projectDocumentPolicy(snapshot,
       snapshot.resources.filter(r => r.tableId === "*" && r.colIds === "*"), attributeTables),
     specialPolicy: projectSpecialPolicy(snapshot, attributeTables),
@@ -1885,6 +1892,7 @@ export function projectAccessRules(snapshot: AccessRulesSnapshot): unknown {
             : { tableId: group.target.tableId, columnIds: [...group.target.columnIds] },
         editable: Boolean(group.normalizedRules),
         ...(group.scopeAmbiguous ? { scopeAmbiguous: true } : {}),
+        ...(group.target.columnIds.length > MAX_ACCESS_RULE_COLUMNS ? { scopeOutsideWriteBounds: true } : {}),
         dependencies,
         // null means unknown coverage, never a positive lint result.
         diagnostics: group.normalizedRules
@@ -2107,7 +2115,8 @@ export function projectAccessPolicyCoverage(
     snapshot.protectedPersistedGroupCount - defaults.length - ignoredLegacyResourceCount;
 
   const incomplete = protectedDefaults || otherProtectedResourceCount > 0 ||
-    attributes.protectedDefinitionCount > 0 || snapshot.groups.some(group => group.scopeAmbiguous) ||
+    attributes.protectedDefinitionCount > 0 || snapshot.groups.some(group => group.scopeAmbiguous ||
+      group.target.columnIds.length > MAX_ACCESS_RULE_COLUMNS) ||
     ordinaryGroups.some((group) => group.status === "PROTECTED");
   return {
     target,
@@ -2142,7 +2151,7 @@ export type AccessRulePatchPlan = { ruleId: number; changed: boolean } & (
 );
 
 function rulePatchCandidates(snapshot: AccessRulesSnapshot, group: AccessRuleGroupState) {
-  if (group.scopeAmbiguous) return [];
+  if (group.scopeAmbiguous || group.target.columnIds.length > MAX_ACCESS_RULE_COLUMNS) return [];
   const resource = snapshot.resources.find(r => r.id === group.resourceRecordId)!;
   const table = snapshot.tables.get(group.target.tableId)!;
   const ordered = group.ruleRecordIds.map(id => snapshot.rules.find(r => r.id === id)!);

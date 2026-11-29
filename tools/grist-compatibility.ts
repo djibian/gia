@@ -4683,6 +4683,46 @@ async function run(): Promise<void> {
       isDeepStrictEqual(byId(await readRetargetResources()), byId(retargetResources)) &&
       isDeepStrictEqual((await gristApi(gristBaseUrl, allowedFlagKey, cellPath) as MetaRecords).records, viewerCells),
       "native_acl_retarget_restore_failed");
+    // A native resource may exceed Gia's write width. Preserve the complete
+    // read-only stable scope and independent groups, never relax mutations.
+    const wideTable = "Compat_WideAclScope";
+    const wideColumns = Array.from({length: 51}, (_, i) => "F" + String(i).padStart(2, "0"));
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method: "POST", body: JSON.stringify([
+        ["AddTable", wideTable, wideColumns.map(id => ({id, type: "Text"}))],
+        ["AddRecord", "_grist_ACLResources", -1, {tableId: wideTable, colIds: wideColumns.join(",")}],
+        ["AddRecord", "_grist_ACLRules", null, {resource: -1, aclFormula: "user.Access != OWNER", permissionsText: "-R"}]
+      ])
+    });
+    const wideResources = await readRetargetResources();
+    const wideRules = await readNativeAcl();
+    const wideResource = wideResources.find(r => r.fields.tableId === wideTable);
+    assert(wideResource, "native_wide_acl_resource_missing");
+    const wideInspection = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+      action: "access_rules", documentId,
+      schemaImpact: {kind: "column", tableId: wideTable, columnId: wideColumns[50]}
+    }), "native_wide_acl_inspection");
+    const wideGroups = wideInspection.groups as Array<{target: {tableId: string; columnIds?: string[]};
+      scopeOutsideWriteBounds?: boolean; editable: boolean; rules?: unknown; patchableRules?: unknown}>;
+    const wideGroup = wideGroups.find(group => group.target.tableId === wideTable);
+    assert(wideInspection.mutationBlockedByWideScope === true && wideGroup?.scopeOutsideWriteBounds === true &&
+      wideGroup.editable === false && wideGroup.rules === undefined && wideGroup.patchableRules === undefined &&
+      isDeepStrictEqual(wideGroup.target.columnIds, wideColumns) &&
+      wideGroups.some(group => group.target.tableId === observationTable && group.editable),
+      "native_wide_acl_inspection_lost_independent_scope_or_exposed_selector");
+    await callToolExpectError(bridgeBaseUrl, "grist_change_structure", retargetRequest);
+    assert(isDeepStrictEqual(byId(await readNativeAcl()), byId(wideRules)) &&
+      isDeepStrictEqual(byId(await readRetargetResources()), byId(wideResources)), "native_wide_acl_mutation_not_refused");
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method: "POST", body: JSON.stringify([
+        ...wideRules.filter(r => r.fields.resource === wideResource.id).map(r => ["RemoveRecord", "_grist_ACLRules", r.id]),
+        ["RemoveRecord", "_grist_ACLResources", wideResource.id],
+        ["RemoveTable", wideTable]
+      ])
+    });
+    assert(isDeepStrictEqual(byId(await readNativeAcl()), byId(retargetRules)) &&
+      isDeepStrictEqual(byId(await readRetargetResources()), byId(retargetResources)),
+      "native_wide_acl_fixture_not_restored");
     const removalBefore = await readNativeAcl();
     const removalRequest = {action: "remove_access_rule", documentId,
       target: patchRequest.target, expected: aclConditionPatchRequest.expected};
