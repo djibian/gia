@@ -1800,7 +1800,7 @@ function projectNativePredicate(
 
 // Retain a bounded prefix without changing the meaning of the complete
 // observations field or implying completeness for over-limit resources.
-function projectBoundedNativeRules<T>(ordered: readonly T[], project: (rule: T) => unknown) {
+function projectBoundedNativeRules<T, U>(ordered: readonly T[], project: (rule: T) => U) {
   if (ordered.length > MAX_ACCESS_RULES_PER_GROUP) {
     return {
       nativeRuleObservations: null,
@@ -1816,7 +1816,7 @@ function projectBoundedNativeRules<T>(ordered: readonly T[], project: (rule: T) 
 // Document-wide resources have no table context. Keep attribute-bearing rows
 // in native order without interpreting their blank predicates as grants.
 function projectDocumentPolicy(snapshot: AccessRulesSnapshot, resources: readonly PersistedResource[],
-  attributes: ReadonlyMap<string, TableInfo>): unknown {
+  attributes: ReadonlyMap<string, TableInfo>) {
   if (resources.length === 0) return { state: "not_persisted", nativeRuleObservations: null };
   if (resources.length !== 1) return { state: "unknown", nativeRuleObservations: null };
   const rules = snapshot.rules.filter(r => r.resourceId === resources[0]!.id);
@@ -1982,6 +1982,31 @@ export function projectAccessRuleSchemaImpact(
     }
   }
 
+  function visit(node: unknown, tableId: string | undefined,
+    possible: Set<"record_condition" | "user_attribute_reference">): void {
+    if (!Array.isArray(node)) return;
+    if (node[0] === "Attr" && node.length === 3 && typeof node[2] === "string") {
+      const [, base, field] = node;
+      if (Array.isArray(base) && base[0] === "Name" &&
+          (base[1] === "rec" || base[1] === "newRec") &&
+          tableId === target.tableId &&
+          (target.kind === "table" || field === target.columnId)) {
+        possible.add("record_condition");
+      }
+      if (Array.isArray(base) && base[0] === "Attr" &&
+          Array.isArray(base[1]) && base[1][0] === "Name" && base[1][1] === "user" &&
+          typeof base[2] === "string" && attributeTables.has(base[2])) {
+        const definition = definitions.get(base[2]);
+        if (definition?.tableId === target.tableId &&
+            (target.kind === "table" || definition.lookupColId === target.columnId ||
+              field === target.columnId)) {
+          possible.add("user_attribute_reference");
+        }
+      }
+    }
+    node.slice(1).forEach(child => visit(child, tableId, possible));
+  }
+
   for (const group of snapshot.groups) {
     const reasons: Array<"resource_target" | "record_condition" | "user_attribute_reference"> = [];
     if (group.target.tableId === target.tableId &&
@@ -2022,33 +2047,11 @@ export function projectAccessRuleSchemaImpact(
     if (!group.normalizedRules && prefixKnown) {
       const knownIds = new Set(candidates.map(candidate => candidate.rule.id));
       const possible = new Set<"record_condition" | "user_attribute_reference">();
-      function visit(node: unknown): void {
-        if (!Array.isArray(node)) return;
-        if (node[0] === "Attr" && node.length === 3 && typeof node[2] === "string") {
-          const [, base, field] = node;
-          if (Array.isArray(base) && base[0] === "Name" &&
-              (base[1] === "rec" || base[1] === "newRec") &&
-              group.target.tableId === target.tableId &&
-              (target.kind === "table" || field === target.columnId)) {
-            possible.add("record_condition");
-          }
-          if (Array.isArray(base) && base[0] === "Attr" &&
-              Array.isArray(base[1]) && base[1][0] === "Name" && base[1][1] === "user" &&
-              typeof base[2] === "string" && attributeTables.has(base[2])) {
-            const definition = definitions.get(base[2]);
-            if (definition?.tableId === target.tableId &&
-                (target.kind === "table" || definition.lookupColId === target.columnId ||
-                  field === target.columnId)) {
-              possible.add("user_attribute_reference");
-            }
-          }
-        }
-        node.slice(1).forEach(visit);
-      }
       for (const id of ruleIds.slice(0, MAX_ACCESS_RULES_PER_GROUP)) {
         const rule = nativeRules.get(id);
         if (rule && !knownIds.has(id)) {
-          visit(projectNativePredicate(rule, snapshot.tables.get(group.target.tableId), attributeTables));
+          visit(projectNativePredicate(rule, snapshot.tables.get(group.target.tableId), attributeTables),
+            group.target.tableId, possible);
         }
       }
       if (possible.size) {
@@ -2072,12 +2075,34 @@ export function projectAccessRuleSchemaImpact(
     }
   }
 
+  // Reuse exactly the general/special observation boundary: one resource,
+  // unambiguous order, redacted rules or a bounded prefix, no mixed attribute rows.
+  const possibleDocumentPolicyReferences: Array<{
+    resource: "general" | typeof PERSISTED_SPECIAL_NAMES[number];
+    reason: "user_attribute_reference";
+    evidence: "persisted_parsed_ast";
+  }> = [];
+  for (const resource of ["general", ...PERSISTED_SPECIAL_NAMES] as const) {
+    const observed = projectDocumentPolicy(snapshot, snapshot.resources.filter(r =>
+      resource === "general" ? r.tableId === "*" && r.colIds === "*" :
+        r.tableId === "*SPECIAL" && r.colIds === resource), attributeTables);
+    const rules = observed.nativeRuleObservations ??
+      ("nativeRuleObservationPrefix" in observed ? observed.nativeRuleObservationPrefix?.rules : undefined) ?? [];
+    const possible = new Set<"record_condition" | "user_attribute_reference">();
+    for (const rule of rules) visit(rule.condition, undefined, possible);
+    if (possible.has("user_attribute_reference")) {
+      possibleDocumentPolicyReferences.push({ resource, reason: "user_attribute_reference",
+        evidence: "persisted_parsed_ast" });
+    }
+  }
+
   return {
     target,
     referenceOnly: true,
     affectedGroups,
     affectedUserAttributes,
     possibleConditionGroups,
+    possibleDocumentPolicyReferences,
     unknownCoverage: {
       protectedOrdinaryGroupCount,
       protectedOtherPolicyResourceCount: snapshot.protectedPersistedGroupCount,

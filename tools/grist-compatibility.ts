@@ -4958,7 +4958,13 @@ async function run(): Promise<void> {
       method: "POST", body: JSON.stringify([
         ["AddRecord", "_grist_ACLResources", -71, { tableId: "*SPECIAL", colIds: "SeedRule" }],
         ["AddRecord", "_grist_ACLRules", null, { resource: -71, rulePos: 1000,
-          aclFormula: "user.Access == OWNER", permissionsText: "+R" }]
+          aclFormula: "user.Access == OWNER", permissionsText: "+R" }],
+        ["AddRecord", "_grist_ACLRules", null, { resource: -71, rulePos: 1001,
+          aclFormula: 'user.Access == OWNER and user.CompatMember.RequiredText == "synthetic-document-policy-private"',
+          permissionsText: "+R" }],
+        ["AddRecord", "_grist_ACLRules", null, { resource: defaultAclResource.id, rulePos: 1002,
+          aclFormula: 'user.Access == OWNER and user.CompatMember.RequiredText == "synthetic-document-policy-private"',
+          permissionsText: "+R" }]
       ])
     });
     const specialInspection = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
@@ -4973,6 +4979,17 @@ async function run(): Promise<void> {
       rule.kind === "rule" && rule.permissions?.read === "allow" &&
       JSON.stringify(rule.condition) === JSON.stringify(["Eq", ["Attr", ["Name", "user"], "Access"], ["Name", "OWNER"]])),
       "native_seed_policy_not_observed");
+    const documentPolicyImpact = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+      action: "access_rules", documentId,
+      schemaImpact: {kind: "column", tableId: ACL_TABLE_ID, columnId: "RequiredText"}
+    }), "native_document_policy_schema_impact").schemaChangeImpact as {
+      possibleDocumentPolicyReferences: Array<{resource: string; reason: string; evidence: string}>;
+    };
+    assert(isDeepStrictEqual(documentPolicyImpact.possibleDocumentPolicyReferences, [
+      {resource: "general", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"},
+      {resource: "SeedRule", reason: "user_attribute_reference", evidence: "persisted_parsed_ast"}
+    ]) && !JSON.stringify(documentPolicyImpact).includes("synthetic-document-policy-private"),
+      "native_document_policy_schema_impact_lost_reference_or_leaked_literal");
 
     // #295: one bounded native batch makes mixed Form/Custom/Grid sections from zero.
     const batchPageResponse = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {

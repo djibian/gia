@@ -973,7 +973,15 @@ formula text. No literals, raw predicates or unverifiable names are returned.
 For a protected group exceeding 20 rules, possible references are scanned only
 in the first 20 native rules when their order is unambiguous; absence from this
 partial scan does not exclude a reference in the remainder. Coverage stays
-unknown. Known and possible references may coexist for one group. It explicitly counts
+unknown. Known and possible references may coexist for one group. The additive
+`possibleDocumentPolicyReferences` array reports matching verified user-attribute
+field/lookup references in the redacted general or known special policy
+observations, as `{resource, reason:"user_attribute_reference", evidence:"persisted_parsed_ast"}`.
+The resource is `general` or a known persisted special-resource name. It uses
+the same complete observation or bounded ordered prefix, skips mixed attribute
+rows and ambiguous resources/orders, and does not infer record-table context.
+These references are possible, not proven, and absence does not imply
+completeness or any effective permission. The result explicitly counts
 opaque ordinary groups, other policy resources and protected user attributes as
 unknown. It is read-only structural context before a possible rename/delete,
 not a forecast of Grist's native schema rewrite, authorization or confidentiality.
