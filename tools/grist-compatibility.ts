@@ -4648,6 +4648,71 @@ async function run(): Promise<void> {
     const editorBefore = await gristStatus(gristBaseUrl, schemaEditorKey,
       `${docPath}/apply`, schemaWrite("BeforeSchemaGuard"));
     assert(editorBefore === 200, `native_schema_editor_baseline:${editorBefore}`);
+    // Qualify create/delete via the actual MCP tools under the separately
+    // authorized synthetic editor. The Owner only seeds and observes this
+    // disposable fixture; the tested writes never use the Owner credential.
+    const writeTable = "Compat_ObserveWrites";
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method: "POST", body: JSON.stringify([
+        ["AddTable", writeTable, [{id: "Protected", type: "Bool"}]],
+        ["AddRecord", writeTable, 1, {Protected: true}],
+        ["AddRecord", "_grist_ACLResources", -1, {tableId: writeTable, colIds: "*"}],
+        ["AddRecord", "_grist_ACLRules", null, {resource: -1,
+          aclFormula: "user.Access != OWNER and newRec.Protected == True", permissionsText: "-C"}],
+        ["AddRecord", "_grist_ACLRules", null, {resource: -1,
+          aclFormula: "user.Access != OWNER and rec.Protected == True", permissionsText: "-D"}]
+      ])
+    });
+    const writePath = `${docPath}/tables/${writeTable}/records`;
+    const ownerWriteRows = async () =>
+      (await gristApi(gristBaseUrl, apiKey, writePath) as MetaRecords).records;
+    const writeBefore = await ownerWriteRows();
+    assert(writeBefore.length === 1 && writeBefore[0]!.id === 1 &&
+      writeBefore[0]!.fields.Protected === true, "native_client_cd_fixture");
+    const writePort = await freePort();
+    const writeBase = `http://127.0.0.1:${writePort}`;
+    const writeBridge = startBridge({
+      ...bridgeEnvironment({gristBaseUrl, apiKey: schemaEditorKey, documentId, workspaceId, port: writePort}),
+      MCP_CAPABILITIES: "doc:read,doc:write"
+    });
+    try {
+      await waitForUrl(`${writeBase}/healthz`);
+      const createArgs = (protectedRow: boolean) => ({
+        documentId, tableId: writeTable, records: [{fields: {Protected: protectedRow}}]
+      });
+      const deleteArgs = (id: number) => ({
+        action: "delete", documentId, tableId: writeTable, recordIds: [id]
+      });
+      const expectNativeRefusal = async (tool: string, args: Record<string, unknown>, operation: string) => {
+        const body = resultJson(await callToolExpectError(writeBase, tool, args), "native_client_cd_refusal");
+        assert(body.code === "uncertain_write" && body.operation === operation &&
+          body.status === 403 && body.effectState === "UNCERTAIN" &&
+          body.retryWholeOperation === false && body.completedItems === 0,
+          "native_client_cd_refusal_wrong_evidence");
+      };
+      await expectNativeRefusal("grist_add_records", createArgs(true), "createRecords");
+      assert(isDeepStrictEqual(await ownerWriteRows(), writeBefore), "native_client_create_denial_changed_rows");
+      const created = resultJson(await callTool(writeBase, "grist_add_records", createArgs(false)),
+        "native_client_create_allowed");
+      const createdRows = created.records as Array<{id: number}>;
+      assert(createdRows?.length === 1 && created.resultNormalizationIncomplete !== true,
+        "native_client_create_result");
+      const createdId = positiveResultId(createdRows[0]!.id, "native_client_create_id");
+      const afterCreate = await ownerWriteRows();
+      assert(createdId !== 1 && afterCreate.length === 2 &&
+        afterCreate.some(row => isDeepStrictEqual(row, writeBefore[0])) &&
+        afterCreate.some(row => row.id === createdId && row.fields.Protected === false),
+        "native_client_create_owner_readback");
+      await expectNativeRefusal("grist_change_records", deleteArgs(1), "deleteRecords");
+      assert(isDeepStrictEqual(await ownerWriteRows(), afterCreate), "native_client_delete_denial_changed_rows");
+      const deleted = resultJson(await callTool(writeBase, "grist_change_records", deleteArgs(createdId)),
+        "native_client_delete_allowed");
+      assert(isDeepStrictEqual(deleted, {tableId: writeTable, recordIds: [createdId], deleted: true}) &&
+        isDeepStrictEqual(await ownerWriteRows(), writeBefore), "native_client_delete_owner_readback");
+      console.log("native client ACL create/delete: allowed and denied operations with Owner controls and restoration: PASS");
+    } finally {
+      await stopBridge(writeBridge);
+    }
     const priorRules = await readNativeAcl();
     const guardResult = await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "ensure_owner_schema_guard", documentId, confirmSchemaRestriction: true
