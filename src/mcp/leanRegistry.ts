@@ -199,6 +199,9 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "Policy coverage classifies persisted components only. For native evidence, compose current-credential observation and explicitly authorized operations; never infer permissions from structural coverage."
     ],
     examples: [
+      { purpose: "Read ordered native column styles", arguments: {
+        action: "style_rules", documentId: "synthetic-doc", tableId: "Items", columnId: "Name"
+      } },
       { purpose: "Inspect affected references for a column", arguments: {
         action: "access_rules", documentId: "synthetic-doc",
         schemaImpact: { kind: "column", tableId: "Items", columnId: "ShareToken" }
