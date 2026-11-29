@@ -2312,6 +2312,56 @@ export function verifyAccessRulePatch(before: AccessRulesSnapshot,
   }
 }
 
+export interface AccessRuleColumnRetargetPlan {
+  resourceRecordId: number;
+  target: ResolvedAccessRuleTarget;
+  colIds: string;
+  changed: boolean;
+}
+
+// A scope change affects every rule on the resource. Require the entire
+// supported ordered definition, not merely a single matching rule.
+export function resolveAccessRuleColumnRetarget(
+  snapshot: AccessRulesSnapshot, targetInput: AccessRuleTarget,
+  expectedRules: readonly AccessRuleInput[], newColumnIds: readonly string[]
+): AccessRuleColumnRetargetPlan {
+  const target = normalizeRequestedTarget(snapshot, targetInput);
+  if (target.columnIds.length === 0) {
+    throw new Error("ACL column retargeting requires an explicit existing column group.");
+  }
+  const group = snapshot.groups.find(g => sameTarget(g.target, target));
+  if (!group?.normalizedRules) {
+    throw new Error("Expected fully supported ACL column group is absent or protected.");
+  }
+  const next = normalizeRequestedTarget(snapshot, {tableId: target.tableId, columnIds: newColumnIds});
+  assertNoColumnOverlap(snapshot, next, group.resourceRecordId);
+  const expected = normalizeRequestedRules(expectedRules, target, snapshot.tables.get(target.tableId)!,
+    userAttributeReferenceContext(snapshot));
+  if (!sameNormalizedRules(group.normalizedRules, expected.normalized)) {
+    throw new Error("Expected ordered ACL rules differ from the native group; inspect again.");
+  }
+  return {resourceRecordId: group.resourceRecordId, target: next,
+    colIds: next.columnIds.join(","), changed: !sameTarget(target, next)};
+}
+
+export function verifyAccessRuleColumnRetarget(before: AccessRulesSnapshot,
+  after: AccessRulesSnapshot, plan: AccessRuleColumnRetargetPlan): void {
+  const original = before.resources.find(r => r.id === plan.resourceRecordId);
+  const actual = after.resources.find(r => r.id === plan.resourceRecordId);
+  const originalGroup = before.groups.find(g => g.resourceRecordId === plan.resourceRecordId);
+  const group = after.groups.find(g => g.resourceRecordId === plan.resourceRecordId);
+  if (!original || !actual || !originalGroup?.normalizedRules || !group?.normalizedRules ||
+      !sameTarget(group.target, plan.target) ||
+      !sameNormalizedRules(originalGroup.normalizedRules, group.normalizedRules) ||
+      stableJson({...original.fields, colIds: plan.colIds}) !== stableJson(actual.fields)) {
+    throw new Error("Native ACL column retarget postcondition failed.");
+  }
+  if (aclResources(before, plan.resourceRecordId) !== aclResources(after, plan.resourceRecordId) ||
+      otherAclRows(before) !== otherAclRows(after)) {
+    throw new Error("Native ACL column retarget preservation failed.");
+  }
+}
+
 export function resolveAccessRuleMutation(
   snapshot: AccessRulesSnapshot,
   targetInput: AccessRuleTarget,

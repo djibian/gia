@@ -139,3 +139,15 @@ test("ACL adapter performs no native write for a verified semantic no-op", async
   );
   assert.equal(calls, 0);
 });
+
+test("ACL column retarget writes only colIds on the resolved resource and skips no-op", async () => {
+  const calls: unknown[] = [];
+  const adapter = new GristUiActionsAdapter({
+    applyUserActions: async (_documentId: string, actions: unknown[]) => { calls.push(actions); return {}; }
+  } as any);
+  const edit = {resourceRecordId: 9, target: {tableId: "Projects", columnIds: ["Title"]},
+    colIds: "Title", changed: true};
+  await adapter.retargetAccessRuleColumns("doc-1", edit);
+  await adapter.retargetAccessRuleColumns("doc-1", {...edit, changed: false});
+  assert.deepEqual(calls, [[["UpdateRecord", "_grist_ACLResources", 9, {colIds: "Title"}]]]);
+});

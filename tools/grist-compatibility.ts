@@ -4643,6 +4643,46 @@ async function run(): Promise<void> {
     } finally {
       await stopBridge(observationBridge);
     }
+    // Retarget a whole understood column group without rewriting any rule.
+    // The formerly readable derivative becomes masked, then is restored.
+    const readRetargetResources = async () => (await gristApi(gristBaseUrl, apiKey,
+      `${docPath}/tables/_grist_ACLResources/records`) as MetaRecords).records;
+    const retargetResources = await readRetargetResources();
+    const retargetRules = await readNativeAcl();
+    const retargetResource = retargetResources.find(r => r.fields.tableId === observationTable &&
+      r.fields.colIds === "Payload");
+    assert(retargetResource, "native_acl_retarget_fixture_missing");
+    const retargetRequest = {action: "retarget_access_rule_columns", documentId,
+      target: {tableId: observationTable, columnIds: ["Payload"]},
+      expectedRules: [{condition: {kind: "all", conditions: [nonOwner,
+        {kind: "match_boolean", columnId: "Mask", operator: "equals", value: true}]},
+        permissions: {read: "deny", update: "unspecified"}}],
+      newColumnIds: ["Payload", "ExposedDerived"]};
+    const retargetResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", retargetRequest),
+      "native_acl_column_retarget");
+    const expectedResources = retargetResources.map(r => r.id === retargetResource.id
+      ? {...r, fields: {...r.fields, colIds: "ExposedDerived,Payload"}} : r);
+    assert(retargetResult.changed === true && retargetResult.persistedDefinitionVerified === true &&
+      retargetResult.effectiveEnforcementVerified === false &&
+      isDeepStrictEqual(byId(await readNativeAcl()), byId(retargetRules)) &&
+      isDeepStrictEqual(byId(await readRetargetResources()), byId(expectedResources)), "native_acl_retarget_preservation");
+    const narrowedCells = (await gristApi(gristBaseUrl, allowedFlagKey, cellPath) as MetaRecords).records;
+    const narrowed = narrowedCells.find(r => r.id === 2);
+    assert(narrowed && narrowedCells.find(r => r.id === 1)?.fields.ExposedDerived === allowedFlagEmail &&
+      (!Object.prototype.hasOwnProperty.call(narrowed.fields, "ExposedDerived") ||
+        isDeepStrictEqual(narrowed.fields.ExposedDerived, ["C"])) &&
+      isDeepStrictEqual((await gristApi(gristBaseUrl, apiKey, cellPath) as MetaRecords).records, ownerCells),
+      "native_acl_retarget_not_enforced_or_owner_changed");
+    await callToolExpectError(bridgeBaseUrl, "grist_change_structure", retargetRequest);
+    const reverseRetarget = {...retargetRequest, target: {tableId: observationTable,
+      columnIds: retargetRequest.newColumnIds}, newColumnIds: ["Payload"]};
+    const restoredRetarget = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", reverseRetarget),
+      "native_acl_column_retarget_restore");
+    assert(restoredRetarget.changed === true &&
+      isDeepStrictEqual(byId(await readNativeAcl()), byId(retargetRules)) &&
+      isDeepStrictEqual(byId(await readRetargetResources()), byId(retargetResources)) &&
+      isDeepStrictEqual((await gristApi(gristBaseUrl, allowedFlagKey, cellPath) as MetaRecords).records, viewerCells),
+      "native_acl_retarget_restore_failed");
     const removalBefore = await readNativeAcl();
     const removalRequest = {action: "remove_access_rule", documentId,
       target: patchRequest.target, expected: aclConditionPatchRequest.expected};

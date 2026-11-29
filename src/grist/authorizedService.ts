@@ -14,6 +14,8 @@ import {
   projectAccessPolicyCoverage,
   projectAccessRuleSchemaImpact,
   resolveAccessRuleMutation,
+  resolveAccessRuleColumnRetarget,
+  verifyAccessRuleColumnRetarget,
   resolveAccessRulePatch,
   type AccessRulePatchReplacement,
   verifyAccessRulePatch,
@@ -2706,6 +2708,27 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new AccessRuleWriteVerificationError(error instanceof Error
           ? error.message : "Native ACL patch could not be verified.");
+      }
+    });
+  }
+
+  async retargetAccessRuleColumns(documentIdOrUrl: string, target: AccessRuleTarget,
+    expectedRules: readonly AccessRuleInput[], newColumnIds: readonly string[]): Promise<unknown> {
+    return this.execute("change_access_rule_group", documentIdOrUrl, 1, async id => {
+      await this.inner.assertDocumentOwner(id);
+      const before = await this.loadAccessRulesSnapshot(id);
+      const plan = resolveAccessRuleColumnRetarget(before, target, expectedRules, newColumnIds);
+      const result = {documentId: id, target: plan.target, changed: plan.changed,
+        persistedDefinitionVerified: true, effectiveEnforcementVerified: false};
+      if (!plan.changed) return result;
+      await this.assertAccessRulesUnchanged(id, before);
+      await this.uiActions.retargetAccessRuleColumns(id, plan);
+      try {
+        verifyAccessRuleColumnRetarget(before, await this.loadAccessRulesSnapshot(id), plan);
+        return result;
+      } catch (error) {
+        throw new AccessRuleWriteVerificationError(error instanceof Error
+          ? error.message : "Native ACL column retarget could not be verified.");
       }
     });
   }

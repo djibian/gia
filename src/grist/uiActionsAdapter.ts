@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { GristClient } from "./client.js";
-import type { AccessRuleMutationPlan, AccessRulePatchPlan, AccessUserAttributeMutationPlan } from "./accessRules.js";
+import type { AccessRuleMutationPlan, AccessRulePatchPlan, AccessRuleColumnRetargetPlan, AccessUserAttributeMutationPlan } from "./accessRules.js";
 import { GRIST_CHART_TYPES, type GristChartType } from "./chartTypes.js";
 import { OWNER_SCHEMA_FORMULA, type OwnerSchemaGuardPlan } from "./schemaEditGuard.js";
 import {
@@ -247,6 +247,13 @@ export class GristUiActionsAdapter {
       actions.push(["RemoveRecord", "_grist_ACLRules", plan.targetRuleId]);
     }
     await this.client.applyUserActions(documentId, actions);
+  }
+
+  async retargetAccessRuleColumns(documentId: string, plan: AccessRuleColumnRetargetPlan): Promise<void> {
+    if (!plan.changed) return;
+    await this.client.applyUserActions(documentId, [
+      ["UpdateRecord", "_grist_ACLResources", plan.resourceRecordId, {colIds: plan.colIds}]
+    ]);
   }
 
   async patchAccessRule(documentId: string, plan: AccessRulePatchPlan): Promise<void> {

@@ -8,7 +8,8 @@ import type { GristCapability, Principal } from "../src/auth/principal.js";
 import {
   AccessRuleWriteVerificationError,
   type AccessRuleMutationPlan,
-  type AccessRulePatchPlan
+  type AccessRulePatchPlan,
+  type AccessRuleColumnRetargetPlan
 } from "../src/grist/accessRules.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
@@ -27,7 +28,7 @@ const principal: Principal = {
 };
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
-  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
+  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -44,8 +45,8 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       }
     }
   ];
-  if (options.existingGroup || options.mixedGroup) {
-    resources.push({ id: 3, fields: { tableId: "Projects", colIds: "*" } });
+  if (options.existingGroup || options.mixedGroup || options.columnGroup) {
+    resources.push({ id: 3, fields: { tableId: "Projects", colIds: options.columnGroup ? "Title" : "*" } });
     rules.push({ id: 12, fields: { resource: 3, aclFormula: "",
       aclFormulaParsed: "", permissionsText: "+R", rulePos: 3 } });
   }
@@ -67,6 +68,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   const ownerChecks: string[] = [];
   const writes: AccessRuleMutationPlan[] = [];
   const patches: AccessRulePatchPlan[] = [];
+  const retargets: AccessRuleColumnRetargetPlan[] = [];
 
   const inner = {
     maxReadRecords: 5000,
@@ -133,6 +135,13 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   } as unknown as AuditLogger;
 
   const uiActions = {
+    retargetAccessRuleColumns: async (_id: string, plan: AccessRuleColumnRetargetPlan) => {
+      retargets.push(plan);
+      if (options.applyWrite === false) return;
+      const index = resources.findIndex(r => r.id === plan.resourceRecordId);
+      const resource = resources[index]!;
+      resources[index] = {...resource, fields: {...resource.fields, colIds: plan.colIds}};
+    },
     patchAccessRule: async (_id: string, plan: AccessRulePatchPlan) => {
       patches.push(plan);
       if (options.applyWrite === false) return;
@@ -190,7 +199,8 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     capabilities,
     ownerChecks,
     writes,
-    patches
+    patches,
+    retargets
   };
 }
 
@@ -489,4 +499,27 @@ test("local ACL removal shares authorization, stale-state guard and uncertain ef
   await assert.rejects(() => lost.service.patchAccessRule("doc-1", target, expected, {remove: true}),
     AccessRuleWriteVerificationError);
   assert.equal(lost.patches.length, 1);
+});
+
+test("ACL column retarget is Owner/schema-gated, detects staleness and verifies persisted effects", async () => {
+  const target = {tableId: "Projects", columnIds: ["Title"]};
+  const expected = [{condition: {kind: "everyone"},
+    permissions: {read: "allow", update: "unspecified"}}] as const;
+  const stale = harness({columnGroup: true, aclChangesBeforeWrite: true});
+  await assert.rejects(() => stale.service.retargetAccessRuleColumns("doc-1", target, expected, ["OwnerEmail"]),
+    /state changed before mutation/);
+  assert.equal(stale.retargets.length, 0);
+  const good = harness({columnGroup: true});
+  const result = await good.service.retargetAccessRuleColumns("doc-1", target, expected, ["OwnerEmail"]) as any;
+  assert.equal(good.capabilities.at(-1), "doc.schema:write");
+  assert.equal(good.ownerChecks[0], "doc-1");
+  assert.equal(good.retargets.length, 1);
+  assert.equal(result.persistedDefinitionVerified, true);
+  assert.equal(result.effectiveEnforcementVerified, false);
+  const noop = await good.service.retargetAccessRuleColumns("doc-1", result.target, expected, ["OwnerEmail"]) as any;
+  assert.equal(noop.changed, false);
+  assert.equal(good.retargets.length, 1);
+  const lost = harness({columnGroup: true, applyWrite: false});
+  await assert.rejects(() => lost.service.retargetAccessRuleColumns("doc-1", target, expected, ["OwnerEmail"]),
+    AccessRuleWriteVerificationError);
 });

@@ -844,6 +844,17 @@ a successful insertion is refused as a duplicate. No raw ACL position or
 row ID is accepted. The same Owner/schema authority, preflight and
 uncertain-write handling apply.
 
+The bounded `grist_change_structure(action="retarget_access_rule_columns")`
+accepts `{action,documentId,target:{tableId,columnIds},expectedRules,newColumnIds}`.
+Both column lists are nonempty and bounded; the complete typed ordered existing
+rule list must match. It changes only the same-table resource's native `colIds`,
+preserving every rule, native identity, position and other resource. The new
+column scope must not overlap another column resource. Opaque groups, table-wide
+targets, stale expectations and ambiguous state are refused. Fresh Owner proof,
+`doc.schema:write`, full preflight and post-write preservation checks apply.
+An identical normalized scope is a no-op; a replay of a changed old target is
+refused. Persisted verification does not establish effective enforcement.
+
 The bounded `grist_change_structure(action="remove_access_rule")` accepts
 the same target and exactly one typed `expected` rule. It removes only the
 uniquely selected native rule using one fixed native remove action, provided
