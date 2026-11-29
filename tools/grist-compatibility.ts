@@ -2027,6 +2027,9 @@ async function run(): Promise<void> {
       accessRules.effectiveEnforcementVerified === false,
       "access_rule_effective_enforcement_flag_missing"
     );
+    assert(isDeepStrictEqual(accessRules.sharePolicyContext,
+      {metadataObservation: "empty_result", effectiveRulesObserved: false}),
+      "native_empty_share_policy_context");
     const protectedAclGroupCount = accessRules.protectedPersistedGroupCount;
 
     const aclCreated = resultJson(
@@ -3527,6 +3530,14 @@ async function run(): Promise<void> {
     const internalLinkId = publishedShares.records.find(row => row.id === pageShareRef)?.fields.linkId;
     assert(typeof internalLinkId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(internalLinkId),
       "native_form_internal_link_id_missing");
+    const sharePolicy = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+      action: "access_rules", documentId
+    }), "native_persisted_share_policy_context");
+    assert(isDeepStrictEqual(sharePolicy.sharePolicyContext,
+      {metadataObservation: "row_observed", effectiveRulesObserved: false}),
+      "native_share_policy_context_missing");
+    assert(!JSON.stringify(sharePolicy).includes(internalLinkId),
+      "native_share_policy_context_disclosed_link_id");
     const internalLinkPath = "/api/s/" + internalLinkId;
     const wrongPublicRead = await fetch(
       new URL(internalLinkPath + "/forms/" + formSection.id, gristBaseUrl), {
