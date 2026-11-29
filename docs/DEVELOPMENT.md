@@ -161,10 +161,14 @@ guarantee.
 The LinkKey web probe uses the same disposable-container guard and flags.
 It drives a disposable headless Chrome via ChromeDriver/WebDriver and prints
 separate evidence for a matching key for each synthetic row, and for missing
-and wrong keys. A separate control row is visible to logged-in viewers.
-Its presence and the expected page route establish the tested browser context
-before a missing row counts as evidence. The probe omits key values, URLs and browser response
-bodies. This scope covers native web row visibility for the tested viewer.
+wrong and explicitly empty keys. A separate control row is visible to logged-in
+viewers. Its presence and the expected page route establish the tested browser
+context before a missing row counts as evidence. The user-attribute lookup
+cases also require absence of both synthetic token markers in the confirmed
+rendered samples; a visible marker prevents PASS, and an unconfirmed context
+remains UNKNOWN. The probe omits key values, URLs and browser response bodies.
+This scope covers native web row visibility and the exercised rendered-token
+check for the tested viewer, not a general confidentiality proof.
 API, widgets, anonymous visitors and published forms have their own scope.
 
 The compatibility and preservation probes start a local Gia process, provision
