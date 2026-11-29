@@ -13,7 +13,6 @@ import {
   projectAccessRules,
   projectAccessPolicyCoverage,
   projectAccessRuleSchemaImpact,
-  projectAccessRuleSimulation,
   resolveAccessRuleMutation,
   resolveAccessRulePatch,
   type AccessRulePatchReplacement,
@@ -26,7 +25,6 @@ import {
   type AccessRuleMutationIntent,
   type AccessRuleTarget,
   type AccessRuleSchemaImpactTarget,
-  type AccessRuleSimulationRequest,
   type AccessUserAttributeTarget,
   type AccessUserAttributeDefinitionInput,
   type AccessRulesSnapshot
@@ -424,7 +422,6 @@ export class AuthorizedGristService {
   async inspectAccessRules(
     documentIdOrUrl: string,
     schemaImpact?: AccessRuleSchemaImpactTarget,
-    simulation?: AccessRuleSimulationRequest,
     policyCoverage?: AccessPolicyCoverageRequest
   ): Promise<unknown> {
     return this.execute("inspect_access_rules", documentIdOrUrl, undefined, async (id) => {
@@ -450,7 +447,6 @@ export class AuthorizedGristService {
         ...(projectAccessRules(snapshot) as Record<string, unknown>),
         sharePolicyContext: {metadataObservation: shareMetadataObservation, effectiveRulesObserved: false},
         ...(schemaImpact ? { schemaChangeImpact: projectAccessRuleSchemaImpact(snapshot, schemaImpact) } : {}),
-        ...(simulation ? { simulatedPolicyGroup: projectAccessRuleSimulation(snapshot, simulation) } : {}),
         ...(policyCoverage ? { policyCoverage: projectAccessPolicyCoverage(snapshot, policyCoverage) } : {})
       };
     });

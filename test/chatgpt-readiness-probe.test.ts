@@ -88,7 +88,7 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
     const { tools, authenticated } = await fixture({ maxReadRecords: 7, maxWriteRecords: 0, maxSchemaItems: 11 });
     const validAuthenticated = run(authenticated);
     assert.equal(validAuthenticated.status, 0, validAuthenticated.stdout + validAuthenticated.stderr);
-    assert.match(validAuthenticated.stdout, /Live tools\/list is exactly the ten-tool MCP v2 contract: PASS/);
+    assert.match(validAuthenticated.stdout, /Live tools\/list is exactly the ten-tool MCP v3 contract: PASS/);
     assert.match(validAuthenticated.stdout, /Authenticated schema qualification: PASS/);
     assert.match(validAuthenticated.stdout, /Principal isolation and client catalog refresh: NOT QUALIFIED/);
     const unlimited = await fixture({ maxReadRecords: 0, maxWriteRecords: 0, maxSchemaItems: 0 });
@@ -129,13 +129,13 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
       corrupt("grist_add_structure", (t) => { t.inputSchema.oneOf.pop(); }),
       corrupt("grist_add_structure", (t) => { delete t._meta["gia/actionScopeRequirements"]; }),
       corrupt("grist_change_structure", (t) => { delete t.inputSchema.$defs; }),
-      ...["schemaImpact", "simulation"].map((field) => corrupt("grist_inspect", (t) => {
+      ...["schemaImpact", "policyCoverage"].map((field) => corrupt("grist_inspect", (t) => {
         const acl = t.inputSchema.oneOf.find((branch: any) => branch.properties.action.const === "access_rules");
         acl.required.push(field);
       })),
       corrupt("grist_inspect", (t) => {
         const acl = t.inputSchema.oneOf.find((branch: any) => branch.properties.action.const === "access_rules");
-        delete acl.properties.simulation;
+        delete acl.properties.policyCoverage;
       }),
       { ...authenticated, TEST_ACCEPT_OLD: "yes" },
       { ...authenticated, TEST_VERSION: "stale-identity" },

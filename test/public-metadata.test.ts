@@ -171,7 +171,7 @@ test("conditional style options are independently detected without projecting st
   const protectedFields = fields(JSON.stringify({ rulesOptions: [{ fillColor: secret }] }));
   assert.deepEqual(protectedFields.conditionalStyleOptions, { status: "protected" });
   assert.equal(protectedFields.conditionalStyleRules, undefined);
-  // Legacy raw widgetOptions remains for MCP v2 compatibility; only the new
+  // Legacy raw widgetOptions remains for MCP compatibility; only the new
   // projection is normalized and has no style values or helper IDs.
   assert.doesNotMatch(JSON.stringify(protectedFields.conditionalStyleOptions), /synthetic-private-style/);
   const together = fields(JSON.stringify({ rulesOptions: [{ textColor: secret }] }), ["L", 19]);
@@ -256,7 +256,7 @@ test("column discovery projects native Form flags and redacts link-bearing quest
   assert.deepEqual(redacted.formColumnOptions, {
     status: "protected", question: { protected: true }, required: true
   });
-  // Existing raw widgetOptions is still MCP v2 compatibility output. Only the
+  // Existing raw widgetOptions is still MCP compatibility output. Only the
   // NEW normalized preview promises redaction; removal needs a major decision.
   assert.doesNotMatch(JSON.stringify(redacted.formColumnOptions), /synthetic-private-link-key/);
   for (const bad of [

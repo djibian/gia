@@ -229,7 +229,7 @@ test("ACL share context is a bounded, secret-safe metadata observation", async (
 
 test("ACL policy coverage uses the same read and Owner boundary without writing", async () => {
   const { service, capabilities, ownerChecks, writes } = harness();
-  const result = await service.inspectAccessRules("doc-1", undefined, undefined, {
+  const result = await service.inspectAccessRules("doc-1", undefined, {
     target: { kind: "table", tableId: "Projects" }, operation: "read"
   }) as any;
   assert.deepEqual(capabilities, ["doc:read"]);

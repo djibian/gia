@@ -219,7 +219,7 @@ async function qualifyAuthenticated(resourceUri: string, bearer: string): Promis
   const helpMatches = limits !== undefined && isDeepStrictEqual(help, leanToolHelp(SELECTED_GUIDES, limits));
   const schemaMatches = limits !== undefined && security.exactLeanToolSet && await matchReadinessSchemas(tools, limits);
   printPass("Authenticated tools/list is complete, private and unpaginated", toolsList !== undefined);
-  printPass("Live tools/list is exactly the ten-tool MCP v2 contract", security.exactLeanToolSet);
+  printPass("Live tools/list is exactly the ten-tool MCP v3 contract", security.exactLeanToolSet);
   printPass("Root OAuth securitySchemes match lean tool capabilities", security.rootSecuritySchemesMatch);
   printPass("Compatibility _meta securitySchemes mirror matches", security.compatibilityMirrorMatches);
   printPass("Document copy actions declare configured source scopes", security.actionScopeRequirementsMatch);

@@ -1,7 +1,7 @@
 # Gia
 
 Gia **0.12.0** is a compact open-source MCP adaptation layer for Grist Community.
-It provides exactly ten bounded semantic tools under **MCP contract major 2**.
+It provides exactly ten bounded semantic tools under **MCP contract major 3**.
 The client reasons and orchestrates; Gia normalizes and executes; Grist remains
 authoritative for application state and permissions.
 

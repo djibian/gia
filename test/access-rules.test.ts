@@ -6,7 +6,6 @@ import {
   normalizeAccessRulesSnapshot,
   projectAccessRules,
   projectAccessRuleSchemaImpact,
-  projectAccessRuleSimulation,
   resolveAccessRuleMutation,
   resolveAccessRulePatch,
   verifyAccessRulePatch,
@@ -75,12 +74,6 @@ test("native Bool and RefList user attributes support typed ACL predicates and t
   const roundtrip = withPersistedRule("Enabled");
   assert.equal((projectAccessRules(roundtrip) as any).groups[0].editable, true);
   assert.equal(resolveAccessRuleMutation(roundtrip, target, "replace", rules).mode, "noop");
-  const simulate = (state: typeof roundtrip, context: Parameters<typeof projectAccessRuleSimulation>[1]["context"]) =>
-    projectAccessRuleSimulation(state, { target, context }) as { ruleMatches: Array<{ match: string }> };
-  assert.equal(simulate(roundtrip, {}).ruleMatches[0]?.match, "unknown");
-  assert.equal(simulate(roundtrip, { userAttributes: [{
-    name: "Mentor", fields: [{ name: "Enabled", value: { kind: "boolean", value: false } }]
-  }] }).ruleMatches[0]?.match, "true");
   assert.equal((projectAccessRules(withPersistedRule("Title")) as any).groups[0].editable, false);
   assert.throws(() => resolveUserAttributeMutation(roundtrip, { userAttributeName: "Mentor" }, "delete"),
     /references this attribute/);
@@ -104,7 +97,6 @@ test("native Bool and RefList user attributes support typed ACL predicates and t
     aclFormulaParsed: '["NotIn",["Attr",["Name","rec"],"id"],["Attr",["Attr",["Name","user"],"Mentor"],"AllowedProjects"]]'
   } }] }, meta.tables, meta.columns);
   assert.equal(resolveAccessRuleMutation(parsedMembership, target, "replace", [membershipRule]).mode, "noop");
-  assert.equal(simulate(parsedMembership, {}).ruleMatches[0]?.match, "unknown");
 });
 
 test("native predicate metadata must agree before projecting, comparing or verifying a rule", () => {
@@ -154,9 +146,6 @@ test("native predicate metadata must agree before projecting, comparing or verif
     assert.equal(group.diagnostics, null);
     assert.equal(group.rules, undefined);
     assert.doesNotMatch(JSON.stringify(projection), /synthetic-private|aclFormula/);
-    const simulation = projectAccessRuleSimulation(state, { target, context: {} }) as any;
-    assert.equal(simulation.status, "protected_group");
-    assert.equal(simulation.permissionDecisions, null);
     assert.throws(() => resolveAccessRuleMutation(state, target, "replace", inputs), /cannot be modified/);
     assert.throws(() => resolveAccessRuleMutation(state, target, "ensure", inputs), /cannot be modified/);
     assert.throws(() => verifyAccessRuleMutation(before, state, plan), /verification failed/);

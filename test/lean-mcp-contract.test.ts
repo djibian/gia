@@ -76,20 +76,21 @@ test("ACL inspection dispatches only an explicit closed policy-coverage request"
   const schema = registration.options.inputSchema!;
   const input = { action: "access_rules", documentId: "doc-1" };
   const policyCoverage = {
-    target: { kind: "column", tableId: "Items", columnId: "Name" }, operation: "read",
-    context: { role: "editor", linkKeys: [{ name: "Token", value: { kind: "symbol", symbol: "A" } }] }
+    target: { kind: "column", tableId: "Items", columnId: "Name" }, operation: "read"
   };
   await registration.callback(schema.parse(input));
   await registration.callback(schema.parse({ ...input, policyCoverage }));
   assert.deepEqual(calls, [
-    ["doc-1", undefined, undefined, undefined],
-    ["doc-1", undefined, undefined, policyCoverage]
+    ["doc-1", undefined, undefined],
+    ["doc-1", undefined, policyCoverage]
   ]);
   assert.throws(() => schema.parse({ ...input, policyCoverage: { ...policyCoverage, operation: "schema" } }));
   assert.throws(() => schema.parse({ ...input, policyCoverage: { ...policyCoverage, formula: "opaque" } }));
   assert.throws(() => schema.parse({ ...input, policyCoverage: {
-    ...policyCoverage, context: { linkKeys: [{ name: "Token", value: "literal-not-accepted" }] }
+    ...policyCoverage, context: { role: "editor" }
   } }));
+  assert.throws(() => schema.parse({ ...input, simulation: { target: { tableId: "Items" }, context: {} } }));
+  assert.equal(calls.length, 2);
 });
 
 test("registered dictionary schemas reject raw own __proto__ keys without dispatch or silent loss", async () => {
@@ -404,7 +405,7 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   const registrations = capture();
   const help = registrations.find((entry) => entry.name === "grist_help")!;
   const index = JSON.parse((await help.callback({})).content[0].text);
-  assert.equal(index.contractVersion, "2");
+  assert.equal(index.contractVersion, "3");
   assert.equal(index.tools.length, 10);
   assert(index.tools.every((entry: any) => entry.guide === undefined));
   assert.equal(index.configuredLimits, undefined);
@@ -432,7 +433,7 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   }
   const inspect = payload.tools.find((entry: any) => entry.name === "grist_inspect");
   assert(inspect.guide.request.some((value: string) => value.includes("schemaImpact")));
-  assert(inspect.guide.examples.some((example: any) => example.arguments.simulation));
+  assert(inspect.guide.examples.some((example: any) => example.arguments.policyCoverage));
   const change = payload.tools.find((entry: any) => entry.name === "grist_change_structure");
   assert(change.guide.actions.includes("access_rule_group"));
   assert(change.guide.request.some((value: string) => value.includes("match_link_key")));

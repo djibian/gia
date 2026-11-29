@@ -164,7 +164,7 @@ resources, without resolving record fields or interpreting attribute rows
 as grants. Unknown special names are counted, not returned. Permission
 bits (including native aliases and schema-edit) are observational only;
 absence is not evidence of implicit defaults or share-generated rules. This observation is not evidence of formula/AST
-agreement or dependencies and cannot authorize mutation or simulation.
+agreement or dependencies and cannot authorize mutation.
 The separate Owner-gated share metadata presence observation returns no share
 identifiers, options, keys or native errors and never attests dynamic rules.
 Dependency lists do not imply rule reachability,
@@ -175,7 +175,7 @@ reconstruct native authorization. Presence of LinkKey conditions produces an
 explicit web-acceptance `warning`, including when a referenced user attribute
 is sourced from a LinkKey. Protected/opaque groups return
 `diagnostics:null` to avoid a false all-clear. No secrets, private values or
-raw formulas enter model outputs; explanatory simulation is separate.
+raw formulas enter model outputs.
 
 Optional read-only `schemaImpact` inspection of one existing table/column
 projects supported structural references only, including user-attribute source
@@ -187,22 +187,17 @@ unknown; absence of a reported reference is not a safety guarantee. The
 separate possible-condition groups reuse the bounded redacted native AST
 projection for opaque rules. Their verified schema identities are hints only:
 formula/AST agreement is not established, and these hints cannot authorize
-mutation or simulation. The same fresh native Owner proof is required. It
-neither writes nor simulates native schema rewrites, effective access or
-confidentiality.
+mutation. The same fresh native Owner proof is required. It neither writes
+nor predicts native schema rewrites, effective access or confidentiality.
 
 Owner-only inspection has distinct evidence levels. The optional
 `policyCoverage` classifies persisted ordinary components for the requested
-operation, including protected/unknown influence. Its optional invented
-context can yield a bounded expected decision for ordinary document access.
-The separate `simulation` explains rule order and decisions in a single
-ordinary group. Both use closed synthetic inputs. LinkKey operands are enum
-symbols `A`–`D`; real values and secret-bearing URLs stay outside the tool
-contract. Unknown inputs and unresolved required policy remain unknown.
-The [MCP Contract](MCP-CONTRACT.md) defines the supported scope and trace.
+operation, including protected/unknown influence. It accepts no invented
+or live identity/record context and returns no predicted permission decision.
+The [MCP Contract](MCP-CONTRACT.md) defines the native observation scope.
 
 Grist decides live access. Inspection and persisted-write verification expose
-structural or theoretical evidence. Native regression qualification runs on
+structural evidence. Native regression qualification runs on
 synthetic disposable Grist and identifies the version, surface and property
 actually exercised. Model-facing `observe_record_access` reuses the ordinary
 document grant and public-table boundary; it uses only the current native

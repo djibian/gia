@@ -9,7 +9,7 @@ client owns intent, reasoning and orchestration.
 
 ## Current product
 
-Gia 0.12.0 implements [MCP contract major 2](MCP-CONTRACT.md) with exactly ten tools.
+Gia 0.12.0 implements [MCP contract major 3](MCP-CONTRACT.md) with exactly ten tools.
 The product supports resource discovery, compact structural inspection, bounded
 record/schema/document-metadata changes, stable human-facing Ref/RefList display
 selection, native pages/widgets, visible fields, saved filters and sorts, Card
@@ -21,9 +21,9 @@ and bounded create/replace/delete of native user-attribute definitions,
 typed comparable user-attribute field matches in ordinary ACL conditions,
 and empty-document/template bootstrap.
 The application-policy inspection also provides read-only schema-impact
-references, persisted policy coverage, one-group explanations and bounded
-expected decisions for invented symbolic contexts. Native authorization
-and confidentiality require separately scoped evidence.
+references and persisted policy coverage. Native authorization and confidentiality
+require separately scoped evidence, using current-credential observations and
+explicitly authorized native operations.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
@@ -67,8 +67,7 @@ The client retains overall application specifications, intent, dependency
 ordering and orchestration. Gia performs bounded deterministic local comparison,
 identity resolution, reconciliation and postcondition verification where useful.
 The client reconstructs actual state before resuming interrupted work. Grist
-remains the source of truth. Native observations, not persisted definitions or
-symbolic predictions alone, qualify access boundaries.
+remains the source of truth. Native observations, not persisted definitions alone, qualify access boundaries.
 
 Publication and document access changes use their own explicit authorization
 and native Owner checks. The operator registry defines approved widget URLs.

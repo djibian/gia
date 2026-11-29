@@ -18,7 +18,7 @@ and add its public hostname to `MCP_ALLOWED_HOSTS`. Do not expose the Node port 
 
 | Endpoint | Availability |
 | --- | --- |
-| `/mcp` | authenticated MCP v2 |
+| `/mcp` | authenticated MCP v3 |
 | `/healthz` | health/service/version |
 | `/.well-known/oauth-protected-resource` | OAuth mode |
 | `/.well-known/openai-apps-challenge` | only when an exact single-line `OPENAI_APPS_CHALLENGE_TOKEN` is configured |

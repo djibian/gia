@@ -14,7 +14,7 @@ function currentTree() {
 test("current docs, open work, compatibility numbers and legal dates remain valid", () => {
   const files = currentTree();
   files.set("docs/ROADMAP.md", "- [ ] A bounded authorized repair.");
-  files.set("docs/MCP-CONTRACT.md", "MCP v2; Grist 1.7.20; maximum 200 fields.");
+  files.set("docs/MCP-CONTRACT.md", "MCP v3; Grist 1.7.20; maximum 200 fields.");
   files.set("PRIVACY.md", "Effective date: 2026-09-30");
   files.set("README.md", "[Current contract](docs/MCP-CONTRACT.md#safety-invariants)");
   assert.deepEqual(convergenceErrors(files), []);
