@@ -2785,6 +2785,38 @@ async function validateFromEmptyStageTopology(
       control: {recordId: periodA, observation: "visible", fieldObservation: "returned"}
     }), "witness_client_period_observation_wrong");
     console.log("from-empty witness: client-facing PP row and field observations with native controls and no cell values: PASS");
+    // The existing bounded update tool is also a native experiment when
+    // called on this disposable fixture under the same restricted credential.
+    const updateContact = (id: number, comment: unknown) =>
+      callTool(ppObservationBridge.baseUrl, "grist_change_records", {
+        action: "update", documentId, tableId: "Stages",
+        records: [{id, fields: {Commentaire: comment}}]
+      });
+    const ownBefore = await stageRecord(stageB);
+    const otherBefore = await stageRecord(stageA);
+    let refused = false;
+    try {
+      await updateContact(stageA, "Contact PP interdit");
+    } catch (error) {
+      const prefix = "grist_change_records_tool_error:";
+      if (!(error instanceof Error) || !error.message.startsWith(prefix)) throw error;
+      const result = JSON.parse(error.message.slice(prefix.length));
+      const body = JSON.parse(result.content[0].text);
+      refused = result.isError === true && body.code === "uncertain_write" &&
+        body.status === 403 && body.effectState === "UNCERTAIN" &&
+        body.retryWholeOperation === false && body.completedItems === 0;
+    }
+    assertThat(refused && isDeepStrictEqual(await stageRecord(stageA), otherBefore),
+      "witness_client_pp_foreign_contact_not_denied");
+    assertThat(isDeepStrictEqual(await updateContact(stageB, "Contact PP autorisé"), {
+      tableId: "Stages", recordIds: [stageB], updated: true
+    }) && (await stageRecord(stageB)).Commentaire === "Contact PP autorisé",
+      "witness_client_pp_own_contact_not_updated");
+    await updateContact(stageB, ownBefore.Commentaire);
+    assertThat(isDeepStrictEqual(await stageRecord(stageB), ownBefore) &&
+      isDeepStrictEqual(await stageRecord(stageA), otherBefore),
+      "witness_client_pp_contact_not_restored");
+    console.log("from-empty witness: client-facing PP native denied and allowed contact update with Owner readback and restoration: PASS");
   } finally {
     await stopBridge(ppObservationBridge.child);
   }
