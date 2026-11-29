@@ -4713,6 +4713,49 @@ async function run(): Promise<void> {
     } finally {
       await stopBridge(writeBridge);
     }
+    // Exercise the same schema permission through the public MCP operation.
+    // Only the disposable synthetic editor performs the tested mutation.
+    const probeSchemaWrite = async (columnId: string, allowed: boolean) => {
+      const tableId = "Compat_Events";
+      const columnsPath = `${docPath}/tables/${tableId}/columns?hidden=true`;
+      const ownerColumns = async () => (await gristApi(gristBaseUrl, apiKey, columnsPath) as {
+        columns: Array<{id: string; fields: Record<string, unknown>}>
+      }).columns;
+      const before = await ownerColumns();
+      assert(!before.some(column => column.id === columnId), "native_client_schema_fixture");
+      const port = await freePort();
+      const base = `http://127.0.0.1:${port}`;
+      const bridge = startBridge({
+        ...bridgeEnvironment({gristBaseUrl, apiKey: schemaEditorKey, documentId, workspaceId, port}),
+        MCP_CAPABILITIES: "doc:read,doc.schema:write"
+      });
+      try {
+        await waitForUrl(`${base}/healthz`);
+        const args = {action: "create_columns", documentId, tableId,
+          columns: [{id: columnId, fields: {type: "Text"}}]};
+        if (allowed) {
+          const result = resultJson(await callTool(base, "grist_add_structure", args),
+            "native_client_schema_allowed");
+          assert(isDeepStrictEqual(result.columns, [{id: columnId}]) &&
+            result.resultNormalizationIncomplete !== true, "native_client_schema_result");
+          const after = await ownerColumns();
+          assert(after.length === before.length + 1 &&
+            after.some(column => column.id === columnId && column.fields.type === "Text") &&
+            isDeepStrictEqual(after.filter(column => column.id !== columnId), before),
+            "native_client_schema_owner_readback");
+        } else {
+          const result = resultJson(await callToolExpectError(base, "grist_add_structure", args),
+            "native_client_schema_denied");
+          assert(result.code === "uncertain_write" && result.status === 403 &&
+            result.effectState === "UNCERTAIN" && result.retryWholeOperation === false,
+            "native_client_schema_refusal_wrong_evidence");
+          assert(isDeepStrictEqual(await ownerColumns(), before), "native_client_schema_denial_changed_columns");
+        }
+      } finally {
+        await stopBridge(bridge);
+      }
+    };
+    await probeSchemaWrite("ClientBeforeSchemaGuard", true);
     const priorRules = await readNativeAcl();
     const guardResult = await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "ensure_owner_schema_guard", documentId, confirmSchemaRestriction: true
@@ -4752,6 +4795,8 @@ async function run(): Promise<void> {
     const editorAfter = await gristStatus(gristBaseUrl, schemaEditorKey,
       `${docPath}/apply`, schemaWrite("DeniedAfterSchemaGuard"));
     assert(editorAfter === 403, `native_schema_guard_editor_not_denied:${editorAfter}`);
+    await probeSchemaWrite("ClientAfterSchemaGuard", false);
+    console.log("native client ACL schema permission: allowed and denied operations with Owner controls: PASS");
     await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`,
       schemaWrite("OwnerAfterSchemaGuard"));
 
