@@ -27,7 +27,7 @@ const principal: Principal = {
 };
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
-  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; existingAttribute?: boolean; mixedGroup?: boolean } = {}) {
+  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -76,7 +76,13 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     assertDocumentOwner: async (documentId: string) => {
       ownerChecks.push(documentId);
     },
-    queryRecords: async (_documentId: string, tableId: string) => {
+    queryRecords: async (_documentId: string, tableId: string, queryOptions?: unknown) => {
+      if (tableId === "_grist_Shares") {
+        assert.deepEqual(queryOptions, { limit: 1, hidden: true });
+        assert.equal(ownerChecks.at(-1), _documentId);
+        if (options.shareResponse instanceof Error) throw options.shareResponse;
+        return options.shareResponse ?? { records: [] };
+      }
       if (tableId === "_grist_ACLResources") return { records: resources };
       if (tableId === "_grist_ACLRules") {
         if (options.aclChangesBeforeWrite && ++ruleReads === 2) {
@@ -199,6 +205,26 @@ test("ACL inspection uses doc:read and redacts protected persisted content", asy
   assert.deepEqual(result.groups, []);
   assert.equal(result.effectiveEnforcementVerified, false);
   assert.doesNotMatch(JSON.stringify(result), /do-not-expose|sensitive memo|LinkKey/);
+});
+
+test("ACL share context is a bounded, secret-safe metadata observation", async () => {
+  for (const [shareResponse, metadataObservation] of [
+    [{ records: [] }, "empty_result"],
+    [{ records: [{ id: 1, fields: { linkId: "private-link-id", options: "private-options" } }] }, "row_observed"],
+    [{ records: [{ id: 0 }] }, "unknown"],
+    [{ records: [{ id: 1 }, { id: 2 }] }, "unknown"],
+    [{ missing: true }, "unknown"],
+    [new Error("private-native-error"), "unknown"]
+  ] as const) {
+    const { service, writes, capabilities } = harness({ shareResponse });
+    const result = await service.inspectAccessRules("doc-1") as any;
+    assert.deepEqual(result.sharePolicyContext, { metadataObservation, effectiveRulesObserved: false });
+    assert.deepEqual(result.groups, []);
+    assert.equal(result.effectiveEnforcementVerified, false);
+    assert.deepEqual(capabilities, ["doc:read"]);
+    assert.deepEqual(writes, []);
+    assert.doesNotMatch(JSON.stringify(result), /private-link-id|private-options|private-native-error/);
+  }
 });
 
 test("ACL policy coverage uses the same read and Owner boundary without writing", async () => {
