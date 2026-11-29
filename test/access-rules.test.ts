@@ -1678,6 +1678,34 @@ test("native user-attribute replacement preserves identity and unrelated policy 
     /Untargeted persisted ACL rules changed/);
 });
 
+test("semantic user-attribute replacement preserves noncanonical native JSON with dependencies", () => {
+  const raw = JSON.stringify({
+    charId: "Email", lookupColId: "OwnerEmail", name: "Mentor", tableId: "Projects"
+  }, null, 2);
+  const resources = [{ id: 1, fields: { tableId: "*", colIds: "*" } }];
+  const definition = { tableId: "Projects", lookupColId: "OwnerEmail",
+    source: { kind: "user_property" as const, property: "Email" as const } };
+  const target = { userAttributeName: "Mentor" };
+  const row = { id: 10, fields: { resource: 1, rulePos: 1,
+    aclFormula: "", aclFormulaParsed: "", permissionsText: "", userAttributes: raw } };
+  const dependent = { id: 11, fields: { resource: 1, rulePos: 2,
+    aclFormula: "user.Mentor.Enabled == True",
+    aclFormulaParsed: '["Eq",["Attr",["Attr",["Name","user"],"Mentor"],"Enabled"],["Const",true]]',
+    permissionsText: "-R" } };
+  const state = snapshot(resources, [row, dependent]);
+  for (const mode of ["ensure", "replace"] as const) {
+    const plan = resolveUserAttributeMutation(state, target, mode, definition);
+    assert.equal(plan.mode, "noop");
+    assert.equal(plan.nativeDefinition, raw);
+    assert.deepEqual(verifyUserAttributeMutation(state, state, plan), {
+      changed: false, persistedDefinitionVerified: true, effectiveEnforcementVerified: false
+    });
+  }
+  assert.throws(() => resolveUserAttributeMutation(state, target, "replace", {
+    ...definition, lookupColId: "ShareToken"
+  }), /remove dependencies before replacing/);
+});
+
 test("native user-attribute deletion refuses referenced or opaque definitions", () => {
   const native = JSON.stringify({
     name: "Mentor", tableId: "Projects", lookupColId: "OwnerEmail", charId: "Email"
