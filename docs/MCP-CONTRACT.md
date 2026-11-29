@@ -1010,7 +1010,11 @@ An ordinary group is editable only when its bounded formula text and native pars
 
 For protected ordinary groups, the additive read-only `nativeRuleObservations`
 array describes up to 20 persisted rules in unambiguous native order (otherwise
-`null`). Each item has a redacted structural `condition` projected from the
+`null`). For a larger protected group whose complete native metadata has
+unambiguous order, the complete field remains null; the additive
+`nativeRuleObservationPrefix: {totalRuleCount, rules}` reports the first 20
+observations in native order and the total persisted rule count. The prefix is
+partial, not a complete policy, and supplies no writable selectors. Each item has a redacted structural `condition` projected from the
 stored native parsed predicate and a bounded `permissions` projection or
 `null`. Native operator tags and schema-verified record/user-attribute field
 names, built-in user properties and roles are structural; all literal values,
@@ -1024,8 +1028,11 @@ dependency coverage remain unchanged.
 The additive read-only `generalPolicy` observes the persisted default (*, *)
 resource, with state `not_persisted`, `unknown` (duplicate resource, ambiguous
 order or excessive rule count), or `persisted`. Only the last state supplies
-ordered `nativeRuleObservations`, using the same redaction rules without a
-record-table context. Ordinary rule observations have `kind:"rule"` and
+complete ordered `nativeRuleObservations`, using the same redaction rules without a
+record-table context. A unique resource exceeding 20 rules with unambiguous
+native order retains state `unknown` and complete observations null, with
+the same bounded `nativeRuleObservationPrefix` as ordinary protected groups.
+Ambiguous resources or order expose no prefix. Ordinary rule observations have `kind:"rule"` and
 the permission projection includes the schema-edit `S` bit as `schema`.
 Rows carrying user-attribute metadata are marked
 `kind:"user_attribute_or_mixed"` with unknown condition and null permissions,

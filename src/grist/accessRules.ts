@@ -1798,6 +1798,21 @@ function projectNativePredicate(
   return visit(parsed, 0);
 }
 
+// Retain a bounded prefix without changing the meaning of the complete
+// observations field or implying completeness for over-limit resources.
+function projectBoundedNativeRules<T>(ordered: readonly T[], project: (rule: T) => unknown) {
+  if (ordered.length > MAX_ACCESS_RULES_PER_GROUP) {
+    return {
+      nativeRuleObservations: null,
+      nativeRuleObservationPrefix: {
+        totalRuleCount: ordered.length,
+        rules: ordered.slice(0, MAX_ACCESS_RULES_PER_GROUP).map(project)
+      }
+    };
+  }
+  return { nativeRuleObservations: ordered.map(project) };
+}
+
 // Document-wide resources have no table context. Keep attribute-bearing rows
 // in native order without interpreting their blank predicates as grants.
 function projectDocumentPolicy(snapshot: AccessRulesSnapshot, resources: readonly PersistedResource[],
@@ -1806,13 +1821,12 @@ function projectDocumentPolicy(snapshot: AccessRulesSnapshot, resources: readonl
   if (resources.length !== 1) return { state: "unknown", nativeRuleObservations: null };
   const rules = snapshot.rules.filter(r => r.resourceId === resources[0]!.id);
   const positions = rules.map(r => r.rulePos);
-  if (rules.length > MAX_ACCESS_RULES_PER_GROUP || positions.some(p => p === undefined) ||
-      new Set(positions).size !== positions.length) {
+  if (positions.some(p => p === undefined) || new Set(positions).size !== positions.length) {
     return { state: "unknown", nativeRuleObservations: null };
   }
   return {
-    state: "persisted",
-    nativeRuleObservations: [...rules].sort((a, b) => a.rulePos! - b.rulePos!).map(rule => {
+    state: rules.length > MAX_ACCESS_RULES_PER_GROUP ? "unknown" : "persisted",
+    ...projectBoundedNativeRules([...rules].sort((a, b) => a.rulePos! - b.rulePos!), rule => {
       const raw = rule.fields.userAttributes;
       if (raw !== undefined && raw !== null && raw !== "") {
         return { kind: "user_attribute_or_mixed", condition: ["Unknown"], permissions: null };
@@ -1909,14 +1923,13 @@ export function projectAccessRules(snapshot: AccessRulesSnapshot): unknown {
               ...(patchableRules.length ? { patchableRules } : {}),
               // Stored parsed trees alone are not evidence of dependencies:
               // they may be stale or inconsistent with formula text.
-              nativeRuleObservations: table && orderKnown &&
-                ordered.length <= MAX_ACCESS_RULES_PER_GROUP
-                ? ordered.map(rule => ({
+              ...(table && orderKnown
+                ? projectBoundedNativeRules(ordered, rule => ({
                     condition: projectNativePredicate(rule!, table, attributeTables),
                     permissions: parsePermissions(rule!.permissionsText,
                       group.target.columnIds.length > 0) ?? null
                   }))
-                : null
+                : { nativeRuleObservations: null })
             })
       };
     }),
