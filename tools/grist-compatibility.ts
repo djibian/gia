@@ -4687,11 +4687,16 @@ async function run(): Promise<void> {
     // read-only stable scope and independent groups, never relax mutations.
     const wideTable = "Compat_WideAclScope";
     const wideColumns = Array.from({length: 51}, (_, i) => "F" + String(i).padStart(2, "0"));
+    const firstWideRulePos = Math.floor(Math.max(0, ...retargetRules.map(rule => Number(rule.fields.rulePos) || 0))) + 1;
     await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
       method: "POST", body: JSON.stringify([
         ["AddTable", wideTable, wideColumns.map(id => ({id, type: "Text"}))],
         ["AddRecord", "_grist_ACLResources", -1, {tableId: wideTable, colIds: wideColumns.join(",")}],
-        ["AddRecord", "_grist_ACLRules", null, {resource: -1, aclFormula: "user.Access != OWNER", permissionsText: "-R"}]
+        ...Array.from({length: 21}, (_, i) => ["AddRecord", "_grist_ACLRules", null, {
+          resource: -1, rulePos: firstWideRulePos + i,
+          aclFormula: i === 0 ? "user.Access != OWNER" : 'user.Email == "synthetic-prefix-' + i + '@example.invalid"',
+          permissionsText: i % 2 === 0 ? "-R" : "+R"
+        }])
       ])
     });
     const wideResources = await readRetargetResources();
@@ -4714,13 +4719,22 @@ async function run(): Promise<void> {
         schemaImpact: {kind: "column", tableId: wideTable, columnId: wideColumns[50]}
       }), "native_wide_acl_inspection");
       const wideGroups = wideInspection.groups as Array<{target: {tableId: string; columnIds?: string[]};
-        scopeOutsideWriteBounds?: boolean; editable: boolean; rules?: unknown; patchableRules?: unknown}>;
+        scopeOutsideWriteBounds?: boolean; editable: boolean; rules?: unknown; patchableRules?: unknown;
+        nativeRuleObservations?: unknown; nativeRuleObservationPrefix?: {totalRuleCount: number;
+          rules: Array<{condition: unknown; permissions: {read?: string} | null}>}}>;
       const wideGroup = wideGroups.find(group => group.target.tableId === wideTable);
       assert(wideInspection.mutationBlockedByWideScope === true && wideGroup?.scopeOutsideWriteBounds === true &&
         wideGroup.editable === false && wideGroup.rules === undefined && wideGroup.patchableRules === undefined &&
         isDeepStrictEqual(wideGroup.target.columnIds, wideColumns) &&
         wideGroups.some(group => group.target.tableId === observationTable && group.editable),
         "native_wide_acl_inspection_lost_independent_scope_or_exposed_selector");
+      const prefix = wideGroup.nativeRuleObservationPrefix;
+      assert(wideGroup.nativeRuleObservations === null && prefix?.totalRuleCount === 21 &&
+        prefix.rules.length === 20 &&
+        isDeepStrictEqual(prefix.rules[0]?.condition, ["NotEq", ["Attr", ["Name", "user"], "Access"], ["Name", "OWNER"]]) &&
+        prefix.rules.every((rule, i) => rule.permissions?.read === (i % 2 === 0 ? "deny" : "allow")) &&
+        !JSON.stringify(prefix).includes("synthetic-prefix-"),
+        "native_over_limit_acl_prefix_not_ordered_bounded_or_redacted");
       const refused = await callToolExpectError(wideBridgeBase, "grist_change_structure", retargetRequest);
       assert(JSON.stringify(refused).includes("at most 50 target columns"), "native_wide_acl_refusal_wrong_reason");
     } finally {
