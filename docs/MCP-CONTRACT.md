@@ -1,14 +1,14 @@
 # MCP contract
 
-Current contract: **Gia MCP v2**
+Current contract: **Gia MCP v3**
 
 The contract version describes the model-facing MCP tool surface. It is intentionally independent from the package/server implementation version.
 
-The current HTTP transport supports MCP protocol `2026-07-28` via `server/discover`. Versions `2025-03-26`, `2025-06-18` and `2025-11-25` are refused, and legacy `initialize` is unavailable. A client's transport and JSON Schema dialect support are separate from its knowledge of Gia MCP v2.
+The current HTTP transport supports MCP protocol `2026-07-28` via `server/discover`. Versions `2025-03-26`, `2025-06-18` and `2025-11-25` are refused, and legacy `initialize` is unavailable. A client's transport and JSON Schema dialect support are separate from its knowledge of Gia MCP v3.
 
 ## Tool surface
 
-A v2 server exposes exactly these ten tools:
+A v3 server exposes exactly these ten tools:
 
 | Tool | Intent |
 | --- | --- |
@@ -23,7 +23,7 @@ A v2 server exposes exactly these ten tools:
 | `grist_change_ui` | mutate/delete explicitly targeted supported UI |
 | `grist_help` | progressive disclosure of the current contract |
 
-`grist_help` returns `contractVersion: "2"` so a client can identify the contract without relying on implementation version strings.
+`grist_help` returns `contractVersion: "3"` so a client can identify the contract without relying on implementation version strings.
 
 Unselected `grist_help({})` remains a compact ten-tool index. Selecting named tools returns actionable closed actions, key request shapes, fixed semantic safeguards, synthetic schema-validated examples, and the deployment-configured read/write/schema limits separately from fixed ACL bounds. It is guidance, not a second authorization source: the registered input schema, service checks and native Grist permissions remain authoritative. Client-side flattening of nested schema types does not authorize permissive inputs.
 
@@ -650,7 +650,7 @@ signal; missing metadata does not prove absence of style behavior.
 The separate native `fields.rules` diagnostic remains authoritative
 only for its own private helper-reference presence. Neither signal
 qualifies rendered styles nor grants style mutations. Existing raw
-`widgetOptions` remains MCP v2 compatibility output and is *not*
+`widgetOptions` remains MCP compatibility output and is *not*
 redacted by this additive diagnostic.
 
 ## Versioning rule
@@ -659,7 +659,7 @@ Increment the MCP contract major version when a model-facing change is incompati
 
 Compatible clarifications, descriptions, implementation fixes and additional result detail that existing clients may safely ignore do not require a major contract increment. New capabilities should first be justified by the roadmap; versioning is not permission to grow the surface speculatively.
 
-Gia package/runtime version **0.12.0** implements MCP contract major **2**.
+Gia package/runtime version **0.12.0** implements MCP contract major **3**.
 
 Column discovery additionally reports `dropdownCondition: {status:"protected"|"incomplete"}`
 for a valid opaque native dropdown predicate or malformed/oversized column
@@ -681,7 +681,7 @@ text or additional native options, and `incomplete` means malformed or
 oversized native options or invalid Form option values. Other section/field
 options may still override column values. Absence of this projection is not a
 complete Form-state guarantee. This additive preview does not change the
-existing MCP v2 raw `widgetOptions` compatibility output, whose removal or
+existing MCP raw `widgetOptions` compatibility output, whose removal or
 redaction requires a separate compatibility decision. It does not qualify
 native Form publication, filtering, submission or access control.
 
@@ -712,9 +712,9 @@ bounds. An empty native section options object is valid. The result pairs `secti
 affect publication. Inspecting an intent does not perform an anonymous or
 authenticated form access test.
 
-Gia keeps the ten-tool MCP v2 surface unchanged. `grist_inspect.page_widgets` returns a normalized `cardLayout` for native Card/Card List widgets, and `grist_change_ui.update_widget` accepts the corresponding complete stable-column layout tree. This is additive result/input detail inside the existing closed semantic action. Card layout inputs never accept private Grist field refs, raw BoxSpec JSON or raw UserActions.
+Gia keeps the ten-tool MCP v3 surface unchanged. `grist_inspect.page_widgets` returns a normalized `cardLayout` for native Card/Card List widgets, and `grist_change_ui.update_widget` accepts the corresponding complete stable-column layout tree. This is additive result/input detail inside the existing closed semantic action. Card layout inputs never accept private Grist field refs, raw BoxSpec JSON or raw UserActions.
 
-The pre-existing numeric `layoutSpec`, sort and identity read detail remains available for MCP v2 compatibility and is not the stable semantic contract for writes. Public `options` contains only present, valid supported display flags and custom-widget access/identity; arbitrary URL/plugin/configuration fields remain internal. Layouts with unsupported attributes and invalid raw sort tokens are omitted rather than forwarded. `compatibilityMetadataOmitted: true` identifies omitted detail. This security correction does not remove the promised supported numeric layout shape; removal of the remaining non-secret compatibility fields requires an incompatible MCP major-version decision. New clients should use normalized stable-ID fields.
+The pre-existing numeric `layoutSpec`, sort and identity read detail remains available for MCP compatibility and is not the stable semantic contract for writes. Public `options` contains only present, valid supported display flags and custom-widget access/identity; arbitrary URL/plugin/configuration fields remain internal. Layouts with unsupported attributes and invalid raw sort tokens are omitted rather than forwarded. `compatibilityMetadataOmitted: true` identifies omitted detail. This security correction does not remove the promised supported numeric layout shape; removal of the remaining non-secret compatibility fields requires an incompatible MCP major-version decision. New clients should use normalized stable-ID fields.
 
 `cardLayout` and `visibleFields` are deliberately separate intentions. The visible field set is changed first; card layout then arranges exactly those current fields. Native Grist may leave stale positive field refs in persisted Card layout after a field is hidden; Gia prunes only those known stale native leaves during normalization while still refusing malformed or ambiguous layouts.
 
@@ -769,7 +769,7 @@ unprojected collapsed sizes); otherwise the native write is verified by
 re-read and returns `changed:true`. Unknown or uncertain effects require
 reconciliation before replay.
 
-Gia keeps the ten-tool MCP v2 surface unchanged. `grist_change_ui(action="reorder_pages")` accepts one complete ordered list of the stable page IDs currently eligible for normal navigation.
+Gia keeps the ten-tool MCP v3 surface unchanged. `grist_change_ui(action="reorder_pages")` accepts one complete ordered list of the stable page IDs currently eligible for normal navigation.
 
 The bridge resolves private `_grist_Pages` row IDs and native `pagePos` values internally. It requests the current visible-page position slots and accepts Grist's native position canonicalization only for targetable visible pages. It preserves complete persisted order, identities, hierarchy and untargeted/special page positions; it does not mutate `indentation` and rejects permutations that change the existing page-parent relation or visible page set. The normalized navigation state is verified after write. Page ordering adds no folder/navigation framework and no raw metadata/UserAction input.
 
@@ -777,7 +777,7 @@ Document/page inspection additionally returns `navigationPageIds`, the exact cur
 
 ## Application access rules
 
-Gia keeps the ten-tool MCP v2 surface unchanged. `grist_inspect(action="access_rules")` returns a normalized view of persisted ordinary table/column access-rule groups, while `grist_change_structure(action="access_rule_group")` accepts exactly one `create`, `ensure`, `replace` or `delete` intention.
+Gia keeps the ten-tool MCP v3 surface unchanged. `grist_inspect(action="access_rules")` returns a normalized view of persisted ordinary table/column access-rule groups, while `grist_change_structure(action="access_rule_group")` accepts exactly one `create`, `ensure`, `replace` or `delete` intention.
 
 `ensure` requires the existing Owner and document-schema authorization and
 the same typed definition as `create`. It creates an absent group or user
@@ -982,51 +982,20 @@ classification only. Rules generated by native shares and published forms
 are outside this inspection's scope. `nativeQualification` is always `NOT_TESTED`.
 Coverage discloses no raw metadata or secret values.
 
-Set `policyCoverage.context` to request an `expectedDecision` using the same
-closed invented inputs as `simulation` below. This models one ordinary native
-document role in a synthetic scenario. It follows column → table → built-in
-default precedence for the selected operation. A native viewer's ordinary
-write gate still denies create, update and delete. For create, supply row
-values in `newRec` only. For delete, use `rec` only. Grist uses that single row
-for both operands in those operations. For update, supply the prior and
-proposed values separately.
-
-The response gives `allow` or `deny` only for a fully covered result, with a
-trace of contributing groups and 1-based rule indexes. Missing inputs,
-protected policy or differing column decisions for a table-wide request
-yield `UNKNOWN`. Unsupported targets remain `UNSUPPORTED`. Grist skips the
-legacy empty resource seeded in a new document. Gia counts it separately
-and preserves it. This evaluation does not
-resolve live lookups, simulate a share or form, or echo synthetic operands.
-The expected decision is theoretical and leaves native qualification
-`NOT_TESTED`.
-
-An optional `simulation` on `grist_inspect(action="access_rules")`
-selects exactly one existing ordinary ACL group by stable table/column target
-and supplies an **invented** closed `context`: optional built-in role,
-synthetic user/rec/newRec fields, symbolic LinkKey names and attribute fields.
-Each value is only one of four fixed symbols `A`–`D`, a Boolean, an Int
-0/1 flag, or an explicit empty-Text marker. LinkKey inputs accept **symbols
-only**, never actual URL token values. At most 20 fields per collection and
-eight user-attribute collections are accepted. No record rows, URLs, secret
-strings or arbitrary formulas are fetched or submitted for simulation.
-
-The additive `simulatedPolicyGroup` reports each normalized rule's
-`true`/`false`/`unknown` match and the first potentially deciding rule
-for each R/U/C/D permission. Unknown earlier conditions remain unknown
-rather than yielding an unjustified later allow/deny. A missing or protected
-ordinary group returns no permission verdict. Simulation is restricted to
-the selected ordinary group: it does **not** apply native precedence across
-column/table/default/special policies, resolve live user attributes, call
-the Grist API with LinkKeys, or test effective native authorization.
-`simulated:true`, `nativeEnforcementVerified:false`, and
-`confidentialityVerified:false` are mandatory. The simulation never
-echoes input symbols or values; it is an explanation/debugging aid, not a
-policy safety certificate.
+Coverage is structural only. The `simulation` request and `policyCoverage.context`
+are not accepted; there are no simulated group or expected-decision outputs.
+For effective authorization, use `grist_query(action="observe_record_access")`
+under the current authorized credential, with a known control row when useful,
+and compose existing explicitly authorized record/schema operations on disposable
+targets. Verify their effects independently when authorized. Neither an HTTP
+refusal nor an empty read alone proves no effect, row existence or ACL cause.
+Native browser/LinkKey qualification remains a separately scoped experiment;
+no secret-bearing URL, identity override or implicit grant is introduced.
+Refresh client tool schemas when the contract major changes.
 
 Opaque formulas, memos, unsupported user-attribute definitions, default/special/schema-edit policy and other unsupported persisted semantics are preserved but not copied into editable model content. Before reading ACL metadata, the bridge performs a fresh native document metadata read and requires `access === "owners"`; this prevents censored non-owner metadata from being mistaken for an empty policy. The bridge also refuses incomplete/censored/truncated ACL metadata, duplicate or overlapping stable targets, and any selected group it cannot normalize without loss.
 
-An ordinary group is editable only when its bounded formula text and native parsed predicate normalize to the same supported condition for every rule. Malformed, oversized, unsupported or contradictory parsed predicates protect the group from whole-group mutation and leave dependency coverage, diagnostics and simulation unknown. Gia keeps raw predicate metadata private and applies the same consistency check when verifying a persisted write.
+An ordinary group is editable only when its bounded formula text and native parsed predicate normalize to the same supported condition for every rule. Malformed, oversized, unsupported or contradictory parsed predicates protect the group from whole-group mutation and leave dependency coverage and diagnostics unknown. Gia keeps raw predicate metadata private and applies the same consistency check when verifying a persisted write.
 
 For protected ordinary groups, the additive read-only `nativeRuleObservations`
 array describes up to 20 persisted rules in unambiguous native order (otherwise
@@ -1039,7 +1008,7 @@ over-budget subtrees are marked `["Unknown"]`; redaction is marked
 `["Redacted"]`. This is persisted AST observation only: formula/AST agreement,
 dependency completeness, reachability and effective enforcement are not
 asserted. It is not writable input, and group editability, diagnostics,
-dependency coverage and simulation remain unchanged.
+dependency coverage remain unchanged.
 
 The additive read-only `generalPolicy` observes the persisted default (*, *)
 resource, with state `not_persisted`, `unknown` (duplicate resource, ambiguous
@@ -1076,7 +1045,7 @@ Mutations require local `doc.schema:write` and remain subject to Grist's native 
 
 ## Document bootstrap
 
-Gia keeps the ten-tool MCP v2 surface unchanged. `grist_discover(action="workspaces")` returns only deployment-allowed workspaces for which the current principal has an explicit workspace grant with `doc:read`; unlike document discovery it includes allowed workspaces that currently contain no documents. This discovery result is selection context only and never implies creation authority.
+Gia keeps the ten-tool MCP v3 surface unchanged. `grist_discover(action="workspaces")` returns only deployment-allowed workspaces for which the current principal has an explicit workspace grant with `doc:read`; unlike document discovery it includes allowed workspaces that currently contain no documents. This discovery result is selection context only and never implies creation authority.
 
 `grist_add_structure(action="create_document")` creates exactly one empty document in an explicit positive `workspaceId`. The destination must be inside the deployment workspace ceiling and one principal grant must name that same workspace with `doc.schema:write`. A document-only allowlist or an unrelated schema grant never authorizes its parent workspace. Native Grist workspace `ADD` authorization remains authoritative, and native Grist creator ownership plus destination inheritance are disclosed effects rather than bridge-managed grants.
 
@@ -1159,7 +1128,7 @@ invisible/protected pages and depth beyond eight levels fail closed. Fresh
 re-read precedes the write, and the exact normalized native tree, including
 positions, must match postconditions. There is no external atomic CAS; uncertain
 effects require inspection rather than blind replay. This operation changes
-navigation only, not permissions or user records. Ten MCP v2 tools remain.
+navigation only, not permissions or user records. Ten MCP v3 tools remain.
 
 `grist_change_ui(action="unnest_page")` promotes one *visible, last-leaf*
 nested page to the indentation of its current parent. It accepts only its stable
@@ -1173,7 +1142,7 @@ operation.
 
 ## Safety invariants
 
-MCP v2 does not expose generic HTTP forwarding, raw SQL, arbitrary Grist `/apply`, arbitrary UserActions or heterogeneous multi-action transactions. Grist remains authoritative for upstream permissions; the bridge may only reduce authority. Partial/ambiguous writes are not blindly replayed, private Grist references remain server-side where practical, and principal-derived state must not cross principal boundaries.
+MCP v3 does not expose generic HTTP forwarding, raw SQL, arbitrary Grist `/apply`, arbitrary UserActions or heterogeneous multi-action transactions. Grist remains authoritative for upstream permissions; the bridge may only reduce authority. Partial/ambiguous writes are not blindly replayed, private Grist references remain server-side where practical, and principal-derived state must not cross principal boundaries.
 
 JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE critical extensions are rejected, algorithms must match the JWK key family/curve, and RSA verification keys must be at least 2048 bits.
 
@@ -1247,16 +1216,13 @@ The `user_attribute_flag` leaf references an existing normalized user
 attribute and a native Bool field using `attributeName` and
 `attributeColumnId`. Grist evaluates the native `user.<attribute>.<field>`
 predicate. Use `not` to negate the flag. Gia verifies native parsed metadata
-and tracks the attribute field as a schema dependency. In a synthetic context,
-an absent or non-Bool value leaves the decision unknown.
+and tracks the attribute field as a schema dependency. Effective results require native evidence.
 
 `record_in_user_attribute_ref_list` checks `in` or `not_in` against a verified
 user attribute's native RefList. The row operand is `id` of the target table
 or a stable Ref column targeting the same table as the RefList. Its optional
 `newRec` operand is limited to create/update permissions. Both stable field
-dependencies are tracked. The current synthetic input cannot represent lists,
-so symbolic evaluation leaves this predicate unknown and native testing
-supplies any access evidence.
+dependencies are tracked. Native testing supplies any access evidence.
 
 Success-only mutation results do not forward arbitrary upstream response bodies.
 Record-field, query-filter and custom-mapping dictionaries reject the own key

@@ -7,9 +7,9 @@ import {
   leanToolHelp
 } from "../src/mcp/leanRegistry.js";
 
-test("MCP v2 contract version and exact public tool set are explicit", () => {
-  assert.equal(MCP_CONTRACT_VERSION, "2");
-  assert.deepEqual(leanToolHelp().contractVersion, "2");
+test("MCP v3 contract version and exact public tool set are explicit", () => {
+  assert.equal(MCP_CONTRACT_VERSION, "3");
+  assert.deepEqual(leanToolHelp().contractVersion, "3");
   assert.deepEqual(
     LEAN_TOOL_REGISTRY.map((tool) => tool.name),
     [

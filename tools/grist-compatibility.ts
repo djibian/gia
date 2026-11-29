@@ -528,8 +528,8 @@ async function run(): Promise<void> {
     assert(guides[0]?.name === "grist_inspect" &&
       guides[0]?.guide?.request?.some((shape) => shape.includes("schemaImpact")),
       "selected_help_acl_inspection_missing");
-    assert(guides[0]?.guide?.examples?.some((example) => example.arguments.simulation),
-      "selected_help_symbolic_simulation_missing");
+    assert(guides[0]?.guide?.examples?.some((example) => example.arguments.policyCoverage),
+      "selected_help_policy_coverage_missing");
     assert(guides[1]?.name === "grist_change_structure" &&
       guides[1]?.guide?.request?.some((shape) => shape.includes("match_link_key")),
       "selected_help_acl_mutation_missing");
@@ -2521,7 +2521,7 @@ async function run(): Promise<void> {
       "access_rule_deleted_group_still_present"
     );
 
-    // Compare a bounded synthetic decision with actual native ordinary
+    // Qualify persisted coverage alongside actual native ordinary
     // R/C/U/D behavior in the compatibility document.
     const compatibilityPolicyRequest = {
       action: "access_rule_group", documentId, mode: "ensure", target: { tableId: ACL_TABLE_ID },
@@ -2538,12 +2538,12 @@ async function run(): Promise<void> {
     };
     const aclRulesPath = `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLRules/records?hidden=true`;
     const compatibilityPolicy = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
-      compatibilityPolicyRequest), "expected_decision_setup");
+      compatibilityPolicyRequest), "native_policy_setup");
     assert(compatibilityPolicy.changed === true && compatibilityPolicy.persistedDefinitionVerified === true,
       "expected_policy_not_persisted");
     const persistedCompatibilityPolicy = await gristApi(gristBaseUrl, apiKey, aclRulesPath);
     const compatibilityPolicyReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
-      compatibilityPolicyRequest), "expected_decision_replay");
+      compatibilityPolicyRequest), "native_policy_replay");
     assert(compatibilityPolicyReplay.changed === false &&
       compatibilityPolicyReplay.persistedDefinitionVerified === true, "expected_policy_replay_wrote");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", {
@@ -2552,23 +2552,22 @@ async function run(): Promise<void> {
     assert(isDeepStrictEqual(await gristApi(gristBaseUrl, apiKey, aclRulesPath), persistedCompatibilityPolicy),
       "expected_policy_replay_or_conflict_changed_native_rules");
 
-    const syntheticFields = [{ name: "Enabled", value: { kind: "boolean", value: true } }];
     for (const operation of ["read", "create", "update", "delete"] as const) {
-      const expectedInspection = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+      const inspection = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
         action: "access_rules", documentId,
-        policyCoverage: {
-          target: { kind: "table", tableId: ACL_TABLE_ID }, operation,
-          context: { role: "owner",
-            ...(operation !== "create" ? { rec: syntheticFields } : {}),
-            ...(operation === "create" || operation === "update" ? { newRec: syntheticFields } : {})
-          }
-        }
-      }), "bounded_expected_decision");
-      const expectedCoverage = expectedInspection.policyCoverage as Record<string, unknown> | undefined;
-      const decision = expectedCoverage?.expectedDecision as Record<string, unknown> | undefined;
-      assert(decision?.decision === "allow" && expectedCoverage?.nativeQualification === "NOT_TESTED",
-        `expected_decision_not_bounded_${operation}`);
+        policyCoverage: { target: { kind: "table", tableId: ACL_TABLE_ID }, operation }
+      }), "persisted_policy_coverage");
+      const coverage = inspection.policyCoverage as Record<string, unknown> | undefined;
+      assert(coverage?.persistedStatus === "SUPPORTED" && coverage.nativeQualification === "NOT_TESTED" &&
+        !("expectedDecision" in coverage), `persisted_policy_coverage_wrong_${operation}`);
     }
+    await callToolExpectError(bridgeBaseUrl, "grist_inspect", {
+      action: "access_rules", documentId, simulation: { target: { tableId: ACL_TABLE_ID }, context: {} }
+    });
+    await callToolExpectError(bridgeBaseUrl, "grist_inspect", {
+      action: "access_rules", documentId,
+      policyCoverage: { target: { kind: "table", tableId: ACL_TABLE_ID }, operation: "read", context: {} }
+    });
 
     const nativeRecordPath = `/api/docs/${encodeURIComponent(documentId)}/tables/${ACL_TABLE_ID}/records`;
     const createdRecord = await gristApi(gristBaseUrl, apiKey, nativeRecordPath, {
@@ -2596,7 +2595,7 @@ async function run(): Promise<void> {
 
     const expectedPolicyRemoved = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "access_rule_group", documentId, mode: "delete", target: { tableId: ACL_TABLE_ID }
-    }), "expected_decision_cleanup");
+    }), "native_policy_cleanup");
     assert(expectedPolicyRemoved.persistedDefinitionVerified === true, "expected_policy_not_removed");
 
     // Qualify the actual Grist user-attribute metadata shape using a disposable

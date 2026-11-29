@@ -73,7 +73,7 @@ jobs:
           docker logs test-grist
           exit 1
 
-      - name: Exercise MCP v2
+      - name: Exercise MCP v3
         env:
           GRIST_COMPAT_BASE_URL: http://127.0.0.1:8484
           GRIST_COMPAT_VERSION: ${{ matrix.grist_version }}

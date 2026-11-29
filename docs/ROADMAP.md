@@ -1,6 +1,6 @@
 # Roadmap
 
-Gia implements [MCP contract major 2](MCP-CONTRACT.md) with ten tools.
+Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
@@ -34,8 +34,7 @@ rewrite or universal application model is selected.
   indirect access surfaces. Qualify only exercised contexts/channels; keep
   credentials and sensitive observations private. No production test login,
   arbitrary impersonation, implicit sharing, generic action forwarding or
-  unrestricted mutating probes. Retire the internal ACL simulator with an
-  explicit contract migration.
+  unrestricted mutating probes.
 
 Completion requires independently reviewed native evidence for each capability,
 including a complex policy change with preservation of opaque neighbors and
