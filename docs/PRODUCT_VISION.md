@@ -14,16 +14,16 @@ The product supports resource discovery, compact structural inspection, bounded
 record/schema/document-metadata changes, stable human-facing Ref/RefList display
 selection, native pages/widgets, visible fields, saved filters and sorts, Card
 layouts, configured calendars, native summaries, hierarchy-preserving page
-ordering, bounded application access-rule groups including typed LinkKey-to-record
-comparisons, bounded `newRec` matches, same-column old/new comparisons, Bool-literal predicates for proposed row changes, closed role memberships, boolean user-login tests, bounded Int 0/1 flags and empty-Text comparisons, finite boolean
-combinations of supported ACL leaves, read-only bounded structural inspection
-and bounded create/replace/delete of native user-attribute definitions,
-typed comparable user-attribute field matches in ordinary ACL conditions,
-and empty-document/template bootstrap.
-The application-policy inspection also provides read-only schema-impact
-references and persisted policy coverage. Native authorization and confidentiality
-require separately scoped evidence, using current-credential observations and
-explicitly authorized native operations.
+ordering and empty-document/template bootstrap.
+Native application ACL support combines bounded redacted structural inspection
+of ordered ordinary, general and special policy, user attributes, on-demand
+schema-impact references and persisted coverage; typed compositional ordinary
+rules, targeted rule/order/resource patches and bounded user-attribute changes
+with opaque-neighbor preservation; and native qualification through current-
+credential read observations and explicitly authorized operations. General and
+special policy remain observational except for the fixed Owner schema guard.
+Native authorization and confidentiality require separately scoped evidence;
+structural coverage is not effective enforcement.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
@@ -88,7 +88,7 @@ subject to non-negotiable security, confidentiality and reliability invariants.
 Prefer effective capability probes to speculative compatibility matrices.
 Compose existing experimental primitives rather than building an environment
 manager. Generalize only after concrete evidence of reuse across domains;
-start with a complete vertical ACL evolution, not an anticipatory horizontal
+select concrete vertical evolutions, not an anticipatory horizontal
 framework.
 
 Keep the product independently deployable and compact. Do not add an internal
