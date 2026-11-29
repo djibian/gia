@@ -970,7 +970,10 @@ user-attribute field/lookup references in redacted persisted parsed trees
 of non-normalized rules, with `evidence:"persisted_parsed_ast"`. These are
 possible references only; the parsed tree may be stale or inconsistent with
 formula text. No literals, raw predicates or unverifiable names are returned.
-Known and possible references may coexist for one group. It explicitly counts
+For a protected group exceeding 20 rules, possible references are scanned only
+in the first 20 native rules when their order is unambiguous; absence from this
+partial scan does not exclude a reference in the remainder. Coverage stays
+unknown. Known and possible references may coexist for one group. It explicitly counts
 opaque ordinary groups, other policy resources and protected user attributes as
 unknown. It is read-only structural context before a possible rename/delete,
 not a forecast of Grist's native schema rewrite, authorization or confidentiality.
