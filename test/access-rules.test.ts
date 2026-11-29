@@ -2032,7 +2032,7 @@ test("native rule observations redact arbitrary names, LinkKey names and literal
   assert.equal(ambiguous.nativeRuleObservationPrefix, undefined);
   const orderedRules = Array.from({length: 21}, (_, i) =>
     rule(30 + i, i + 1, i === 0 ? ["Eq", ["Attr", ["Name", "rec"], "Title"], ["Const", "private-first"]] :
-      i === 20 ? ["Not", ["Const", "private-last"]] : ast));
+      i === 20 ? ["Eq", ["Attr", ["Name", "rec"], "OwnerEmail"], ["Const", "private-last"]] : ast));
   const oversized = (projectAccessRules(snapshot(resources, [...orderedRules].reverse())) as any).groups[0];
   assert.equal(oversized.nativeRuleObservations, null);
   assert.equal(oversized.editable, false);
@@ -2049,6 +2049,16 @@ test("native rule observations redact arbitrary names, LinkKey names and literal
     ...orderedRules.slice(0, 20), rule(50, 20, ast)
   ])) as any).groups[0];
   assert.equal(ambiguousOversized.nativeRuleObservationPrefix, undefined);
+  const impact = (entries: typeof orderedRules, columnId: string) => projectAccessRuleSchemaImpact(
+    snapshot(resources, entries), {kind: "column", tableId: "Projects", columnId}) as any;
+  const titleImpact = impact([...orderedRules].reverse(), "Title");
+  assert.deepEqual(titleImpact.affectedGroups, []);
+  assert.deepEqual(titleImpact.possibleConditionGroups, [{target: {tableId: "Projects"},
+    reasons: ["record_condition"], evidence: "persisted_parsed_ast"}]);
+  assert.equal(titleImpact.unknownCoverage.protectedOrdinaryGroupCount, 1);
+  assert.doesNotMatch(JSON.stringify(titleImpact), /private-|aclFormula/);
+  assert.deepEqual(impact(orderedRules, "OwnerEmail").possibleConditionGroups, []);
+  assert.deepEqual(impact([...orderedRules.slice(0, 20), rule(50, 20, ast)], "Title").possibleConditionGroups, []);
 });
 
 test("E1-D2 warns about indirect web-only LinkKey via a verified user attribute", () => {
