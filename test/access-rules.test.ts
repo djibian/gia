@@ -312,6 +312,17 @@ test("general ACL observations distinguish absent, ambiguous and ordered persist
     { state: "not_persisted", nativeRuleObservations: null });
   assert.deepEqual((projectAccessRules(snapshot([resource], [rule, { ...attr, fields: { ...attr.fields, rulePos: 2 } }])) as any).generalPolicy,
     { state: "unknown", nativeRuleObservations: null });
+  const wide = (projectAccessRules(snapshot([resource], [
+    attr, ...Array.from({length: 20}, (_, i) => ({...rule, id: 20 + i,
+      fields: {...rule.fields, rulePos: i + 2}}))
+  ])) as any).generalPolicy;
+  assert.equal(wide.state, "unknown");
+  assert.equal(wide.nativeRuleObservations, null);
+  assert.equal(wide.nativeRuleObservationPrefix.totalRuleCount, 21);
+  assert.equal(wide.nativeRuleObservationPrefix.rules.length, 20);
+  assert.deepEqual(wide.nativeRuleObservationPrefix.rules[0],
+    {kind: "user_attribute_or_mixed", condition: ["Unknown"], permissions: null});
+  assert.doesNotMatch(JSON.stringify(wide), /private-invalid-definition/);
 });
 
 test("persisted special ACL observations are bounded, redacted and independent", () => {
@@ -331,7 +342,14 @@ test("persisted special ACL observations are bounded, redacted and independent",
   const byName = Object.fromEntries(view.resources.map((entry: any) => [entry.name, entry.observation]));
   assert.deepEqual(byName.DocCopies, { state: "not_persisted", nativeRuleObservations: null });
   assert.deepEqual(byName.FullCopies, { state: "unknown", nativeRuleObservations: null });
-  assert.deepEqual(byName.SeedRule, { state: "unknown", nativeRuleObservations: null });
+  assert.equal(byName.SeedRule.state, "unknown");
+  assert.equal(byName.SeedRule.nativeRuleObservations, null);
+  assert.equal(byName.SeedRule.nativeRuleObservationPrefix.totalRuleCount, 21);
+  assert.equal(byName.SeedRule.nativeRuleObservationPrefix.rules.length, 20);
+  assert.deepEqual(byName.SeedRule.nativeRuleObservationPrefix.rules[0], {
+    kind: "rule", condition: ["Eq", ["Attr", ["Name", "user"], "Email"], ["Const", ["Redacted"]]],
+    permissions: { read: "allow", update: "unspecified", create: "unspecified", delete: "unspecified", schema: "unspecified" }
+  });
   assert.deepEqual(byName.AccessRules, { state: "persisted", nativeRuleObservations: [
     { kind: "rule", condition: ["Eq", ["Attr", ["Name", "user"], "Email"], ["Const", ["Redacted"]]],
       permissions: { read: "allow", update: "allow", create: "allow", delete: "allow", schema: "allow" } },
@@ -2011,9 +2029,26 @@ test("native rule observations redact arbitrary names, LinkKey names and literal
   assert.doesNotMatch(JSON.stringify(group), /private-|LinkKey|123456|aclFormula/);
   const ambiguous = (projectAccessRules(snapshot(resources, [rules[0]!, rule(21, 2, ast)])) as any).groups[0];
   assert.equal(ambiguous.nativeRuleObservations, null);
-  const oversized = (projectAccessRules(snapshot(resources,
-    Array.from({length: 21}, (_, i) => rule(30 + i, i + 1, ast)))) as any).groups[0];
+  assert.equal(ambiguous.nativeRuleObservationPrefix, undefined);
+  const orderedRules = Array.from({length: 21}, (_, i) =>
+    rule(30 + i, i + 1, i === 0 ? ["Eq", ["Attr", ["Name", "rec"], "Title"], ["Const", "private-first"]] :
+      i === 20 ? ["Not", ["Const", "private-last"]] : ast));
+  const oversized = (projectAccessRules(snapshot(resources, [...orderedRules].reverse())) as any).groups[0];
   assert.equal(oversized.nativeRuleObservations, null);
+  assert.equal(oversized.editable, false);
+  assert.equal(oversized.patchableRules, undefined);
+  assert.equal(oversized.dependencies.coverage, "unknown");
+  const prefix = oversized.nativeRuleObservationPrefix;
+  assert.equal(prefix.totalRuleCount, 21);
+  assert.equal(prefix.rules.length, 20);
+  assert.deepEqual(prefix.rules[0].condition,
+    ["Eq", ["Attr", ["Name", "rec"], "Title"], ["Const", ["Redacted"]]]);
+  assert.equal(prefix.rules[19].condition[0], "And");
+  assert.doesNotMatch(JSON.stringify(oversized), /private-|LinkKey|aclFormula/);
+  const ambiguousOversized = (projectAccessRules(snapshot(resources, [
+    ...orderedRules.slice(0, 20), rule(50, 20, ast)
+  ])) as any).groups[0];
+  assert.equal(ambiguousOversized.nativeRuleObservationPrefix, undefined);
 });
 
 test("E1-D2 warns about indirect web-only LinkKey via a verified user attribute", () => {
