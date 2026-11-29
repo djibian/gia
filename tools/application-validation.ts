@@ -2787,26 +2787,30 @@ async function validateFromEmptyStageTopology(
     console.log("from-empty witness: client-facing PP row and field observations with native controls and no cell values: PASS");
     // The existing bounded update tool is also a native experiment when
     // called on this disposable fixture under the same restricted credential.
-    const updateContact = (id: number, comment: unknown) =>
+    const updateViaClient = (id: number, fields: Record<string, unknown>) =>
       callTool(ppObservationBridge.baseUrl, "grist_change_records", {
-        action: "update", documentId, tableId: "Stages",
-        records: [{id, fields: {Commentaire: comment}}]
+        action: "update", documentId, tableId: "Stages", records: [{id, fields}]
       });
+    const updateContact = (id: number, comment: unknown) =>
+      updateViaClient(id, {Commentaire: comment});
+    const refusedUpdate = async (id: number, fields: Record<string, unknown>) => {
+      try {
+        await updateViaClient(id, fields);
+        return false;
+      } catch (error) {
+        const prefix = "grist_change_records_tool_error:";
+        if (!(error instanceof Error) || !error.message.startsWith(prefix)) throw error;
+        const result = JSON.parse(error.message.slice(prefix.length));
+        const body = JSON.parse(result.content[0].text);
+        return result.isError === true && body.code === "uncertain_write" &&
+          body.status === 403 && body.effectState === "UNCERTAIN" &&
+          body.retryWholeOperation === false && body.completedItems === 0;
+      }
+    };
     const ownBefore = await stageRecord(stageB);
     const otherBefore = await stageRecord(stageA);
-    let refused = false;
-    try {
-      await updateContact(stageA, "Contact PP interdit");
-    } catch (error) {
-      const prefix = "grist_change_records_tool_error:";
-      if (!(error instanceof Error) || !error.message.startsWith(prefix)) throw error;
-      const result = JSON.parse(error.message.slice(prefix.length));
-      const body = JSON.parse(result.content[0].text);
-      refused = result.isError === true && body.code === "uncertain_write" &&
-        body.status === 403 && body.effectState === "UNCERTAIN" &&
-        body.retryWholeOperation === false && body.completedItems === 0;
-    }
-    assertThat(refused && isDeepStrictEqual(await stageRecord(stageA), otherBefore),
+    assertThat(await refusedUpdate(stageA, {Commentaire: "Contact PP interdit"}) &&
+      isDeepStrictEqual(await stageRecord(stageA), otherBefore),
       "witness_client_pp_foreign_contact_not_denied");
     assertThat(isDeepStrictEqual(await updateContact(stageB, "Contact PP autorisé"), {
       tableId: "Stages", recordIds: [stageB], updated: true
@@ -2817,6 +2821,26 @@ async function validateFromEmptyStageTopology(
       isDeepStrictEqual(await stageRecord(stageA), otherBefore),
       "witness_client_pp_contact_not_restored");
     console.log("from-empty witness: client-facing PP native denied and allowed contact update with Owner readback and restoration: PASS");
+
+    // Exercise the distinct PP assignment privilege through the same MCP
+    // credential: out-of-class refusal, in-class success, changed native
+    // visibility for the previous supervisor, and Owner-verified restoration.
+    const foreignBefore = await stageRecord(stageC);
+    assertThat(await refusedUpdate(stageC, {Suivi_par: teacherB}) &&
+      isDeepStrictEqual(await stageRecord(stageC), foreignBefore),
+      "witness_client_pp_outside_class_reassignment_not_denied");
+    assertThat(isDeepStrictEqual(await updateViaClient(stageA, {Suivi_par: teacherB}), {
+      tableId: "Stages", recordIds: [stageA], updated: true
+    }) && (await stageRecord(stageA)).Suivi_par === teacherB,
+      "witness_client_pp_reassignment_not_applied");
+    await expectStageIds(context.teacherAKey, [stageC]);
+    await expectStageIds(context.teacherBKey, [stageA, stageB]);
+    await updateWitnessRow("Stages", stageA, {Suivi_par: teacherA});
+    assertThat(isDeepStrictEqual(await stageRecord(stageA), otherBefore) &&
+      isDeepStrictEqual(await stageRecord(stageC), foreignBefore),
+      "witness_client_pp_assignment_not_restored");
+    await expectStageIds(context.teacherAKey, [stageA, stageC]);
+    console.log("from-empty witness: client-facing PP scoped reassignment, native visibility transition and Owner restoration: PASS");
   } finally {
     await stopBridge(ppObservationBridge.child);
   }
@@ -2826,18 +2850,8 @@ async function validateFromEmptyStageTopology(
   assertThat(await updateStage(roleContext, context.teacherAKey, stageA, {Suivi_par: teacherB}) === 403 &&
     JSON.stringify(await stageRecord(stageA)) === JSON.stringify(afterContact),
     "witness_stage_source_acl_ordinary_reassignment_allowed");
-  assertThat(await updateStage(roleContext, context.teacherBKey, stageA, {Commentaire: "Interdit PP"}) === 403 &&
-    JSON.stringify(await stageRecord(stageA)) === JSON.stringify(afterContact),
-    "witness_stage_source_acl_pp_foreign_contact_allowed");
   const foreignStage = await stageRecord(stageC);
-  assertThat(await updateStage(roleContext, context.teacherBKey, stageC, {Suivi_par: teacherB}) === 403 &&
-    JSON.stringify(await stageRecord(stageC)) === JSON.stringify(foreignStage),
-    "witness_stage_source_acl_pp_outside_class_reassignment_allowed");
-  const ppAssignment = await updateStage(roleContext, context.teacherBKey, stageA, {Suivi_par: teacherB});
-  assertThat(ppAssignment >= 200 && ppAssignment < 300 && (await stageRecord(stageA)).Suivi_par === teacherB,
-    "witness_stage_source_acl_pp_reassignment_denied");
-  await expectStageIds(context.teacherAKey, [stageC]);
-  await updateWitnessRow("Stages", stageA, {Suivi_par: teacherA, Commentaire: originalStage.Commentaire});
+  await updateWitnessRow("Stages", stageA, {Commentaire: originalStage.Commentaire});
   await updateWitnessRow("Enseignants", teacherB, {Acces_Direction: true});
   await expectStageIds(context.teacherBKey, [stageA, stageB, stageC]);
   const directionStage = await updateStage(roleContext, context.teacherBKey, stageC, {Commentaire: "Direction synthétique"});
