@@ -890,6 +890,7 @@ export function registerLeanTools(
           documentId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
           tableId: tableIdSchema,
           recordId: positiveIdSchema,
+          controlRecordId: positiveIdSchema.optional(),
           columnId: z.string().regex(/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/).optional()
         }).strict(),
         z.object({
@@ -911,7 +912,7 @@ export function registerLeanTools(
     async (input) => {
       try {
         if ("action" in input) {
-          return textResult(await grist.observeRecordAccess(input.documentId, input.tableId, input.recordId, input.columnId));
+          return textResult(await grist.observeRecordAccess(input.documentId, input.tableId, input.recordId, input.columnId, input.controlRecordId));
         }
         const { documentId, tableId, filter, sort, limit, hidden, cellFormat } = input;
         return textResult(

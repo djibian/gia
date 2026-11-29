@@ -209,7 +209,10 @@ override or LinkKey. It distinguishes an observed row, an empty result,
 native HTTP 403 and unknown; none proves unobserved permissions or a stable
 policy snapshot. Optional field observation recognizes the exact typed native
 censorship marker or field presence/absence without returning values; it does
-not establish indirect confidentiality. A native API result applies to that API case. A LinkKey
+not establish indirect confidentiality. An optional distinct control row is
+observed by the same bounded native query and credential; both outputs remain
+value-free and a request-level refusal is not individual denial evidence.
+A native API result applies to that API case. A LinkKey
 browser result applies to the tested web-client context. Native production
 qualification is read-only, and any unexercised case remains unqualified.
 

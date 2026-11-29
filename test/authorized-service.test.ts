@@ -9,10 +9,10 @@ import type { GristService } from "../src/grist/service.js";
 import { GristApiError } from "../src/grist/client.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(publicQuery?: (...args: unknown[]) => Promise<unknown>, denied = false) {
+function harness(publicQuery?: (...args: unknown[]) => Promise<unknown>, denied = false, maxReadRecords = 5000) {
   const queriedTables: string[] = [];
   const inner = {
-    maxReadRecords: 5000,
+    maxReadRecords,
     maxWriteRecords: 500,
     writeBatchRecords: 200,
     maxSchemaItems: 100,
@@ -301,5 +301,43 @@ test("native field observation reports only the requested field's typed disclosu
   assert.deepEqual(guarded.queriedTables, []);
   const forbidden = harness(undefined, true);
   await assert.rejects(() => forbidden.service.observeRecordAccess("doc-1", "Items", 7, "Secret"), /bridge grant denied/);
+  assert.deepEqual(forbidden.queriedTables, []);
+});
+
+test("paired native read observation uses one bounded query and rejects unusable evidence", async () => {
+  const scope = {documentId: "doc-1", tableId: "Items", recordId: 7, columnId: "Secret",
+    operation: "read", channel: "native_rest_api", identity: "current_grist_credential",
+    policyAttested: false};
+  const visible = {id: 8, fields: {Secret: "private-control"}};
+  const masked = {id: 7, fields: {Secret: ["C"]}};
+  const cases = [
+    [{records: [visible]}, "not_returned", "unknown", "visible", "returned"],
+    [{records: [visible, masked]}, "visible", "censored", "visible", "returned"],
+    [{records: [masked, visible]}, "visible", "censored", "visible", "returned"],
+    [{records: []}, "not_returned", "unknown", "not_returned", "unknown"],
+    [{records: [visible, visible]}, "unknown", "unknown", "unknown", "unknown"],
+    [{records: [visible, {id: 9}]}, "unknown", "unknown", "unknown", "unknown"],
+    [new GristApiError("private", 403, "private response"), "http_403", "unknown", "http_403", "unknown"],
+    [new Error("private transport"), "unknown", "unknown", "unknown", "unknown"]
+  ] as const;
+  for (const [response, observation, fieldObservation, controlObservation, controlField] of cases) {
+    const {service, queriedTables} = harness(async (...args) => {
+      assert.deepEqual(args, ["doc-1", "Items", {filter: {id: [7, 8]}, limit: 2, hidden: false, cellFormat: "typed"}]);
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    assert.deepEqual(await service.observeRecordAccess("doc-1", "Items", 7, "Secret", 8),
+      {...scope, observation, fieldObservation,
+        control: {recordId: 8, observation: controlObservation, fieldObservation: controlField}});
+    assert.deepEqual(queriedTables, ["Items"]);
+  }
+  const guarded = harness(undefined, false, 1);
+  for (const controlId of [0, 7, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(() => guarded.service.observeRecordAccess("doc-1", "Items", 7, undefined, controlId), /control record ID/);
+  }
+  await assert.rejects(() => guarded.service.observeRecordAccess("doc-1", "Items", 7, undefined, 8), /configured read limit/);
+  assert.deepEqual(guarded.queriedTables, []);
+  const forbidden = harness(undefined, true);
+  await assert.rejects(() => forbidden.service.observeRecordAccess("doc-1", "Items", 7, undefined, 8), /bridge grant denied/);
   assert.deepEqual(forbidden.queriedTables, []);
 });
