@@ -113,6 +113,8 @@ export function errorResult(error: unknown) {
       code: "uncertain_write",
       error: "Uncertain Grist write outcome",
       effectState: "UNCERTAIN",
+      ...(error instanceof GristApiError && error.status >= 400 && error.status <= 599
+        ? { status: error.status } : {}),
       retryWholeOperation: false
     };
   } else if (error instanceof GristApiError) {

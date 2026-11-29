@@ -129,6 +129,19 @@ test("uncertain batches expose native HTTP error status without changing effect 
   }
 });
 
+test("uncertain single writes expose only native HTTP failure status", () => {
+  for (const status of [403, 503, 200]) {
+    const result = errorResult(new GristApiError("private message", status, "private response", "UNCERTAIN"));
+    const parsed = body(result);
+    assert.deepEqual(parsed, {
+      code: "uncertain_write", error: "Uncertain Grist write outcome",
+      effectState: "UNCERTAIN", retryWholeOperation: false,
+      ...(status >= 400 ? {status} : {})
+    });
+    assertNoStructuredErrorContent(result);
+  }
+});
+
 test("other failures use the generic typed category", () => {
   const result = errorResult(new Error("invalid request"));
   const parsed = body(result);
