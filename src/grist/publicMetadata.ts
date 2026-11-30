@@ -1,3 +1,4 @@
+import { isNativePredicateName, projectNativePredicateTree } from "./nativePredicateProjection.js";
 import type { GristPage, GristPageWidget } from "./documentUi.js";
 import { stableVisibleColumnId } from "./referenceDisplay.js";
 import { customViewOptions } from "./customWidgetSettings.js";
@@ -223,7 +224,8 @@ export function projectPublicWidget(widget: GristPageWidget) {
 
 function publicColumn(
   entry: unknown,
-  visibleColumnId?: string
+  visibleColumnId?: string,
+  knownDropdownField?: (base: unknown, field: string) => boolean
 ): { id: string; fields: JsonRecord } {
   const column = record(entry);
   const id = typeof column?.id === "string" ? column.id : undefined;
@@ -243,7 +245,20 @@ function publicColumn(
   const formColumnOptions = columnFormOptionsState(options);
   if (formColumnOptions) projected.formColumnOptions = formColumnOptions;
   const dropdownCondition = columnDropdownConditionState(options);
-  if (dropdownCondition) projected.dropdownCondition = { status: dropdownCondition };
+  if (dropdownCondition) {
+    const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
+    let nativePredicate: unknown;
+    if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
+        typeof fields.type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(fields.type)) {
+      try {
+        nativePredicate = projectNativePredicateTree(JSON.parse(raw.parsed),
+          name => name === "rec" || name === "choice",
+          (base, field) => knownDropdownField?.(base, field) ?? false);
+      } catch { nativePredicate = ["Unknown"]; }
+    }
+    projected.dropdownCondition = { status: dropdownCondition,
+      ...(nativePredicate !== undefined ? { nativePredicate } : {}) };
+  }
   const conditionalStyleRules = conditionalStyleRuleState(fields.rules);
   if (conditionalStyleRules) projected.conditionalStyleRules = { status: conditionalStyleRules };
   const conditionalStyleOptions = columnConditionalStyleOptionsState(options);
@@ -255,11 +270,13 @@ function publicColumn(
 
 function publicColumns(
   entries: unknown[],
-  visibleColumnIdFor?: (entry: unknown) => string | undefined
+  visibleColumnIdFor?: (entry: unknown) => string | undefined,
+  knownDropdownFieldFor?: (entry: unknown, base: unknown, field: string) => boolean
 ) {
   const seen = new Set<string>();
   return entries.map((entry) => {
-    const column = publicColumn(entry, visibleColumnIdFor?.(entry));
+    const column = publicColumn(entry, visibleColumnIdFor?.(entry),
+      (base, field) => knownDropdownFieldFor?.(entry, base, field) ?? false);
     if (seen.has(column.id)) throw new Error("Ambiguous Grist column metadata IDs.");
     seen.add(column.id);
     return column;
@@ -322,6 +339,14 @@ export function projectPublicTables(value: unknown): unknown {
     }
   }
 
+  // Only project identifiers already present in the public expanded schema.
+  const columnIdsByTable = new Map<string, Set<string>>();
+  for (const { tableId, id } of columnByRef.values()) {
+    const ids = columnIdsByTable.get(tableId) ?? new Set<string>();
+    ids.add(id);
+    columnIdsByTable.set(tableId, ids);
+  }
+
   return {
     tables: entries.map((entry) => {
       const table = record(entry)!;
@@ -347,6 +372,15 @@ export function projectPublicTables(value: unknown): unknown {
             return fields
               ? stableVisibleColumnId({ fields }, columnByRef)
               : undefined;
+          }, (rawColumn, base, field) => {
+            const type = record(record(rawColumn)?.fields)?.type;
+            const target = typeof type === "string" &&
+              /^(?:Ref|RefList):([A-Za-z][A-Za-z0-9_]*)$/.exec(type)?.[1];
+            if (!target || !columnIdsByTable.has(target)) return false;
+            const context = isNativePredicateName(base, "rec") ? id :
+              isNativePredicateName(base, "choice") ? target : undefined;
+            return context !== undefined && (field === "id" ||
+              columnIdsByTable.get(context)?.has(field) === true);
           })
         : undefined;
 

@@ -317,3 +317,32 @@ test("legacy numeric UI layouts remain available but arbitrary layout metadata i
   }
   assert.equal(raw.privateUrl.includes("synthetic-secret"), true);
 });
+
+test("dropdown structural projection shares bounded redaction and resolves expanded context", () => {
+  const secret = "synthetic-private-predicate";
+  const parsed = ["And", ["Eq", ["Attr", ["Name", "choice"], "Status"], ["Const", secret]],
+    ["In", ["Attr", ["Name", "choice"], "id"], ["Attr", ["Name", "rec"], "Eligible"]],
+    ["Eq", ["Attr", ["Name", "choice"], secret], ["Name", secret]]];
+  const widgetOptions = JSON.stringify({ dropdownCondition: { text: "synthetic", parsed: JSON.stringify(parsed) } });
+  const result = projectPublicTables({ tables: [
+    { id: "Stages", fields: { tableRef: 1 }, columns: [
+      { id: "Stage", fields: { colRef: 1, type: "Ref:Structures", widgetOptions } },
+      { id: "Eligible", fields: { colRef: 2, type: "RefList:Structures" } }
+    ] },
+    { id: "Structures", fields: { tableRef: 2 }, columns: [
+      { id: "Status", fields: { colRef: 3, type: "Choice" } }
+    ] }
+  ] }) as { tables: Array<{ columns: Array<{ fields: Record<string, unknown> }> }> };
+  assert.deepEqual(result.tables[0]?.columns[0]?.fields.dropdownCondition, {
+    status: "protected",
+    nativePredicate: ["And", ["Eq", ["Attr", ["Name", "choice"], "Status"], ["Const", ["Redacted"]]],
+      ["In", ["Attr", ["Name", "choice"], "id"], ["Attr", ["Name", "rec"], "Eligible"]],
+      ["Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Redacted"]]]
+  });
+  const standalone = projectPublicColumns({ columns: [{ id: "Stage", fields: { type: "Ref:Structures",
+    widgetOptions } }] }) as { columns: Array<{ fields: Record<string, unknown> }> };
+  const diagnostic = JSON.stringify(standalone.columns[0]?.fields.dropdownCondition);
+  assert(!diagnostic.includes(secret));
+  assert(!diagnostic.includes("Status"));
+  assert(!diagnostic.includes("Eligible"));
+});

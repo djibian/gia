@@ -3257,6 +3257,15 @@ async function run(): Promise<void> {
         "configured_dropdown_differs_from_native_parser");
     }
 
+    const predicateDiscovery = resultJson(await callTool(bridgeBaseUrl, "grist_discover", {
+      action: "columns", documentId: emptyDocumentId, tableId: "Placements"
+    }), "native_reference_predicate_discovery");
+    const observed = (predicateDiscovery.columns as Array<{ id: string; fields: Record<string, unknown> }>)
+      .find(column => column.id === "ActiveMentor")?.fields.dropdownCondition;
+    assert(isDeepStrictEqual(observed, { status: "protected", nativePredicate: [
+      "Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Const", ["Redacted"]]
+    ] }), "native_reference_predicate_projection_mismatch");
+
     const configuredPage = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "create_page", documentId: emptyDocumentId, tableId: "Placements", name: "Applications"
     }), "configured_form_page");
