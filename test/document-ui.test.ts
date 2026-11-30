@@ -297,3 +297,37 @@ test("bounds rejected candidate work even when no options are produced", () => {
   assert.equal(result.widgets[99]?.directSelectByOptionsTruncated, true);
   assert.equal(result.widgets[100]?.directSelectByOptionsTruncated, true);
 });
+
+test("grid reference dropdown inspection distinguishes persisted column inheritance, overrides and incomplete state", () => {
+  const service = new DocumentUiService();
+  const secret = "PRIVATE_PREDICATE_LITERAL";
+  const condition = JSON.stringify({dropdownCondition: {text: 'choice.Name == "' + secret + '"'}});
+  const expanded = { tables: [
+    { id: "Eleves", fields: { tableRef: 1 }, columns:
+      ["Inherited", "Overridden", "ExplicitEmpty", "Missing", "Malformed", "Plain"].map((id, i) => ({
+        id, fields: {colRef: 10 + i, type: id === "Plain" ? "Text" : "Ref:Enseignants",
+          widgetOptions: id === "Missing" ? undefined : condition}
+      })) },
+    { id: "Enseignants", fields: { tableRef: 2 }, columns: [
+      {id: "Name", fields: {colRef: 30, type: "Text", widgetOptions: ""}}
+    ]}
+  ] };
+  const fieldOptions = ["", condition, "{}", undefined, "{invalid", ""];
+  const fields = {records: fieldOptions.map((widgetOptions, i) => ({
+    id: 401 + i, fields: {parentId: 202, colRef: 10 + i, parentPos: i + 1, widgetOptions}
+  }))};
+  const context = service.build("doc-1", expanded, pages, views, sections, fields);
+  const output = service.getPageWidgets(context, 101, expanded, fields);
+  const target = output.widgets.find(w => w.id === 202);
+  assert.deepEqual(target?.referenceDropdowns, {status: "incomplete", fields: [
+    {columnId: "Inherited", columnPredicate: "protected", fieldOptionsSource: "column"},
+    {columnId: "Overridden", columnPredicate: "protected", fieldOptionsSource: "field", fieldPredicate: "protected"},
+    {columnId: "ExplicitEmpty", columnPredicate: "protected", fieldOptionsSource: "field", fieldPredicate: "absent"},
+    {columnId: "Missing", columnPredicate: "incomplete", fieldOptionsSource: "unknown"},
+    {columnId: "Malformed", columnPredicate: "protected", fieldOptionsSource: "unknown"}
+  ]});
+  assert.equal(JSON.stringify(target?.referenceDropdowns).includes(secret), false);
+  assert.equal(service.getPageWidgets(context, 101).widgets.find(w => w.id === 202)?.referenceDropdowns, undefined);
+  const missing = service.getPageWidgets(context, 101, expanded).widgets.find(w => w.id === 202);
+  assert.deepEqual(missing?.referenceDropdowns, {status: "incomplete", fields: []});
+});
