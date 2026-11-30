@@ -1,0 +1,292 @@
+// Temporary disposable experiment; not a runtime transport. No browser-held API key.
+// The ws package is installed in the CI runner's temporary directory only.
+import { createServer, request } from "node:http";
+import { createRequire } from "node:module";
+import { once } from "node:events";
+
+const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+const id = value => Number.isSafeInteger(value) && value >= 0;
+const sameKeys = (value, names) => object(value) && Object.keys(value).every(key => names.includes(key));
+
+export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, routeId, workerPrefix,
+  editorEmail, editorKey, sourceTable, candidateTable}) {
+  const target = new URL(baseUrl);
+  const grid = new URL(gridUrl);
+  if (target.protocol !== "http:" || target.hostname !== "127.0.0.1" || !target.port ||
+      grid.origin !== target.origin || !/^\/dw\/self\/v\/[A-Za-z0-9_.-]{1,80}$/.test(workerPrefix) ||
+      !/^[A-Za-z0-9_-]+$/.test(docId) || !/^[A-Za-z0-9_-]+$/.test(routeId)) {
+    throw new Error("transport_disposable_target_unconfirmed");
+  }
+  const org = grid.pathname.match(/^\/o\/[A-Za-z0-9_-]+(?=\/doc\/)/)?.[0];
+  if (!org || !process.env.GIA_DROPDOWN_WS_MODULE) throw new Error("transport_fixture_missing");
+  const {WebSocket, WebSocketServer} = createRequire(import.meta.url)(process.env.GIA_DROPDOWN_WS_MODULE);
+  const sockets = new Set(), peers = new Set();
+  const counts = {httpAllowed:0, httpDenied:0, assetAllowed:0, assetDenied:0, handshakeDenied:0,
+    connections:0, openDoc:0, fetchTable:0, optionalUsersDenied:0, optionalPresenceDenied:0,
+    otherRpcDenied:0, badReply:0, upstreamFailure:0};
+  const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
+  const allowedApi = new Set(["/api/session/access/active", "/api/docs/" + docId,
+    "/api/docs/" + routeId, "/api/worker/" + docId]);
+  let requests = 0;
+  let closed = false;
+
+  function parse(req) {
+    if (req.headers.host !== target.host || typeof req.url !== "string" ||
+        req.url.startsWith("//") || req.url.includes("\\") || /%2f|%5c/i.test(req.url)) return;
+    try {
+      const url = new URL(req.url, target);
+      if (url.origin === target.origin && !url.username && !url.password && !url.hash) return url;
+    } catch {}
+  }
+
+  function httpClass(url) {
+    if (!url || url.search) return null;
+    const path = url.pathname;
+    const api = path.startsWith(org + "/") ? path.slice(org.length) : path;
+    if (path === grid.pathname || allowedApi.has(api)) return "auth";
+    // Public build assets only, with no upstream credential. Never allow
+    // arbitrary API/document paths under the versioned static prefix.
+    if (/^\/v\/[A-Za-z0-9_.-]+\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|json|svg|png|jpg|gif|webp|ico|woff2?|ttf|map)$/.test(path) &&
+        !/(?:^|\/)(?:api|doc|docs|test|plugin|plugins|widgets)(?:\/|$)/i.test(path)) return "asset";
+    if (/^\/locales\/[A-Za-z0-9_.-]+\.json$/.test(path) || path === "/favicon.ico") return "asset";
+    return null;
+  }
+
+  function denyHttp(res) {
+    counts.httpDenied++;
+    res.writeHead(403, {"content-type":"text/plain"}).end("Disposable transport: denied");
+  }
+
+  async function handleHttp(req, res) {
+    const url = parse(req);
+    const kind = httpClass(url);
+    if (closed || ++requests > 512 || req.method !== "GET" || !kind ||
+        req.headers["transfer-encoding"] || (req.headers["content-length"] && req.headers["content-length"] !== "0")) {
+      return denyHttp(res);
+    }
+    try {
+      const headers = {accept: kind === "auth" && url.pathname.includes("/api/") ?
+        "application/json" : "*/*"};
+      if (kind === "auth") headers.authorization = "Bearer " + editorKey;
+      const upstream = await fetch(url, {headers, redirect:"manual", signal:AbortSignal.timeout(15_000)});
+      if (upstream.status >= 300 && upstream.status < 400) {
+        counts.upstreamFailure++;
+        await upstream.body?.cancel();
+        return denyHttp(res);
+      }
+      const chunks = [];
+      let size = 0;
+      if (upstream.body) {
+        const reader = upstream.body.getReader();
+        try {
+          while (true) {
+            const item = await reader.read();
+            if (item.done) break;
+            size += item.value.byteLength;
+            if (size > 32 * 1024 * 1024) throw new Error("transport_asset_bound");
+            chunks.push(Buffer.from(item.value));
+          }
+        } finally { await reader.cancel().catch(() => {}); }
+      }
+      const headersOut = {};
+      for (const name of ["content-type", "content-security-policy", "x-content-type-options", "cross-origin-resource-policy"]) {
+        const value = upstream.headers.get(name);
+        if (value) headersOut[name] = value;
+      }
+      if (kind === "auth") counts.httpAllowed++;
+      else if (upstream.ok) counts.assetAllowed++;
+      else counts.assetDenied++;
+      res.writeHead(upstream.status, headersOut).end(Buffer.concat(chunks));
+    } catch {
+      counts.upstreamFailure++;
+      if (!res.headersSent) res.writeHead(502).end();
+      else res.destroy();
+    }
+  }
+
+  const server = createServer(handleHttp);
+  const tunnel = createServer(handleHttp);
+  const wss = new WebSocketServer({noServer:true, maxPayload:64 * 1024, perMessageDeflate:false});
+  const rejectHandshake = socket => {
+    counts.handshakeDenied++;
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+  };
+
+  function handleUpgrade(req, socket, head) {
+    const url = parse(req);
+    const q = url?.searchParams;
+    if (closed || counts.connections >= 2 || !url || !workerPaths.has(url.pathname) ||
+        req.method !== "GET" || req.headers.origin !== target.origin ||
+        q.get("doc") !== docId || q.get("newClient") !== "1" || q.get("clientId") !== "0" ||
+        !["", editorEmail, null].includes(q.get("user")) ||
+        [...q.keys()].some(key => !["doc","newClient","clientId","counter","browserSettings","user"].includes(key) ||
+          q.getAll(key).length !== 1)) return rejectHandshake(socket);
+    // Construct a fresh native connection from fixed values. Do not forward any
+    // browser cookie, credential, user selector, counter, resume ID or options.
+    const dest = new URL(url.pathname, target);
+    dest.protocol = "ws:";
+    dest.searchParams.set("doc", docId);
+    dest.searchParams.set("newClient", "1");
+    dest.searchParams.set("clientId", "0");
+    wss.handleUpgrade(req, socket, head, client => {
+      counts.connections++;
+      const native = new WebSocket(dest, {headers:{Authorization:"Bearer " + editorKey, Origin:target.origin},
+        maxPayload:16 * 1024 * 1024, perMessageDeflate:false, followRedirects:false, handshakeTimeout:10_000});
+      peers.add(client); peers.add(native);
+      let connected = false, opening = false, fd, num = 0;
+      const pending = new Map(), seen = new Set();
+      const terminate = () => {
+        client.terminate(); native.terminate();
+        peers.delete(client); peers.delete(native);
+      };
+      const respondDenied = reqId => {
+        if (id(reqId) && client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify({reqId, error:"Disposable transport: denied"}));
+        } else terminate();
+      };
+      client.on("error", terminate); native.on("error", terminate);
+      client.on("close", terminate); native.on("close", terminate);
+      native.on("message", (data, binary) => {
+        try {
+          if (binary) throw new Error();
+          const msg = JSON.parse(data.toString());
+          if (!object(msg)) throw new Error();
+          if (!connected && msg.type === "clientConnect") {
+            connected = true;
+          } else if (id(msg.reqId) && pending.has(msg.reqId)) {
+            const method = pending.get(msg.reqId);
+            pending.delete(msg.reqId);
+            if (method === "openDoc") {
+              if (msg.error || !id(msg.data?.docFD) || msg.data?.user?.Email !== editorEmail ||
+                  msg.data?.userOverride) throw new Error();
+              fd = msg.data.docFD;
+            }
+          } else throw new Error();
+          if (client.readyState === WebSocket.OPEN) client.send(data.toString());
+        } catch { counts.badReply++; terminate(); }
+      });
+      client.on("message", (data, binary) => {
+        try {
+          const msg = JSON.parse(data.toString());
+          if (binary || !object(msg) || ++num > 32) throw new Error();
+          // Heartbeats are discarded locally. Native logs need no browser URL.
+          if (msg.beat === "alive") return;
+          const {reqId, method, args} = msg;
+          if (!sameKeys(msg, ["reqId","method","args"]) || !id(reqId) || seen.has(reqId) ||
+              !Array.isArray(args)) throw new Error();
+          seen.add(reqId);
+          if (!connected || native.readyState !== WebSocket.OPEN) throw new Error();
+          if (method === "openDoc" && !opening && args.length === 2 && args[0] === docId &&
+              sameKeys(args[1], ["originalUrlId","openMode","linkParameters"]) &&
+              [undefined, routeId, docId].includes(args[1].originalUrlId) &&
+              [undefined,"default"].includes(args[1].openMode) &&
+              (args[1].linkParameters === undefined ||
+                (object(args[1].linkParameters) && Object.keys(args[1].linkParameters).length === 0))) {
+            opening = true; pending.set(reqId, method); counts.openDoc++;
+            native.send(JSON.stringify({reqId, method:"openDoc", args:[docId,{openMode:"default",originalUrlId:docId}]}));
+          } else if (method === "fetchTable" && fd !== undefined && args.length === 2 && args[0] === fd &&
+                     [sourceTable,candidateTable].includes(args[1])) {
+            pending.set(reqId, method); counts.fetchTable++;
+            native.send(JSON.stringify({reqId, method:"fetchTable", args:[fd,args[1]]}));
+          } else {
+            if (method === "getUsersForViewAs") counts.optionalUsersDenied++;
+            else if (method === "listActiveUserProfiles") counts.optionalPresenceDenied++;
+            else counts.otherRpcDenied++;
+            respondDenied(reqId);
+          }
+        } catch { counts.otherRpcDenied++; terminate(); }
+      });
+    });
+  }
+
+  server.on("upgrade", handleUpgrade);
+  tunnel.on("upgrade", handleUpgrade);
+  server.on("connect", (req,socket,head) => {
+    if (closed || req.url !== target.host || req.headers.host !== target.host) return rejectHandshake(socket);
+    // Do not open a TCP tunnel to upstream. Parse the subsequent plaintext
+    // HTTP WebSocket upgrade locally and apply the same bound checks.
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    tunnel.emit("connection", socket);
+    if (head.length) socket.unshift(head);
+    socket.resume();
+  });
+  server.on("connection", socket => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+  });
+  for (const instance of [server,tunnel]) instance.on("clientError", (_err,socket) => socket.destroy());
+  await new Promise((resolve,reject) => {
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",resolve);
+  });
+  const port = server.address().port;
+  const local = "http://127.0.0.1:" + port;
+
+  const status = (method,path) => new Promise((resolve,reject) => {
+    const req = request(local,{method,path,headers:{Host:target.host}},res => {
+      res.resume(); res.once("end",() => resolve(res.statusCode));
+    });
+    req.once("error",reject); req.setTimeout(5000,() => req.destroy()); req.end();
+  });
+  const probeHttp = async () => {
+    const forbidden = [
+      ["POST",target.origin + "/api/docs/" + docId + "/apply"],
+      ["GET",target.origin + "/api/docs/not-the-selected-doc"],
+      ["GET",target.origin + "/test/login"],
+      ["GET","http://127.0.0.1:1/"]
+    ];
+    for (const [method,path] of forbidden) if (await status(method,path) !== 403) throw new Error("transport_http_negative_failed");
+  };
+  // Exercise actual denied RPCs through the gate, not just a predicate unit test.
+  const probeRpc = async () => {
+    const url = new URL(workerPrefix + org,local);
+    url.protocol = "ws:";
+    url.searchParams.set("doc",docId);
+    url.searchParams.set("clientId","0");
+    url.searchParams.set("newClient","1");
+    const client = new WebSocket(url,{headers:{Host:target.host,Origin:target.origin},handshakeTimeout:5000});
+    const messages = [];
+    let wake;
+    client.on("message", raw => { messages.push(JSON.parse(raw.toString())); wake?.(); });
+    client.on("error", () => { wake?.(); });
+    const read = async predicate => {
+      for (let i=0;i<100;i++) {
+        const index = messages.findIndex(predicate);
+        if (index >= 0) return messages.splice(index,1)[0];
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve,100);
+          wake = () => { clearTimeout(timer); resolve(); };
+        });
+      }
+      throw new Error("transport_rpc_probe_unconfirmed");
+    };
+    try {
+      await once(client,"open");
+      await read(msg => msg.type === "clientConnect");
+      const rpc = async (reqId,method,args) => {
+        client.send(JSON.stringify({reqId,method,args}));
+        return read(msg => msg.reqId === reqId);
+      };
+      if (!(await rpc(1,"openDoc",["not-the-selected-doc",{}])).error ||
+          !(await rpc(2,"openDoc",[docId,{openMode:"fork"}])).error ||
+          !(await rpc(3,"openDoc",[docId,{linkParameters:{aclAsUser:"other"}}])).error) {
+        throw new Error("transport_document_binding_failed");
+      }
+      const opened = await rpc(4,"openDoc",[docId,{}]);
+      const fd = opened.data?.docFD;
+      if (opened.error || !id(fd)) throw new Error("transport_native_open_failed");
+      for (const [reqId,method,args] of [[5,"applyUserActions",[fd,[["UpdateRecord",sourceTable,1,{}]]]],
+        [6,"fetchTable",[fd,"_grist_ACLRules"]],[7,"fetchTable",[fd+1,sourceTable]],
+        [8,"getUsersForViewAs",[fd]],[9,"listActiveUserProfiles",[fd]],[10,"unknownMethod",[fd]]]) {
+        if (!(await rpc(reqId,method,args)).error) throw new Error("transport_rpc_negative_failed");
+      }
+      if ((await rpc(11,"fetchTable",[fd,sourceTable])).error) throw new Error("transport_native_read_failed");
+    } finally { client.terminate(); }
+  };
+  return {local, probeHttp, probeRpc, report:() => ({...counts}), close:() => {
+    closed = true;
+    for (const peer of peers) peer.terminate();
+    for (const socket of sockets) socket.destroy();
+    wss.close(); tunnel.close(); server.close();
+  }};
+}
