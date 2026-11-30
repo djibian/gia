@@ -166,13 +166,18 @@ cross-writer CAS, general schema migration engine or new MCP tool is implied.
 batch of configured data columns. Each item has `id`, `fields:{type,label?}`
 and `configuration:{form?,dropdownCondition?}`. The `form` object accepts
 `question`, `required` and `acceptFromUrl` as native Form column defaults.
-The `dropdownCondition` object accepts a single typed predicate:
+The `dropdownCondition` object accepts the following typed predicate leaves:
 
 | `kind` | Operand fields |
 | --- | --- |
 | `choice_field_equals_literal` | `choiceColumnId`, `value` (bounded plain text for a Text or Choice column) |
 | `choice_field_equals_record_ref` | `choiceColumnId`, `recordColumnId` (both Ref to the same table) |
 | `choice_id_in_record_reflist` | `recordColumnId` (RefList to the dropdown table) |
+
+A leaf may be negated with `{kind:"not",condition:leaf}`. A single `all` or `any`
+combines two to eight leaves or negated leaves via `conditions`. No recursive
+Boolean groups or raw expressions are accepted. All operands are validated;
+compiled text is bounded by the native 2048-character limit.
 
 Conditions require a new `Ref` or `RefList` column and existing operand columns.
 Gia builds the native definition in the creation action and verifies the stable
@@ -230,7 +235,7 @@ Uncertain effects must be reconciled without blind retries.
 
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
-column, reusing the same three closed forms supported by configured-column
+column, reusing the same closed leaves and Boolean composition supported by configured-column
 creation. `condition:null` clears the predicate. The operation validates the
 reference operands against fresh expanded schema, preserves all other native
 `widgetOptions`, refuses malformed existing native predicates, verifies the
