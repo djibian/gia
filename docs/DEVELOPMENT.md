@@ -180,6 +180,12 @@ predicate error. A viewer with a readable row is an unsupported editable-dropdow
 context, not evidence that every candidate is denied. Native API row access is
 observed separately. The probe does not qualify production credentials or Form
 candidate rendering and prints only fixed case identifiers and evidence statuses.
+A separate fresh-browser experiment uses the same synthetic bearer API key as
+native REST, with an explicit rejecting proxy for non-disposable origins. It
+requires actual non-owner editor identity and positive/negative Ref/RefList
+observations, plus a viewer with a positively confirmed unsupported readonly
+editor. The tested browser does not use test-login or transfer login cookies.
+This synthetic experiment is not a production browser or credential transport.
 
 The compatibility and preservation probes start a local Gia process, provision
 synthetic native state, perform bounded tools and independently inspect native

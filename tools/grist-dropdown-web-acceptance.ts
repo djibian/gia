@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { createServer } from "node:http";
 import { openDisposableGrist, type DisposableGrist } from "./authorization-qualification.js";
 import {
   applyActions, assertThat, callTool, createTestApiKey, gristApi, startBridge, stopBridge,
@@ -8,6 +9,7 @@ import {
 // Native, disposable browser evidence only; never a production authentication path.
 const ownerEmail = "dropdown-owner@getgrist.com";
 const viewerEmail = "dropdown-viewer@getgrist.com";
+const editorEmail = "dropdown-editor@getgrist.com";
 const tableId = "SelectionRows";
 const candidatesId = "Candidates";
 const markers = ["OPTION_ALPHA", "OPTION_BETA", "OPTION_CONTROL"];
@@ -18,9 +20,64 @@ type Columns = { columns: Array<{ id: string; fields: { colRef: number; widgetOp
 type MetaRecords = { records: Array<{ id: number; fields: Record<string, unknown> }> };
 type Menu = { options: string[]; message: string };
 
+// Synthetic keys only: disposable Grist provenance is checked before run().
+// Chrome's explicit rejecting proxy blocks all other HTTP(S)/WS(S) origins,
+// including the usual implicit loopback bypass. Verify the non-target path
+// before enabling the native Authorization header. This is not a production
+// browser/authentication implementation.
+async function startBearerBrowser(baseUrl: string, key: string): Promise<
+  Awaited<ReturnType<typeof startBrowser>> & { closeNetwork: () => void }
+> {
+  const target = new URL(baseUrl);
+  assertThat(target.protocol === "http:" && target.hostname === "127.0.0.1" &&
+    !!target.port, "dropdown_bearer_disposable_origin_required");
+  let isolationUrl = "";
+  let rejected = false;
+  const deny = createServer((req, res) => {
+    if (req.url === isolationUrl) rejected = true;
+    res.writeHead(403);
+    res.end();
+  });
+  deny.on("connect", (_req, socket) => socket.destroy());
+  deny.on("upgrade", (_req, socket) => socket.destroy());
+  const closeNetwork = () => { deny.closeAllConnections(); deny.close(); };
+  let browser: Awaited<ReturnType<typeof startBrowser>> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      deny.once("error", reject);
+      deny.listen(0, "127.0.0.1", resolve);
+    });
+    const address = deny.address();
+    assertThat(address && typeof address !== "string", "dropdown_bearer_proxy_missing");
+    isolationUrl = "http://127.0.0.1:" + address.port + "/gia-isolation-probe";
+    browser = await startBrowser([
+      "--proxy-server=http://127.0.0.1:" + address.port,
+      "--proxy-bypass-list=<-loopback>;" + target.host,
+      "--disable-background-networking", "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+    ]);
+    await navigate(browser.driverBase, browser.sessionId, isolationUrl).catch(() => undefined);
+    assertThat(rejected, "dropdown_bearer_non_target_proxy_unconfirmed");
+    const cdp = "/session/" + browser.sessionId + "/goog/cdp/execute";
+    await driverRequest(browser.driverBase, "POST", cdp, {cmd: "Network.enable", params: {}});
+    await driverRequest(browser.driverBase, "POST", cdp, {
+      cmd: "Network.setExtraHTTPHeaders", params: {headers: {Authorization: "Bearer " + key}}
+    });
+    return {...browser, closeNetwork};
+  } catch {
+    if (browser) {
+      await driverRequest(browser.driverBase, "DELETE", "/session/" + browser.sessionId).catch(() => {});
+      browser.driver.kill("SIGTERM");
+    }
+    closeNetwork();
+    throw new Error("dropdown_bearer_browser_setup_unconfirmed");
+  }
+}
+
 async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
   const ownerKey = await createTestApiKey(baseUrl, ownerEmail, "Dropdown Owner");
   const viewerKey = await createTestApiKey(baseUrl, viewerEmail, "Dropdown Viewer");
+  const editorKey = await createTestApiKey(baseUrl, editorEmail, "Dropdown Editor");
   const orgs = await gristApi(baseUrl, ownerKey, "/api/orgs") as Array<{id: number; domain?: string}>;
   const org = orgs[0];
   assertThat(org && typeof org.id === "number", "dropdown_org_missing");
@@ -95,6 +152,13 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     let {driver, driverBase, sessionId} = await startBrowser();
     let session = "/session/" + sessionId;
     let expectedEmail = ownerEmail;
+    let closeNetwork = () => {};
+    const closeBrowser = async () => {
+      await driverRequest(driverBase, "DELETE", session).catch(() => {});
+      driver.kill("SIGTERM");
+      closeNetwork();
+      closeNetwork = () => {};
+    };
     const execute = (script: string, args: unknown[] = []) =>
       driverRequest(driverBase, "POST", session + "/execute/sync", {script, args});
     const login = async (email: string, name: string) => {
@@ -292,33 +356,59 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       if (apiStatus !== "PASS") process.exitCode = 1;
 
       await gristApi(baseUrl, ownerKey, docPath + "/access", {
-        method: "PATCH", body: JSON.stringify({delta: {users: {[viewerEmail]: "viewers"}}})
+        method: "PATCH", body: JSON.stringify({delta: {users: {[viewerEmail]: "viewers", [editorEmail]: "editors"}}})
       });
       const viewerRows = await gristApi(baseUrl, viewerKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
       assertThat(viewerRows.records.length === 2, "dropdown_readonly_fixture_unconfirmed");
       // Use a fresh browser session, not a second account on the owner session.
-      await driverRequest(driverBase, "DELETE", session).catch(() => {});
-      driver.kill("SIGTERM");
+      await closeBrowser();
       ({driver, driverBase, sessionId} = await startBrowser());
       session = "/session/" + sessionId;
       await login(viewerEmail, "Dropdown Viewer");
-      // A viewer may read the row, but no editable RefList autocomplete should be available.
-      const opened = await openEditor("Multiple", contexts[0]!).then(() => true).catch(() => false);
-      const readOnlyMenu = opened && await execute(`
-        return [...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
-      `).catch(() => false);
-      const readonlyEditor = opened && await execute(`
-        const editor = document.querySelector(".default_editor.readonly_editor .test-widget-text-editor");
-        return !!editor?.getClientRects().length &&
-          ![...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
-      `).catch(() => false);
-      const unsupported = readonlyEditor && !readOnlyMenu;
-      console.log(JSON.stringify({version, surface: "web", scope, id: "readonly-context",
-        status: unsupported ? "UNSUPPORTED" : readOnlyMenu ? "FAIL" : "UNKNOWN"}));
-      if (!unsupported) process.exitCode = 1;
+      const qualifyReadonly = async (id: string) => {
+        // A viewer may read the row, but no editable RefList autocomplete should be available.
+        const opened = await openEditor("Multiple", contexts[0]!).then(() => true).catch(() => false);
+        const readOnlyMenu = opened && await execute(`
+          return [...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
+        `).catch(() => false);
+        const readonlyEditor = opened && await execute(`
+          const editor = document.querySelector(".default_editor.readonly_editor .test-widget-text-editor");
+          return !!editor?.getClientRects().length &&
+            ![...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
+        `).catch(() => false);
+        const unsupported = readonlyEditor && !readOnlyMenu;
+        console.log(JSON.stringify({version, surface: "web", scope, id,
+          status: unsupported ? "UNSUPPORTED" : readOnlyMenu ? "FAIL" : "UNKNOWN"}));
+        if (!unsupported) process.exitCode = 1;
+      };
+      await qualifyReadonly("readonly-context");
+
+      // Restore the valid Single condition before the credential-only tests.
+      const restored = await callTool(bridge.baseUrl, "grist_change_structure", {
+        action: "update_dropdown_condition", documentId: docId, tableId, columnId: "Single",
+        condition: {kind: "choice_id_in_record_reflist", recordColumnId: "Eligible"}
+      }) as {persistedOptionsVerified?: boolean};
+      assertThat(restored.persistedOptionsVerified, "dropdown_bearer_restore_unconfirmed");
+
+      // Fresh browser, no test-login or cookie transfer. The same synthetic key
+      // identifies an actual non-owner editor via both native REST and web.
+      const editorRows = await gristApi(baseUrl, editorKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
+      assertThat(editorRows.records.length === 2, "dropdown_bearer_editor_fixture_unconfirmed");
+      await closeBrowser();
+      ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, editorKey));
+      session = "/session/" + sessionId;
+      expectedEmail = editorEmail;
+      for (const column of ["Single", "Multiple"]) {
+        await qualify("bearer-" + column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
+        await qualify("bearer-" + column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);
+      }
+      await closeBrowser();
+      ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, viewerKey));
+      session = "/session/" + sessionId;
+      expectedEmail = viewerEmail;
+      await qualifyReadonly("bearer-readonly-context");
     } finally {
-      await driverRequest(driverBase, "DELETE", session).catch(() => {});
-      driver.kill("SIGTERM");
+      await closeBrowser();
     }
   } finally {
     await stopBridge(bridge.child);
