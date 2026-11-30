@@ -26,7 +26,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     otherRpcDenied:0, badReply:0, upstreamFailure:0, gridRedirectAllowed:0,
     gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0,
     connectDenied:0, connectAccepted:0, upgradeDenied:0, upgradeHostOrUrl:0,
-    upgradeHost:0, upgradeAbsoluteWs:0, upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
+    upgradeHost:0, upgradeEncodedQuerySeparator:0, upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
     upgradeUser:0, upgradeQuery:0, upgradeLimit:0, upgradeMethod:0};
   const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
   // Native AppEndpoint canonicalizes the URL of this fixed synthetic document.
@@ -40,32 +40,31 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   let requests = 0;
   let closed = false;
 
-  function parse(req, upgrade = false) {
+  function parse(req) {
     if (req.headers.host !== target.host || typeof req.url !== "string" ||
-        req.url.startsWith("//") || req.url.includes("\\") || /%2f|%5c/i.test(req.url)) return;
+        req.url.startsWith("//") || req.url.includes("\\") ||
+        /%2f|%5c/i.test(req.url.split("?", 1)[0])) return;
     try {
       const url = new URL(req.url, target);
-      if (url.username || url.password || url.hash) return;
-      if (url.origin === target.origin) return url;
-      // A proxy WebSocket upgrade can carry an absolute ws:// request target.
-      // Accept only the exact disposable authority, only on the upgrade path;
-      // all worker-path, origin, document and fresh-session checks still follow.
-      if (upgrade && url.protocol === "ws:" && url.host === target.host) {
-        url.protocol = "http:";
-        return url;
-      }
+      if (url.origin === target.origin && !url.username && !url.password && !url.hash) return url;
     } catch {}
   }
 
-  // Check request-target parsing without issuing network requests. No alternate
-  // authority, credential-bearing URL or ws:// ordinary HTTP request is allowed.
-  const wsTarget = "ws://" + target.host + workerPrefix + org;
-  const parseFixture = (url, upgrade, host = target.host) => parse({url, headers:{host}}, upgrade);
-  if (!parseFixture(wsTarget, true) || parseFixture(wsTarget, false) ||
-      parseFixture(wsTarget, true, "wrong.invalid") ||
-      parseFixture("ws://wrong.invalid" + workerPrefix + org, true) ||
-      parseFixture("ws://user@" + target.host + workerPrefix + org, true) ||
-      parseFixture("wss://" + target.host + workerPrefix + org, true)) {
+  // GristWSConnection encodes browserSettings.timezone in the query.
+  // Encoded separators in the request path are still prohibited; the
+  // handshake validates query keys/identity separately and reconstructs
+  // the upstream URL, never forwarding the browser's settings.
+  const workerPath = workerPrefix + org;
+  const parseFixture = (url, host = target.host) => parse({url, headers:{host}});
+  const fixture = new URL(workerPath, target);
+  fixture.searchParams.set("browserSettings", JSON.stringify({timezone:"Europe/Paris"}));
+  if (!parseFixture(fixture.href) ||
+      parseFixture(fixture.href, "wrong.invalid") ||
+      parseFixture("http://wrong.invalid" + workerPath) ||
+      parseFixture("http://user@" + target.host + workerPath) ||
+      parseFixture(workerPath + "%2fother") ||
+      parseFixture(workerPath + "%5cother") ||
+      parseFixture("ws://" + target.host + workerPath)) {
     throw new Error("transport_request_target_binding_failed");
   }
 
@@ -156,8 +155,8 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   };
 
   function handleUpgrade(req, socket, head) {
-    const url = parse(req, true);
-    if (url && req.url.startsWith("ws://")) counts.upgradeAbsoluteWs++;
+    const url = parse(req);
+    if (url && /%2f|%5c/i.test(url.search)) counts.upgradeEncodedQuerySeparator++;
     const q = url?.searchParams;
     // Fixed-category diagnostics only: never record a raw URL, header, selector or ID.
     // Distinguish invalid authority from an invalid request target.
@@ -318,6 +317,9 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       });
       if (!rejected) throw new Error("transport_handshake_negative_failed");
     }
+    // Native-format query on the real positive control, not just a parser test.
+    // The gate must ignore these browser settings rather than forwarding them.
+    url.searchParams.set("browserSettings", JSON.stringify({timezone:"Europe/Paris"}));
     const client = new WebSocket(url,{headers:{Host:target.host,Origin:target.origin},handshakeTimeout:5000});
     const messages = [];
     let wake;
