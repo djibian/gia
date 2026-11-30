@@ -3934,6 +3934,31 @@ async function run(): Promise<void> {
     assert(Array.isArray(patchedFieldObservation.rules) &&
       isDeepStrictEqual(patchedFieldObservation.rules[0]?.style,{fontItalic:true,fontBold:true}),
       "native_local_style_patch_lost_attribute");
+    // Native calculation oracle: known synthetic input rows, read actual typed helper results.
+    const calcFixture=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records`,{
+      method:"POST",body:JSON.stringify({records:[{fields:{Name:"GiaStyleCalc0",Qty:0}},
+        {fields:{Name:"GiaStyleCalc20",Qty:20}}]})
+    }) as {records:Array<{id:number}>};
+    const calcIds=calcFixture.records.map(row=>row.id);
+    assert(calcIds.length===2,"native_style_calculation_fixture_missing");
+    const calc=async(columnId?:string,widgetId?:number)=>{
+      const result=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"style_rules",documentId,tableId:TABLE_ID,
+        ...(columnId?{columnId}:{}),...(widgetId?{widgetId}:{}),recordIds:calcIds
+      }),"native_style_calculation");
+      return result.calculation as {status:string;source:string;renderingQualified:boolean;rows:Array<{results:string[]}>};
+    };
+    const fieldCalc=await calc("Name",formSection.id);
+    assert(fieldCalc.status==="observed"&&fieldCalc.source==="field"&&fieldCalc.renderingQualified===false&&
+      isDeepStrictEqual(fieldCalc.rows.map(row=>row.results),[["true"],["false"]]),
+      "native_field_calculation_not_observed");
+    const columnCalc=await calc("Name");
+    assert(columnCalc.status==="observed"&&columnCalc.source==="column"&&
+      isDeepStrictEqual(columnCalc.rows.map(row=>row.results),[["false","false"],["true","false"]]),
+      "native_column_calculation_not_observed");
+    await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records/delete`,{
+      method:"POST",body:JSON.stringify(calcIds)
+    });
     // Restore the synthetic fixture before the existing preservation checks.
     const localColumns = await gristApi(gristBaseUrl, apiKey,
       `${docPath}/tables/_grist_Tables_column/records?hidden=true`) as MetaRecords;

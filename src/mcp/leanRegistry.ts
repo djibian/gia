@@ -188,7 +188,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     actions: ["document", "pages", "page_widgets", "style_rules", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
-      "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies; no private refs.",
+      "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
       "access_rules: {action,documentId,schemaImpact?:{kind:'table',tableId}|{kind:'column',tableId,columnId},policyCoverage?:{target:{kind:'table',tableId}|{kind:'column',tableId,columnId},operation:'read'|'create'|'update'|'delete'}}"
     ],
     constraints: [

@@ -465,3 +465,13 @@ test("Differential style edits preserve unknown attributes and opaque neighbors"
   assert.deepEqual(removed.rules,rules.slice(1));
   assert.equal(removed.remove,1);
 });
+
+
+test("Native helper result classification never returns arbitrary cell payloads",async()=>{
+  const {classifyStyleCalculation}=await import("../src/grist/styleRules.js");
+  const actual=classifyStyleCalculation({records:[{id:1,fields:{a:true,b:false,c:null,d:["E","private"],e:["C"],f:"private"}}]},
+    [1,2],["a","b","c","d","e","f","g",undefined]);
+  assert.deepEqual(actual,[{recordId:1,observation:"returned",results:["true","false","null","error","censored","non_boolean","unknown","unknown"]},
+    {recordId:2,observation:"not_returned"}]);
+  assert.equal(classifyStyleCalculation({records:[{id:3,fields:{}}]},[1],["a"]),undefined);
+});

@@ -88,6 +88,7 @@ import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
+  styleCalculationTargets, classifyStyleCalculation,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
 import { planOwnerSchemaGuard, verifyOwnerSchemaGuard } from "./schemaEditGuard.js";
 import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
@@ -420,7 +421,7 @@ export class AuthorizedGristService {
 
   async inspectStyleRules(
     documentIdOrUrl: string, tableId: string, columnId?: string,
-    widgetId?: number, includeDependencies = false
+    widgetId?: number, includeDependencies = false, recordIds?: readonly number[]
   ): Promise<unknown> {
     return this.execute("inspect_style_rules", documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
@@ -428,24 +429,46 @@ export class AuthorizedGristService {
       // text to a principal without fresh native document Owner proof.
       await this.inner.assertDocumentOwner(id);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const [tables, columns] = await Promise.all([
-        this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-        this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-      ]);
-      const [sections, fields] = await Promise.all([
-        columnId === undefined || widgetId !== undefined
-          ? this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }) : undefined,
-        widgetId !== undefined
-          ? this.inner.queryRecords(id, "_grist_Views_section_field", { hidden: true, limit }) : undefined
-      ]);
-      const observation = inspectNativeStyleRules(tables, columns, sections, fields,
-        tableId, columnId, widgetId, limit, includeDependencies);
-      return {
-        documentId: id, tableId,
-        ...(widgetId !== undefined ? {columnId, widgetId, scope: "field"} :
-          columnId !== undefined ? {columnId, scope: "column"} : {scope: "raw_row"}),
-        ...observation
+      const target={tableId,columnId,widgetId};
+      const read=async()=>{
+        const [tables,columns,sections,fields]=await Promise.all([
+          this.inner.queryRecords(id,"_grist_Tables",{hidden:true,limit}),
+          this.inner.queryRecords(id,"_grist_Tables_column",{hidden:true,limit}),
+          columnId===undefined||widgetId!==undefined
+            ?this.inner.queryRecords(id,"_grist_Views_section",{hidden:true,limit}):undefined,
+          widgetId!==undefined
+            ?this.inner.queryRecords(id,"_grist_Views_section_field",{hidden:true,limit}):undefined
+        ]);
+        return {tables,columns,sections,fields};
       };
+      const before=await read();
+      const observation=inspectNativeStyleRules(before.tables,before.columns,before.sections,before.fields,
+        tableId,columnId,widgetId,limit,includeDependencies);
+      const base={documentId:id,tableId,
+        ...(widgetId!==undefined?{columnId,widgetId,scope:"field"}:
+          columnId!==undefined?{columnId,scope:"column"}:{scope:"raw_row"}),...observation};
+      if (recordIds===undefined) return base;
+      if (!Array.isArray(recordIds)||recordIds.length<1||recordIds.length>Math.min(8,limit)||
+          new Set(recordIds).size!==recordIds.length||recordIds.some(row=>!Number.isSafeInteger(row)||row<1)) {
+        throw new Error("Provide one to eight distinct positive record IDs within the configured read limit.");
+      }
+      const selected=styleCalculationTargets(before,target,limit);
+      const context={channel:"native_rest_api",identity:"current_grist_credential",
+        renderingQualified:false,recordIds,...(selected?{source:selected.source}:{})};
+      const outcome=(status:string)=>({...base,calculation:{...context,status}});
+      if (!selected) return outcome("unsupported");
+      if (!selected.helperIds.length) return outcome("no_rules");
+      try {
+        const response=await this.inner.queryRecords(id,tableId,{
+          filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
+        });
+        // Only classified results leave this boundary; native cells and error details never do.
+        const rows=classifyStyleCalculation(response,recordIds,selected.helperIds);
+        if (!rows || !isDeepStrictEqual(await read(),before)) return outcome("unknown");
+        return {...base,calculation:{...context,status:"observed",rows}};
+      } catch(error) {
+        return outcome(error instanceof GristApiError&&error.status===403?"http_403":"unknown");
+      }
     });
   }
 

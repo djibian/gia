@@ -664,7 +664,7 @@ access has changed or retry uncertain mutations to accelerate propagation.
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
 For reconstructing conditional formatting, use
-`grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?)`.
+`grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?, recordIds?)`.
 A stable column ID selects its native column styles; omitting both selectors
 selects native raw-table row styles. A widget ID together with a stable column
 ID selects the unique native section field, with its own persisted rule
@@ -682,8 +682,20 @@ entries are projected, with total count and truncation indicated when relevant.
 Missing required owner metadata or ambiguous/truncated metadata snapshots
 fail closed. `includeDependencies:true` adds advisory lexical reference
 analysis through the existing formula inspector, not a complete native
-dependency graph or a Python evaluator. No inspection result attests
-calculated matches, rendered appearance or new mutation authority.
+dependency graph or a Python evaluator. Optional `recordIds` (1–8 distinct
+positive IDs within the deployment cap) additionally observes native typed
+REST results for the selected rule helper columns, using the same Owner
+credential and a bounded row filter. For field targets this selects the
+persisted effective source (common column or local field). The
+`calculation` object records channel, credential context, source, requested
+IDs and status. Each returned row has ordered classifications
+`true|false|null|error|censored|non_boolean|unknown`; absent records are
+`not_returned`. No cell values, error details or helper identifiers are
+returned. Unreadable state, unexpected records or metadata drift yields
+unknown/unsupported, and HTTP 403 is distinguished. This observes native
+calculation values, not a simulator, truthiness conversion, applied style
+combination or rendered appearance. No visual qualification or new mutation
+authority is implied.
 
 Expanded column discovery (`grist_discover(columns)` and
 `grist_discover(tables, expandColumns=true)`) reports

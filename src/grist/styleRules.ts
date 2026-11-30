@@ -300,7 +300,7 @@ export function planStyleMutation(sequence: NativeStyleSequence, intent: StyleIn
   const initial = sequence.rules;
   const unchanged = {rules:initial,options:sequence.options,changed:false};
   const finish = (rules: NativeStyleSequence["rules"], extra: Omit<StyleMutationPlan,"rules"|"options"|"changed"> = {},
-    options = {...sequence.options,rulesOptions:rules.map(rule => rule.style)}): StyleMutationPlan => {
+    options: JsonRecord = {...sequence.options,rulesOptions:rules.map(rule => rule.style)}): StyleMutationPlan => {
     if (JSON.stringify(options).length > MAX_OPTIONS) throw new Error("Style options exceed the native bound.");
     return {rules,options,changed:!isDeepStrictEqual(rules,initial) || !isDeepStrictEqual(options,sequence.options),...extra};
   };
@@ -321,7 +321,7 @@ export function planStyleMutation(sequence: NativeStyleSequence, intent: StyleIn
     if (!plan.changed) return unchanged;
     return finish([{helperRef:rule?.helperRef ?? 0,formula:intent.conditionFormula,
       style:(plan.options.rulesOptions as JsonRecord[])[0]!}],
-      rule ? {formula:{helperRef:rule.helperRef,formula:intent.conditionFormula}} : {add:true},plan.options);
+      rule ? (rule.formula===intent.conditionFormula?{}:{formula:{helperRef:rule.helperRef,formula:intent.conditionFormula}}) : {add:true},plan.options);
   }
   if (intent.kind === "legacy_update" || intent.kind === "legacy_upsert") {
     const plan = planExistingColumnStyleUpdate(sequence,intent.conditionFormula,intent.style);
@@ -472,6 +472,54 @@ export function inspectNativeStyleRules(
     typeof raw === "string" ? "field" : "unknown";
   return {...observation, source,
     ...(source === "column" ? {inherited: observeStyleOwner(column, analyze)} : {})};
+}
+
+/** Internal native helper selection for an Owner-authorized, row-bounded calculation read.
+ * Field selection follows persisted common/local settings, never a transient client transform. */
+export function styleCalculationTargets(metadata:StyleMetadata,target:StyleTarget,limit:number) {
+  const resolved=resolveStyleOwners(metadata.tables,metadata.columns,metadata.sections,
+    metadata.fields,target.tableId,target.columnId,target.widgetId,limit);
+  let owner=resolved.owner;
+  let source:StyleOwnerKind=resolved.column?"field":target.columnId===undefined?"raw_row":"column";
+  requireStyleOwnerMetadata(owner);
+  if (resolved.column) {
+    const raw=owner.fields.widgetOptions;
+    if (raw===""||raw===null) {owner=resolved.column;source="column";}
+    else if (typeof raw!=="string") return undefined;
+  }
+  requireStyleOwnerMetadata(owner);
+  const rules=owner.fields.rules;
+  const refs=rules===null?[]:Array.isArray(rules)&&rules[0]==="L"?rules.slice(1):undefined;
+  if (!refs || refs.length>MAX_INSPECTED_STYLE_RULES) return undefined;
+  const helperIds=refs.map(ref=>{
+    const helper=owner.columns.find(row=>row.id===ref);
+    const colId=helper?.fields.colId;
+    return helper?.fields.parentId===owner.tableRef && typeof colId==="string" &&
+      owner.helperName.test(colId) && helper.fields.type==="Any" && helper.fields.isFormula===true
+      ? colId : undefined;
+  });
+  return {source,helperIds};
+}
+
+export function classifyStyleCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
+  const rows=object(response)?.records;
+  if (!Array.isArray(rows) || rows.some(row=>!ids.includes(object(row)?.id as number)) ||
+      new Set(rows.map(row=>object(row)?.id)).size!==rows.length) return undefined;
+  return ids.map(recordId=>{
+    const row=rows.find(row=>object(row)?.id===recordId);
+    if (!row) return {recordId,observation:"not_returned" as const};
+    const fields=object(object(row)?.fields);
+    return {recordId,observation:"returned" as const,results:helperIds.map(id=>{
+      if (!id || !fields || !Object.hasOwn(fields,id)) return "unknown";
+      const value=fields[id];
+      if (value===true) return "true";
+      if (value===false) return "false";
+      if (value===null) return "null";
+      if (Array.isArray(value) && value[0]==="C") return value.length===1?"censored":"unknown";
+      if (Array.isArray(value) && value[0]==="E") return "error";
+      return value===undefined?"unknown":"non_boolean";
+    })};
+  });
 }
 
 /** Reorder existing raw-table styles only; formula is an exact stable selector.

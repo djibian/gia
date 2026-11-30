@@ -4,15 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native conditional styles
-
-- Investigate and qualify bounded native calculation observations for selected
-  rows and rule helpers using the current credential. Return only classified
-  results (never unrelated cell values or arbitrary helper payloads), distinguish
-  persistence, calculation and visual rendering, and prove the path on the
-  supported Grist matrix before exposing it. If no safe native path is proven,
-  record the limitation and defer only that observation. No production browser
-  or simulation engine.
+No selected unfinished work.
 
 ## Deferred work
 

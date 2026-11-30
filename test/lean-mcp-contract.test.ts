@@ -77,9 +77,10 @@ test("Style inspection dispatches only a closed stable-target request", async ()
   const input = {action:"style_rules",documentId:"doc-1",tableId:"Items"};
   await registration.callback(schema.parse(input));
   await registration.callback(schema.parse({...input,columnId:"Name"}));
-  await registration.callback(schema.parse({...input,columnId:"Name",widgetId:8,includeDependencies:true}));
-  assert.deepEqual(calls,[["doc-1","Items",undefined,undefined,undefined],
-    ["doc-1","Items","Name",undefined,undefined],["doc-1","Items","Name",8,true]]);
+  await registration.callback(schema.parse({...input,columnId:"Name",widgetId:8,includeDependencies:true,recordIds:[2,3]}));
+  assert.deepEqual(calls,[["doc-1","Items",undefined,undefined,undefined,undefined],
+    ["doc-1","Items","Name",undefined,undefined,undefined],["doc-1","Items","Name",8,true,[2,3]]]);
+  assert.throws(()=>schema.parse({...input,recordIds:[1,1]}));
   assert.throws(() => schema.parse({...input,widgetId:0}));
   assert.throws(() => schema.parse({...input,helperRef:7}));
   assert.throws(() => schema.parse({...input,columnId:7}));

@@ -22,7 +22,9 @@ function harness(owner = true, allowed = true, opaque = false) {
     },
     queryRecords: async (id: string, table: string, options: unknown) => {
       assert.equal(id, "doc-1");
-      assert.deepEqual(options, {hidden:true,limit:20});
+      assert.deepEqual(options, table==="Items"
+        ? {filter:{id:[1,2]},limit:2,hidden:true,cellFormat:"typed"}
+        : {hidden:true,limit:20});
       assert.deepEqual(calls.slice(0,2), ["doc:read","owner"]);
       calls.push(table);
       if (table === "_grist_Tables") return {records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:2}}]};
@@ -41,6 +43,7 @@ function harness(owner = true, allowed = true, opaque = false) {
       if (table === "_grist_Views_section_field") return {records:[
         {id:10,fields:{parentId:8,colRef:3,rules:null,widgetOptions:""}}
       ]};
+      if (table==="Items") return {records:[{id:1,fields:{gristHelper_ConditionalRule:true,Name:"private"}},{id:2,fields:{gristHelper_ConditionalRule:["E","private"]}}]};
       throw new Error("unexpected native read");
     }
   } as unknown as GristService;
@@ -102,4 +105,18 @@ test("Widget-field style inspection distinguishes local state and inherited colu
     inherited:{rules:[{conditionFormula:"$Qty > 2",style:{fontBold:true}}],persistedStyleVerified:true}
   });
   await assert.rejects(()=>service.inspectStyleRules("doc-1","Items","Name",999),/identity/);
+});
+
+
+test("Native style calculation exposes only classified current-credential helper values",async()=>{
+  const {service,calls}=harness();
+  const result=await service.inspectStyleRules("doc-1","Items","Name",undefined,false,[1,2]);
+  assert.deepEqual((result as {calculation:unknown}).calculation,{
+    channel:"native_rest_api",identity:"current_grist_credential",renderingQualified:false,
+    source:"column",recordIds:[1,2],status:"observed",
+    rows:[{recordId:1,observation:"returned",results:["true"]},
+      {recordId:2,observation:"returned",results:["error"]}]
+  });
+  assert(!JSON.stringify(result).includes("private"));
+  assert.equal(calls.filter(call=>call==="Items").length,1);
 });

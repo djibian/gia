@@ -265,7 +265,12 @@ preserves opaque paired entries and refuses incomplete ownership, shared
 helper formula changes and deletion. Local widget patches never implicitly
 switch a field from common to separate settings. Uncertain native effects
 are not replayed. No raw action, helper identifier or arbitrary option JSON
-is exposed through the patch contract.
+is exposed through the patch contract. Owner-only calculation observation
+uses the current native credential, at most eight explicit public table
+record IDs, and only internally resolved helper columns. Typed native
+responses are classified; no raw cell values, error details, helper IDs,
+unrelated cells or credentials leave the adapter. Metadata drift produces
+unknown. Calculation does not prove rendered appearance.
 
 Native conditional-format changes require doc.schema:write and target only one
 verified public column. Formula text is a Grist column formula, not an ACL

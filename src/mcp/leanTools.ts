@@ -833,7 +833,9 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: columnIdSchema.optional(),
             widgetId: positiveIdSchema.optional(),
-            includeDependencies: z.boolean().optional()
+            includeDependencies: z.boolean().optional(),
+            recordIds: z.array(positiveIdSchema).min(1).max(8)
+              .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
           })
           .strict(),
         z
@@ -859,7 +861,7 @@ export function registerLeanTools(
             );
           case "style_rules":
             return textResult(await grist.inspectStyleRules(
-              input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies
+              input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies, input.recordIds
             ));
           case "access_rules":
             return textResult(await grist.inspectAccessRules(
