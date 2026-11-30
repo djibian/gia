@@ -127,31 +127,44 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           Record<string, unknown> | undefined;
         const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
         if (typeof id === "string") {
-          try {
-            // The native grid double-click handler activates its cell editor.
-            // Use a real WebDriver pointer action, not a synthetic DOM event.
-            await driverRequest(driverBase, "POST", session + "/actions", {
-              actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: [
-                {type: "pointerMove", duration: 0, origin: element, x: 0, y: 0},
-                {type: "pointerDown", button: 0}, {type: "pointerUp", button: 0},
-                {type: "pause", duration: 80},
-                {type: "pointerDown", button: 0}, {type: "pointerUp", button: 0}
-              ]}]
-            });
-          } catch {
-            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_pointer_failed"}));
-            throw new Error("dropdown_grid_pointer_failed");
-          }
+          // Select the real cell and confirm the native cursor before requesting
+          // edit. The cursor may change appearance after focus enters an editor.
+          await driverRequest(driverBase, "POST", session + "/element/" + id + "/click", {});
+          let selected = false;
           for (let attempt = 0; attempt < 30; attempt++) {
-            const active = await execute(`
+            selected = await execute(`
               const cell = arguments[0];
-              return cell?.isConnected && !!cell.querySelector(".active_cursor") &&
-                !!document.querySelector(".default_editor .test-widget-text-editor");
-            `, [element]).catch(() => false);
-            if (active) return;
+              return !!cell?.isConnected && !!cell.querySelector(".active_cursor");
+            `, [element]).catch(() => false) === true;
+            if (selected) break;
             await delay(150);
           }
-          console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_editor_unconfirmed"}));
+          if (!selected) {
+            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_cursor_unconfirmed"}));
+            throw new Error("dropdown_grid_cursor_unconfirmed");
+          }
+          await driverRequest(driverBase, "POST", session + "/actions", {
+            actions: [{type: "key", id: "keyboard", actions: [
+              {type: "keyDown", value: "\\uE007"}, {type: "keyUp", value: "\\uE007"}
+            ]}]
+          });
+          let diagnostic: unknown;
+          for (let attempt = 0; attempt < 30; attempt++) {
+            diagnostic = await execute(`
+              const cell = arguments[0];
+              const editors = [...document.querySelectorAll(".default_editor .test-widget-text-editor")]
+                .filter(el => el.getClientRects().length);
+              return {cellConnected: !!cell?.isConnected,
+                selected: !!cell?.querySelector(".selected_cursor"),
+                editor: editors.length === 1,
+                editorFocused: editors.length === 1 && editors[0].contains(document.activeElement),
+                readonly: editors.length === 1 && !!editors[0].closest(".readonly_editor")};
+            `, [element]).catch(() => undefined);
+            const state = diagnostic as {cellConnected?: boolean; editor?: boolean} | undefined;
+            if (state?.cellConnected && state.editor) return;
+            await delay(150);
+          }
+          console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_editor_unconfirmed", diagnostic}));
           throw new Error("dropdown_grid_editor_unconfirmed");
         }
         await delay(400);

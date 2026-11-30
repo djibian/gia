@@ -692,8 +692,13 @@ duplicated in this diagnostic. When persisted parsed text is available, the
 diagnostic includes a bounded redacted `nativePredicate` structural projection;
 literal values, unknown identifiers and comments are not disclosed. Known
 `rec` and `choice` field identifiers are projected only from expanded public
-schema context. Unknown or malformed trees are not evidence of validity,
-dependencies, or behavior. Missing metadata is not proof of absence. A persisted condition does **not** guarantee filtering in a native
+schema context. In expanded discovery, `nativeDependencies` lists distinct
+schema-resolved direct references (`role`, `tableId`, `columnId`, including the
+native row identifier `id`) with `basis:"persisted_ast"`. This is a bounded,
+possibly partial inventory of references observed in the stored AST, not a
+claim that the expression matches the AST, that all dependencies are known,
+or that the predicate is valid or effective. Unknown or malformed trees are
+not evidence of validity or behavior. Missing metadata is not proof of absence. A persisted condition does **not** guarantee filtering in a native
 Form, and it is never an authorization boundary. The supported-version native
 Form behavioral limitation is recorded in #295; this read-only diagnostic
 does not qualify Form display or submission.
