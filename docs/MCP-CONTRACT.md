@@ -720,6 +720,19 @@ native Form publication, filtering, submission or access control.
 
 ## Widget detail
 
+For native grid widgets with expanded schema, `grist_inspect(action="page_widgets")`
+returns bounded `referenceDropdowns: {status, fields}` for visible Ref/RefList
+columns. Each entry contains the stable `columnId`, `columnPredicate` status
+(absent, protected or incomplete), and `fieldOptionsSource` (column, field or
+unknown). A nonempty valid field options object, including an explicit empty
+object, replaces the column options; an explicitly empty field string inherits
+column options. An override has its own `fieldPredicate` status. Missing or
+malformed metadata and exhausted bounds mark the inventory incomplete, not
+absent. The inventory is limited to 20 grids and 400 visible fields per page;
+no raw options, predicate values or private field IDs are returned. This is
+persisted configuration provenance, not native candidate visibility or transient
+column transformation state; it does not qualify Forms or authorize writes.
+
 For native form widgets, read-only `grist_inspect(action="page_widgets")` adds
 the `form` result. Its bounded `layout` preserves ordered Layout, Section,
 Field, Paragraph and Submit nodes. The form's `tableId` and the field's

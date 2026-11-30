@@ -21,7 +21,8 @@ import {
   type ColumnSelectByInput
 } from "./selectBy.js";
 import { GristApiError } from "./client.js";
-import { inspectNativeForm } from "./formInspection.js";
+import { inspectNativeForm, nativeDropdownConditionState } from "./formInspection.js";
+import { tableColumnMaps } from "./tableColumnMaps.js";
 import {
   normalizePageLayout,
   type NormalizedPageLayout
@@ -33,6 +34,7 @@ import {
   type WidgetSortInput
 } from "./widgetSort.js";
 import {
+  existingWidgetFields,
   normalizeWidgetFields,
   type NormalizedWidgetField
 } from "./widgetFields.js";
@@ -181,6 +183,61 @@ function hasExpandedColumns(tableResponse: unknown): boolean {
   const root = record(tableResponse);
   const source = Array.isArray(root?.tables) ? root.tables : [];
   return source.some((entry) => Array.isArray(record(entry)?.columns));
+}
+
+/** Persisted option origins only: no evaluation, raw option text or literal values. */
+function inspectGridDropdowns(
+  widget: GristPageWidget, tables: unknown, sectionFields: unknown,
+  budget: { widgets: number; fields: number }
+) {
+  type PredicateStatus = "absent" | "protected" | "incomplete";
+  type Field = {
+    columnId: string;
+    columnPredicate: PredicateStatus;
+    fieldOptionsSource: "column" | "field" | "unknown";
+    fieldPredicate?: PredicateStatus;
+  };
+  const fields: Field[] = [];
+  const incomplete = { status: "incomplete" as const, fields };
+  if (budget.widgets <= 0 || budget.fields <= 0 || !widget.tableId) return incomplete;
+  budget.widgets--;
+  const columns = tableColumnMaps(widget, tables);
+  const visible = existingWidgetFields(widget, tables, sectionFields);
+  if (!columns || !visible) return incomplete;
+  let malformed = false;
+  const raw = new Map(records(sectionFields, () => { malformed = true; })
+    .filter(field => field.fields.parentId === widget.id).map(field => [field.id, field.fields]));
+  if (malformed) return incomplete;
+
+  const parse = (value: unknown): JsonRecord | null => {
+    if (value === "") return {};
+    if (typeof value !== "string" || value.length > 16_384) return null;
+    try { return record(JSON.parse(value)); } catch { return null; }
+  };
+  const predicate = (options: JsonRecord | null): PredicateStatus =>
+    !options ? "incomplete" : Object.prototype.hasOwnProperty.call(options, "dropdownCondition")
+      ? nativeDropdownConditionState(options.dropdownCondition) : "absent";
+  let status: "complete" | "incomplete" = "complete";
+  for (const field of visible) {
+    if (budget.fields <= 0) { status = "incomplete"; break; }
+    budget.fields--;
+    const column = columns.fieldsById.get(field.columnId);
+    if (typeof column?.type !== "string") { status = "incomplete"; continue; }
+    if (!/^(?:Ref|RefList):/.test(column.type)) continue;
+    const columnPredicate = predicate(parse(column.widgetOptions));
+    const nativeField = raw.get(field.fieldId);
+    const fieldOptions = parse(nativeField?.widgetOptions);
+    // Native ViewFieldRec uses the column options when its field string is empty;
+    // a nonempty object replaces the options, including an explicit empty object.
+    const fieldOptionsSource = !fieldOptions ? "unknown" :
+      nativeField?.widgetOptions === "" ? "column" : "field";
+    const fieldPredicate = fieldOptionsSource === "field" ? predicate(fieldOptions) : undefined;
+    if (columnPredicate === "incomplete" || fieldOptionsSource === "unknown" ||
+        fieldPredicate === "incomplete") status = "incomplete";
+    fields.push({ columnId: field.columnId, columnPredicate, fieldOptionsSource,
+      ...(fieldPredicate !== undefined ? { fieldPredicate } : {}) });
+  }
+  return { status, fields };
 }
 
 export class DocumentUiService {
@@ -405,6 +462,7 @@ export class DocumentUiService {
     let remainingColumnOptions = 1000;
     let remainingColumnCandidates = 10000;
     const formBudget = { forms: 20, nodes: 400, text: 12_000 };
+    const dropdownBudget = { widgets: 20, fields: 400 };
 
     return {
       documentId: context.documentId,
@@ -466,6 +524,10 @@ export class DocumentUiService {
 
         return {
           ...projectPublicWidget(target),
+          ...(target.type === "record" && expandedTableResponse !== undefined ? {
+            referenceDropdowns: context.metadataSnapshotIncomplete ? { status: "incomplete", fields: [] } :
+              inspectGridDropdowns(target, expandedTableResponse, sectionFields, dropdownBudget)
+          } : {}),
           ...(target.type === "form" ? {
             form: inspectNativeForm(target, expandedTableResponse, sectionFields, formBudget)
           } : {}),
