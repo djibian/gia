@@ -26,7 +26,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     otherRpcDenied:0, badReply:0, upstreamFailure:0, gridRedirectAllowed:0,
     gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0,
     connectDenied:0, connectAccepted:0, upgradeDenied:0, upgradeHostOrUrl:0,
-    upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
+    upgradeHost:0, upgradeAbsoluteWs:0, upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
     upgradeUser:0, upgradeQuery:0, upgradeLimit:0, upgradeMethod:0};
   const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
   // Native AppEndpoint canonicalizes the URL of this fixed synthetic document.
@@ -40,13 +40,33 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   let requests = 0;
   let closed = false;
 
-  function parse(req) {
+  function parse(req, upgrade = false) {
     if (req.headers.host !== target.host || typeof req.url !== "string" ||
         req.url.startsWith("//") || req.url.includes("\\") || /%2f|%5c/i.test(req.url)) return;
     try {
       const url = new URL(req.url, target);
-      if (url.origin === target.origin && !url.username && !url.password && !url.hash) return url;
+      if (url.username || url.password || url.hash) return;
+      if (url.origin === target.origin) return url;
+      // A proxy WebSocket upgrade can carry an absolute ws:// request target.
+      // Accept only the exact disposable authority, only on the upgrade path;
+      // all worker-path, origin, document and fresh-session checks still follow.
+      if (upgrade && url.protocol === "ws:" && url.host === target.host) {
+        url.protocol = "http:";
+        return url;
+      }
     } catch {}
+  }
+
+  // Check request-target parsing without issuing network requests. No alternate
+  // authority, credential-bearing URL or ws:// ordinary HTTP request is allowed.
+  const wsTarget = "ws://" + target.host + workerPrefix + org;
+  const parseFixture = (url, upgrade, host = target.host) => parse({url, headers:{host}}, upgrade);
+  if (!parseFixture(wsTarget, true) || parseFixture(wsTarget, false) ||
+      parseFixture(wsTarget, true, "wrong.invalid") ||
+      parseFixture("ws://wrong.invalid" + workerPrefix + org, true) ||
+      parseFixture("ws://user@" + target.host + workerPrefix + org, true) ||
+      parseFixture("wss://" + target.host + workerPrefix + org, true)) {
+    throw new Error("transport_request_target_binding_failed");
   }
 
   function httpClass(url) {
@@ -136,11 +156,13 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   };
 
   function handleUpgrade(req, socket, head) {
-    const url = parse(req);
+    const url = parse(req, true);
+    if (url && req.url.startsWith("ws://")) counts.upgradeAbsoluteWs++;
     const q = url?.searchParams;
     // Fixed-category diagnostics only: never record a raw URL, header, selector or ID.
-    // Preserve the exact existing deny policy while distinguishing browser handshake failures.
+    // Distinguish invalid authority from an invalid request target.
     const reason = closed || counts.connections >= 2 ? "upgradeLimit" :
+      req.headers.host !== target.host ? "upgradeHost" :
       !url ? "upgradeHostOrUrl" :
       !workerPaths.has(url.pathname) ? "upgradePath" :
       req.method !== "GET" ? "upgradeMethod" :
