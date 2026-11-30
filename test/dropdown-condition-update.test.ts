@@ -38,6 +38,27 @@ test("existing Ref predicate reuses closed native compiler and exact Grist opera
   assert.equal(resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor", null), null);
 });
 
+test("bounded Boolean dropdown composition validates each leaf and matches native AST shape", () => {
+  const literal = { kind: "choice_field_equals_literal" as const, choiceColumnId: "Status", value: "actif" };
+  const ref = { kind: "choice_field_equals_record_ref" as const, choiceColumnId: "Class", recordColumnId: "Class" };
+  const negated = { kind: "not" as const, condition: literal };
+  for (const kind of ["all", "any"] as const) {
+    const result = resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor",
+      { kind, conditions: [ref, negated] });
+    assert.equal(result?.text, '(choice.Class == $Class)' +
+      (kind === "all" ? " and " : " or ") + '(not (choice.Status == "actif"))');
+    assert.deepEqual(JSON.parse(result?.parsed ?? ""), [kind === "all" ? "And" : "Or",
+      ["Eq", ["Attr", ["Name", "choice"], "Class"], ["Attr", ["Name", "rec"], "Class"]],
+      ["Not", ["Eq", ["Attr", ["Name", "choice"], "Status"], ["Const", "actif"]]]]);
+  }
+  assert.throws(() => resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor",
+    {kind: "all", conditions: [ref, {...ref, recordColumnId: "Eligible"}]}), /same table/);
+  assert.throws(() => resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor",
+    {kind: "any", conditions: Array(9).fill(literal)}));
+  assert.throws(() => resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor",
+    {kind: "all", conditions: [literal]}));
+});
+
 test("existing dropdown mutation refuses unknown, non-reference and incompatible columns", () => {
   const good = { kind: "choice_field_equals_literal", choiceColumnId: "Status", value: "actif" };
   assert.throws(() => resolveExistingDropdownCondition(metadata, "Placements", "Text", good), /Ref or RefList/);
