@@ -1,3 +1,5 @@
+import { isNativePredicateName as isName, projectNativePredicateTree } from "./nativePredicateProjection.js";
+
 type JsonRecord = Record<string, unknown>;
 
 export const MAX_ACCESS_RULES_PER_GROUP = 20;
@@ -1756,21 +1758,9 @@ function projectNativePredicate(
   if (rule.aclFormulaParsed.length > MAX_NATIVE_ACL_AST_LENGTH) return ["Unknown"];
   let parsed: unknown;
   try { parsed = JSON.parse(rule.aclFormulaParsed); } catch { return ["Unknown"]; }
-  let budget = 128;
-  const isName = (node: unknown, name: string): boolean =>
-    Array.isArray(node) && node.length === 2 && node[0] === "Name" && node[1] === name;
-  const binary = new Set(["Add", "Sub", "Mult", "Div", "Mod", "Eq", "NotEq",
-    "Lt", "LtE", "Gt", "GtE", "Is", "IsNot", "In", "NotIn"]);
-  function visit(node: unknown, depth: number): unknown {
-    if (--budget < 0 || depth > 12 || !Array.isArray(node)) return ["Unknown"];
-    const [kind, base, field] = node;
-    if (kind === "Name" && node.length === 2) {
-      return typeof base === "string" &&
-        (["rec", "newRec", "user"].includes(base) || NATIVE_ROLE.has(base))
-        ? ["Name", base] : ["Redacted"];
-    }
-    if (kind === "Const" && node.length === 2) return ["Const", ["Redacted"]];
-    if (kind === "Attr" && node.length === 3 && typeof field === "string") {
+  return projectNativePredicateTree(parsed,
+    name => ["rec", "newRec", "user"].includes(name) || NATIVE_ROLE.has(name),
+    (base, field) => {
       let known = false;
       if (isName(base, "rec") || isName(base, "newRec")) {
         known = table !== undefined && (field === "id" || table.columns.has(field));
@@ -1782,20 +1772,8 @@ function projectNativePredicate(
         const attribute = attributes.get(base[2]);
         known = attribute !== undefined && (field === "id" || attribute.columns.has(field));
       }
-      return ["Attr", visit(base, depth + 1), known ? field : ["Redacted"]];
-    }
-    if ((kind === "Not" && node.length === 2) || (kind === "Comment" && node.length === 3)) {
-      return [kind, visit(base, depth + 1)];
-    }
-    if ((typeof kind === "string" && binary.has(kind) && node.length === 3) ||
-        ((kind === "And" || kind === "Or") && node.length >= 3 && node.length <= 21) ||
-        (kind === "List" && node.length <= 21) ||
-        (kind === "Call" && node.length >= 2 && node.length <= 21)) {
-      return [kind, ...node.slice(1).map(child => visit(child, depth + 1))];
-    }
-    return ["Unknown"];
-  }
-  return visit(parsed, 0);
+      return known;
+    });
 }
 
 // Retain a bounded prefix without changing the meaning of the complete
