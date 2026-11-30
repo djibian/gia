@@ -171,7 +171,8 @@ The `dropdownCondition` object accepts the following typed predicate leaves:
 | `kind` | Operand fields |
 | --- | --- |
 | `choice_field_equals_literal` | `choiceColumnId`, `value` (bounded plain text for a Text or Choice column) |
-| `choice_field_equals_record_ref` | `choiceColumnId`, `recordColumnId` (both Ref to the same table) |
+| `choice_field_equals_record` | `choiceColumnId`, `recordColumnId` (compatible Text/Choice, Int/Numeric, Bool, Date or Ref to the same table) |
+| `choice_field_equals_record_ref` | `choiceColumnId`, `recordColumnId` (existing Ref-only variant, both Ref to the same table) |
 | `choice_id_in_record_reflist` | `recordColumnId` (RefList to the dropdown table) |
 
 A leaf may be negated with `{kind:"not",condition:leaf}`. A single `all` or `any`
