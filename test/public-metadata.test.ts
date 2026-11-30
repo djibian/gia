@@ -337,11 +337,17 @@ test("dropdown structural projection shares bounded redaction and resolves expan
     status: "protected",
     nativePredicate: ["And", ["Eq", ["Attr", ["Name", "choice"], "Status"], ["Const", ["Redacted"]]],
       ["In", ["Attr", ["Name", "choice"], "id"], ["Attr", ["Name", "rec"], "Eligible"]],
-      ["Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Redacted"]]]
+      ["Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Redacted"]]],
+    nativeDependencies: { basis: "persisted_ast", references: [
+      { role: "choice", tableId: "Structures", columnId: "Status" },
+      { role: "choice", tableId: "Structures", columnId: "id" },
+      { role: "rec", tableId: "Stages", columnId: "Eligible" }
+    ] }
   });
   const standalone = projectPublicColumns({ columns: [{ id: "Stage", fields: { type: "Ref:Structures",
     widgetOptions } }] }) as { columns: Array<{ fields: Record<string, unknown> }> };
   const diagnostic = JSON.stringify(standalone.columns[0]?.fields.dropdownCondition);
+  assert(!diagnostic.includes("nativeDependencies"));
   assert(!diagnostic.includes(secret));
   assert(!diagnostic.includes("Status"));
   assert(!diagnostic.includes("Eligible"));

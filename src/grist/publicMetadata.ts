@@ -225,7 +225,7 @@ export function projectPublicWidget(widget: GristPageWidget) {
 function publicColumn(
   entry: unknown,
   visibleColumnId?: string,
-  knownDropdownField?: (base: unknown, field: string) => boolean
+  resolveDropdownField?: (base: unknown, field: string) => string | undefined
 ): { id: string; fields: JsonRecord } {
   const column = record(entry);
   const id = typeof column?.id === "string" ? column.id : undefined;
@@ -248,16 +248,26 @@ function publicColumn(
   if (dropdownCondition) {
     const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
     let nativePredicate: unknown;
+    const references = new Map<string, { role: "rec" | "choice"; tableId: string; columnId: string }>();
     if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
         typeof fields.type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(fields.type)) {
       try {
         nativePredicate = projectNativePredicateTree(JSON.parse(raw.parsed),
           name => name === "rec" || name === "choice",
-          (base, field) => knownDropdownField?.(base, field) ?? false);
+          (base, field) => {
+            const tableId = resolveDropdownField?.(base, field);
+            if (tableId === undefined) return false;
+            const role = isNativePredicateName(base, "rec") ? "rec" : "choice";
+            references.set(JSON.stringify([role, tableId, field]), { role, tableId, columnId: field });
+            return true;
+          });
       } catch { nativePredicate = ["Unknown"]; }
     }
     projected.dropdownCondition = { status: dropdownCondition,
-      ...(nativePredicate !== undefined ? { nativePredicate } : {}) };
+      ...(nativePredicate !== undefined ? { nativePredicate } : {}),
+      ...(references.size > 0 ? { nativeDependencies: {
+        basis: "persisted_ast", references: [...references.values()]
+      } } : {}) };
   }
   const conditionalStyleRules = conditionalStyleRuleState(fields.rules);
   if (conditionalStyleRules) projected.conditionalStyleRules = { status: conditionalStyleRules };
@@ -271,12 +281,12 @@ function publicColumn(
 function publicColumns(
   entries: unknown[],
   visibleColumnIdFor?: (entry: unknown) => string | undefined,
-  knownDropdownFieldFor?: (entry: unknown, base: unknown, field: string) => boolean
+  resolveDropdownFieldFor?: (entry: unknown, base: unknown, field: string) => string | undefined
 ) {
   const seen = new Set<string>();
   return entries.map((entry) => {
     const column = publicColumn(entry, visibleColumnIdFor?.(entry),
-      (base, field) => knownDropdownFieldFor?.(entry, base, field) ?? false);
+      (base, field) => resolveDropdownFieldFor?.(entry, base, field));
     if (seen.has(column.id)) throw new Error("Ambiguous Grist column metadata IDs.");
     seen.add(column.id);
     return column;
@@ -376,11 +386,11 @@ export function projectPublicTables(value: unknown): unknown {
             const type = record(record(rawColumn)?.fields)?.type;
             const target = typeof type === "string" &&
               /^(?:Ref|RefList):([A-Za-z][A-Za-z0-9_]*)$/.exec(type)?.[1];
-            if (!target || !columnIdsByTable.has(target)) return false;
+            if (!target || !columnIdsByTable.has(target)) return undefined;
             const context = isNativePredicateName(base, "rec") ? id :
               isNativePredicateName(base, "choice") ? target : undefined;
             return context !== undefined && (field === "id" ||
-              columnIdsByTable.get(context)?.has(field) === true);
+              columnIdsByTable.get(context)?.has(field) === true) ? context : undefined;
           })
         : undefined;
 
