@@ -158,8 +158,9 @@ const desired = { kind: "choice_field_equals_literal" as const, choiceColumnId: 
 
 test("dropdown writes recheck one coherent expanded snapshot and preserve opaque options", async () => {
   const h = mutationHarness();
-  const result = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired)
-    as { changed: boolean; persistedOptionsVerified: boolean; nativeDropdownRenderingQualified: boolean };
+  const result = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired) as {
+    changed: boolean; persistedOptionsVerified: boolean; nativeDropdownRenderingQualified: boolean
+  };
   assert.equal(result.changed, true);
   assert.equal(result.persistedOptionsVerified, true);
   assert.equal(result.nativeDropdownRenderingQualified, false);
@@ -167,8 +168,7 @@ test("dropdown writes recheck one coherent expanded snapshot and preserve opaque
     question: "Mentor", opaqueStyle: { keep: true },
     dropdownCondition: resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor", desired)
   } });
-  const replay = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired)
-    as { changed: boolean };
+  const replay = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired) as { changed: boolean };
   assert.equal(replay.changed, false);
   assert.equal(h.current().reads, 4);
   assert.equal(h.current().writes, 1);
