@@ -9,12 +9,20 @@ const plainText = (max: number) => z.string().min(1).max(max).refine(
   value => !/[\p{Cc}\p{Cs}]/u.test(value) && safeNativeFormText(value, max) === value,
   "Use bounded plain text without links or control characters."
 );
-export const dropdownConditionSchema = z.discriminatedUnion("kind", [
+const dropdownLeaves = [
   z.object({ kind: z.literal("choice_field_equals_literal"),
     choiceColumnId: identifier, value: plainText(120) }).strict(),
   z.object({ kind: z.literal("choice_field_equals_record_ref"),
     choiceColumnId: identifier, recordColumnId: identifier }).strict(),
   z.object({ kind: z.literal("choice_id_in_record_reflist"), recordColumnId: identifier }).strict()
+] as const;
+const dropdownLeafSchema = z.discriminatedUnion("kind", dropdownLeaves);
+const dropdownNot = z.object({ kind: z.literal("not"), condition: dropdownLeafSchema }).strict();
+const dropdownTermSchema = z.discriminatedUnion("kind", [...dropdownLeaves, dropdownNot]);
+export const dropdownConditionSchema = z.discriminatedUnion("kind", [
+  ...dropdownLeaves, dropdownNot,
+  z.object({ kind: z.literal("all"), conditions: z.array(dropdownTermSchema).min(2).max(8) }).strict(),
+  z.object({ kind: z.literal("any"), conditions: z.array(dropdownTermSchema).min(2).max(8) }).strict()
 ]);
 
 export const configuredColumnSchema = z.object({
@@ -43,6 +51,18 @@ function resolveCondition(
   const target = /^(?:Ref|RefList):([A-Za-z][A-Za-z0-9_]*)$/.exec(type)?.[1];
   if (!target) throw new Error("A dropdown condition requires a Ref or RefList column.");
   const choice = readTable(target);
+  if (condition.kind === "not") {
+    const child = resolveCondition(condition.condition, type, table, readTable);
+    return { text: `not (${child.text})`, parsed: JSON.stringify(["Not", JSON.parse(child.parsed)]) };
+  }
+  if (condition.kind === "all" || condition.kind === "any") {
+    const children = condition.conditions.map(child => resolveCondition(child, type, table, readTable));
+    const all = condition.kind === "all";
+    const text = children.map(child => `(${child.text})`).join(all ? " and " : " or ");
+    if (text.length > 2048) throw new Error("Dropdown predicate exceeds the native text bound.");
+    return { text, parsed: JSON.stringify([all ? "And" : "Or",
+      ...children.map(child => JSON.parse(child.parsed))]) };
+  }
   if (condition.kind === "choice_id_in_record_reflist") {
     const id = condition.recordColumnId;
     if (table.fieldsById.get(id)?.type !== `RefList:${target}`) {
