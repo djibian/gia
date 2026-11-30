@@ -34,6 +34,9 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
   const docId = typeof created === "string" ? created : (created as {id?: unknown})?.id;
   assertThat(typeof docId === "string" && docId.length > 0, "dropdown_doc_missing");
   const docPath = "/api/docs/" + encodeURIComponent(docId);
+  const doc = await gristApi(baseUrl, ownerKey, docPath) as {id?: unknown; urlId?: unknown};
+  assertThat(doc.id === docId, "dropdown_native_document_identity_unconfirmed");
+  const routeId = typeof doc.urlId === "string" && doc.urlId.length > 0 ? doc.urlId : docId;
   await applyActions(baseUrl, ownerKey, docId, [
     ["AddTable", candidatesId, [{id: "Label", type: "Text"}]],
     ["AddTable", tableId, [
@@ -122,7 +125,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           const row = [...root.querySelectorAll(".gridview_row")].find(row =>
             cells(row)[contextIndex]?.innerText.trim() === arguments[3]);
           return row ? cells(row)[targetIndex] ?? null : null;
-        `, [gridUrl.origin, docId, column, context, String(section.fields.parentId)]).catch(() => undefined) as
+        `, [gridUrl.origin, routeId, column, context, String(section.fields.parentId)]).catch(() => undefined) as
           Record<string, unknown> | undefined;
         const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
         if (typeof id === "string") {
@@ -146,7 +149,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           activeSection: !!root, gridRows: !!root?.querySelector(".gridview_row"),
           columnTitles: !!root?.querySelector(".test-column-title-text"),
           contextVisible: root?.innerText.includes(arguments[3]) === true};
-      `, [gridUrl.origin, docId, String(section.fields.parentId), context]).catch(() => undefined);
+      `, [gridUrl.origin, routeId, String(section.fields.parentId), context]).catch(() => undefined);
       console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_context_unconfirmed", diagnostic}));
       throw new Error("dropdown_grid_context_unconfirmed");
     };
