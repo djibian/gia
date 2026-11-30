@@ -248,7 +248,8 @@ function publicColumn(
   if (dropdownCondition) {
     const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
     let nativePredicate: unknown;
-    if (dropdownCondition === "protected" && typeof raw?.parsed === "string") {
+    if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
+        typeof fields.type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(fields.type)) {
       try {
         nativePredicate = projectNativePredicateTree(JSON.parse(raw.parsed),
           name => name === "rec" || name === "choice",
