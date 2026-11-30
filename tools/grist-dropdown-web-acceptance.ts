@@ -129,7 +129,35 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         if (typeof id === "string") {
           // Select the real cell and confirm the native cursor before requesting
           // edit. The cursor may change appearance after focus enters an editor.
-          await driverRequest(driverBase, "POST", session + "/element/" + id + "/click", {});
+          // Select a visible point belonging to this precise cell. A clipped
+          // virtual-grid cell can have a centre covered by another element.
+          const point = await execute(`
+            const cell = arguments[0];
+            const rect = cell.getBoundingClientRect();
+            const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+            const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+            for (const fx of [0.5, 0.25, 0.75]) for (const fy of [0.5, 0.25, 0.75]) {
+              if (right <= left || bottom <= top) return null;
+              const x = Math.floor(left + (right-left)*fx), y = Math.floor(top + (bottom-top)*fy);
+              if (cell.contains(document.elementFromPoint(x,y))) return {x,y};
+            }
+            return null;
+          `, [element]).catch(() => undefined) as {x?: number; y?: number} | undefined;
+          if (!Number.isInteger(point?.x) || !Number.isInteger(point?.y)) {
+            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_cell_not_interactable"}));
+            throw new Error("dropdown_grid_cell_not_interactable");
+          }
+          try {
+            await driverRequest(driverBase, "POST", session + "/actions", {
+              actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: [
+                {type: "pointerMove", duration: 0, origin: "viewport", x: point!.x, y: point!.y},
+                {type: "pointerDown", button: 0}, {type: "pointerUp", button: 0}
+              ]}]
+            });
+          } catch {
+            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_pointer_failed"}));
+            throw new Error("dropdown_grid_pointer_failed");
+          }
           let selected = false;
           for (let attempt = 0; attempt < 30; attempt++) {
             selected = await execute(`
@@ -143,11 +171,14 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
             console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_cursor_unconfirmed"}));
             throw new Error("dropdown_grid_cursor_unconfirmed");
           }
-          await driverRequest(driverBase, "POST", session + "/actions", {
+          try { await driverRequest(driverBase, "POST", session + "/actions", {
             actions: [{type: "key", id: "keyboard", actions: [
               {type: "keyDown", value: "\uE007"}, {type: "keyUp", value: "\uE007"}
             ]}]
-          });
+          }); } catch {
+            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_key_failed"}));
+            throw new Error("dropdown_grid_key_failed");
+          }
           let diagnostic: unknown;
           for (let attempt = 0; attempt < 30; attempt++) {
             diagnostic = await execute(`
