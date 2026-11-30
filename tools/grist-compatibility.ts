@@ -3922,6 +3922,18 @@ async function run(): Promise<void> {
       fieldStyle.rules[0]?.conditionFormula === "$Qty < 1" &&
       isDeepStrictEqual(fieldStyle.rules[0]?.style,{fontItalic:true}),
       "native_field_style_inspection_not_verified");
+    const patchedFieldStyle = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+      action:"patch_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,
+      patch:{kind:"update",conditionFormula:"$Qty < 1",style:{fontBold:true}}
+    }),"native_patch_local_style");
+    assert(patchedFieldStyle.persistedStyleVerified === true && patchedFieldStyle.changed === true,
+      "native_local_style_patch_not_verified");
+    const patchedFieldObservation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id
+    }),"native_patched_local_style");
+    assert(Array.isArray(patchedFieldObservation.rules) &&
+      isDeepStrictEqual(patchedFieldObservation.rules[0]?.style,{fontItalic:true,fontBold:true}),
+      "native_local_style_patch_lost_attribute");
     // Restore the synthetic fixture before the existing preservation checks.
     const localColumns = await gristApi(gristBaseUrl, apiKey,
       `${docPath}/tables/_grist_Tables_column/records?hidden=true`) as MetaRecords;

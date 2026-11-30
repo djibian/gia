@@ -67,7 +67,8 @@ export interface NativeStyleSequence {
 /** Shared verified native rule sequence, on either a column or a raw table section. */
 function readVerifiedStyleSequence(
   ownerRef: number, rawRules: unknown, rawOptions: unknown,
-  columns: ReturnType<typeof nativeRows>, tableRef: number, helperName: RegExp
+  columns: ReturnType<typeof nativeRows>, tableRef: number, helperName: RegExp,
+  preserveOpaque = false
 ): NativeStyleSequence {
   const refs = rawRules === null || rawRules === undefined
     ? [] : Array.isArray(rawRules) && rawRules[0] === "L" ? rawRules.slice(1) : undefined;
@@ -82,7 +83,7 @@ function readVerifiedStyleSequence(
     throw new Error("Native conditional style options are protected.");
   }
   const styles: JsonRecord[] = Array.isArray(rawStyles) ? rawStyles as JsonRecord[] : [];
-  if (styles.some(style => !hasSupportedStyleAttributes(style))) {
+  if (!preserveOpaque && styles.some(style => !hasSupportedStyleAttributes(style))) {
     throw new Error("Unknown or malformed native style attributes are protected.");
   }
   const rules = refs.map((ref, index) => {
@@ -169,10 +170,11 @@ function requireStyleOwnerMetadata(owner: StyleOwner): void {
   }
 }
 
-function verifiedOwnerSequence(owner: StyleOwner, requireExplicitOwnerMetadata: boolean): NativeStyleSequence {
+function verifiedOwnerSequence(owner: StyleOwner, requireExplicitOwnerMetadata: boolean,
+  preserveOpaque = false): NativeStyleSequence {
   if (requireExplicitOwnerMetadata) requireStyleOwnerMetadata(owner);
   return readVerifiedStyleSequence(owner.ref, owner.fields.rules, owner.fields[owner.optionsKey],
-    owner.columns, owner.tableRef, owner.helperName);
+    owner.columns, owner.tableRef, owner.helperName, preserveOpaque);
 }
 
 /** Native column and raw-section writers retain the existing strict mutation boundary. */
@@ -190,6 +192,200 @@ export function readNativeRowStyleSequence(
 ): NativeStyleSequence {
   return verifiedOwnerSequence(resolveStyleOwners(tableResponse, columnResponse, sectionResponse,
     undefined, tableId, undefined, undefined, limit).owner, requireExplicitOwnerMetadata);
+}
+
+export type StyleOwnerKind = "column" | "raw_row" | "field";
+export interface StyleTarget {
+  tableId: string;
+  columnId?: string | undefined;
+  widgetId?: number | undefined;
+}
+export interface StyleMetadata {
+  tables: unknown;
+  columns: unknown;
+  sections: unknown;
+  fields: unknown;
+}
+export interface NativeStyleInput {
+  fillColor?: string | undefined;
+  textColor?: string | undefined;
+  fontBold?: boolean | undefined;
+  fontItalic?: boolean | undefined;
+  fontUnderline?: boolean | undefined;
+  fontStrikethrough?: boolean | undefined;
+}
+export type StylePatch =
+  | {kind: "append" | "update"; conditionFormula: string; style: NativeStyleInput}
+  | {kind: "replace_formula"; previousFormula: string; conditionFormula: string}
+  | {kind: "move_before"; conditionFormula: string; beforeFormula: string | null}
+  | {kind: "remove"; conditionFormula: string; confirmRemoveRule: true};
+export type StyleIntent = StylePatch
+  | ({kind: "legacy_upsert" | "legacy_update"} & ColumnStyleInput)
+  | {kind: "legacy_reorder"; orderedFormulas: readonly string[]};
+
+export function readStyleMutationState(metadata: StyleMetadata, target: StyleTarget,
+  limit: number, preserveOpaque: boolean) {
+  const {owner, column} = resolveStyleOwners(metadata.tables, metadata.columns,
+    metadata.sections, metadata.fields, target.tableId, target.columnId, target.widgetId, limit);
+  if (column && (typeof owner.fields.widgetOptions !== "string" || !owner.fields.widgetOptions)) {
+    throw new Error("Style field inherits common settings; enable separate field settings natively before editing local styles.");
+  }
+  const kind: StyleOwnerKind = column ? "field" : target.columnId === undefined ? "raw_row" : "column";
+  return {kind, tableRef: owner.tableRef,
+    sequence: verifiedOwnerSequence(owner, true, preserveOpaque)};
+}
+
+/** Resolve exclusive ownership across all three native metadata tables. */
+export function exclusiveStyleHelper(metadata: StyleMetadata, kind: StyleOwnerKind,
+  ownerRef: number, tableRef: number, helperRef: number, limit: number): string {
+  const columns = nativeRows(metadata.columns, "Column", limit);
+  const sections = nativeRows(metadata.sections, "Section", limit);
+  const fields = nativeRows(metadata.fields, "Field", limit);
+  const helper = columns.find(row => row.id === helperRef);
+  if (!helper || helper.fields.parentId !== tableRef ||
+      typeof helper.fields.colId !== "string" ||
+      !(kind === "raw_row" ? ROW_HELPER : CELL_HELPER).test(helper.fields.colId) ||
+      helper.fields.type !== "Any" || helper.fields.isFormula !== true) {
+    throw new Error("Native style helper identity cannot be verified.");
+  }
+  const groups = [["column", columns], ["raw_row", sections], ["field", fields]] as const;
+  const owners: Array<{kind: StyleOwnerKind; ref: number}> = [];
+  for (const [ownerKind, rows] of groups) {
+    for (const row of rows) {
+      if (!Object.hasOwn(row.fields, "rules")) throw new Error("Native style ownership metadata incomplete.");
+      const rules = row.fields.rules;
+      if (rules === null) continue;
+      if (!Array.isArray(rules) || rules[0] !== "L" ||
+          rules.slice(1).some(ref => !Number.isSafeInteger(ref) || ref < 1)) {
+        throw new Error("Malformed or protected native style ownership.");
+      }
+      for (const ref of rules.slice(1)) {
+        if (ref === helperRef) owners.push({kind:ownerKind,ref:row.id});
+      }
+    }
+  }
+  if (owners.length !== 1 || owners[0]?.kind !== kind || owners[0].ref !== ownerRef) {
+    throw new Error("Native style helper has shared or foreign ownership.");
+  }
+  return helper.fields.colId;
+}
+
+export interface StyleMutationPlan {
+  rules: NativeStyleSequence["rules"];
+  options: JsonRecord;
+  changed: boolean;
+  add?: true;
+  remove?: number;
+  formula?: {helperRef: number; formula: string};
+  reorder?: true;
+}
+function boundedFormula(formula: string): void {
+  if (typeof formula !== "string" || !formula.trim() || formula.length > MAX_FORMULA || formula.includes("\0")) {
+    throw new Error("Conditional style formula must be bounded, nonempty Grist Python.");
+  }
+}
+function validatedNativeStyle(style: NativeStyleInput): JsonRecord {
+  const input = object(style);
+  if (!input || !Object.keys(input).length || Object.entries(input).some(([key,value]) =>
+    !((FONT_STYLE_KEYS.has(key) && typeof value === "boolean") ||
+      ((key === "fillColor" || key === "textColor") && typeof value === "string" && COLOR.test(value))))) {
+    throw new Error("Conditional style attributes are invalid.");
+  }
+  return input;
+}
+
+/** One differential plan. Legacy intents preserve their narrower input semantics. */
+export function planStyleMutation(sequence: NativeStyleSequence, intent: StyleIntent,
+  legacy = false): StyleMutationPlan {
+  const initial = sequence.rules;
+  const unchanged = {rules:initial,options:sequence.options,changed:false};
+  const finish = (rules: NativeStyleSequence["rules"], extra: Omit<StyleMutationPlan,"rules"|"options"|"changed"> = {},
+    options = {...sequence.options,rulesOptions:rules.map(rule => rule.style)}): StyleMutationPlan => {
+    if (JSON.stringify(options).length > MAX_OPTIONS) throw new Error("Style options exceed the native bound.");
+    return {rules,options,changed:!isDeepStrictEqual(rules,initial) || !isDeepStrictEqual(options,sequence.options),...extra};
+  };
+  if (!legacy && (initial.length > 0 && (!Array.isArray(sequence.options.rulesOptions) ||
+      sequence.options.rulesOptions.length !== initial.length))) {
+    throw new Error("Incomplete native pairing prevents a differential style mutation.");
+  }
+  const select = (formula: string) => {
+    boundedFormula(formula);
+    const matches = initial.filter(rule => rule.formula === formula);
+    if (matches.length !== 1) throw new Error("Selected style formula is absent or ambiguous.");
+    return matches[0]!;
+  };
+  if (intent.kind === "legacy_upsert" && initial.length <= 1) {
+    const rule = initial[0];
+    const plan = planColumnStyle({ownerRef:sequence.ownerRef,options:sequence.options,
+      existingStyle:rule?.style ?? {},...(rule ? {helperRef:rule.helperRef,formula:rule.formula} : {})},intent);
+    if (!plan.changed) return unchanged;
+    return finish([{helperRef:rule?.helperRef ?? 0,formula:intent.conditionFormula,
+      style:(plan.options.rulesOptions as JsonRecord[])[0]!}],
+      rule ? {formula:{helperRef:rule.helperRef,formula:intent.conditionFormula}} : {add:true},plan.options);
+  }
+  if (intent.kind === "legacy_update" || intent.kind === "legacy_upsert") {
+    const plan = planExistingColumnStyleUpdate(sequence,intent.conditionFormula,intent.style);
+    if (!plan.changed) return unchanged;
+    const styles = plan.options!.rulesOptions as JsonRecord[];
+    return finish(initial.map((rule,i)=>({...rule,style:styles[i]!})),{},plan.options!);
+  }
+  if (intent.kind === "legacy_reorder") {
+    const plan = planReorderRowStyleRules(sequence,intent.orderedFormulas);
+    return plan.changed ? finish(plan.rules!,{reorder:true},plan.options!) : unchanged;
+  }
+  if (intent.kind === "append") {
+    boundedFormula(intent.conditionFormula);
+    const style = validatedNativeStyle(intent.style);
+    if (legacy) {
+      const plan = planAppendColumnStyleRule(sequence,intent as ColumnStyleInput);
+      if (!plan.changed) return unchanged;
+      return finish([...initial,{helperRef:0,formula:intent.conditionFormula,
+        style:(plan.options!.rulesOptions as JsonRecord[]).at(-1)!}],{add:true},plan.options!);
+    }
+    const matches = initial.filter(rule => rule.formula === intent.conditionFormula);
+    if (matches.length) {
+      if (matches.length === 1 && isDeepStrictEqual(matches[0]!.style,style)) return unchanged;
+      throw new Error("Conditional style formula already exists or is ambiguous.");
+    }
+    if (initial.length >= MAX_CONDITIONAL_STYLE_RULES) throw new Error("Conditional style rule count exceeds the bounded maximum.");
+    return finish([...initial,{helperRef:0,formula:intent.conditionFormula,style}],{add:true});
+  }
+  if (intent.kind === "update") {
+    const rule = select(intent.conditionFormula);
+    const style = {...rule.style,...validatedNativeStyle(intent.style)};
+    return finish(initial.map(item=>item === rule ? {...item,style} : item));
+  }
+  if (intent.kind === "replace_formula") {
+    boundedFormula(intent.conditionFormula);
+    if (legacy) {
+      const plan = planExistingStyleFormulaReplacement(sequence,intent.previousFormula,intent.conditionFormula);
+      return plan.changed ? finish(plan.rules,{formula:{helperRef:plan.helperRef,formula:intent.conditionFormula}},
+        sequence.options) : unchanged;
+    }
+    const rule = select(intent.previousFormula);
+    if (rule.formula === intent.conditionFormula) return unchanged;
+    if (initial.some(item=>item.formula===intent.conditionFormula)) throw new Error("Replacement conditional formula already exists.");
+    return finish(initial.map(item=>item===rule?{...item,formula:intent.conditionFormula}:item),
+      {formula:{helperRef:rule.helperRef,formula:intent.conditionFormula}},sequence.options);
+  }
+  if (intent.kind === "remove") {
+    if (intent.confirmRemoveRule !== true) throw new Error("Explicit style-rule removal confirmation required.");
+    if (legacy) {
+      const plan=planRemoveColumnStyleRule(sequence,intent.conditionFormula);
+      return finish(plan.remainingRules,{remove:plan.helperRef},plan.options);
+    }
+    const rule=select(intent.conditionFormula);
+    return finish(initial.filter(item=>item!==rule),{remove:rule.helperRef});
+  }
+  if (intent.kind === "move_before") {
+    const rule=select(intent.conditionFormula);
+    const anchor=intent.beforeFormula===null?undefined:select(intent.beforeFormula);
+    if (anchor===rule) throw new Error("A style rule cannot be moved before itself.");
+    const remaining=initial.filter(item=>item!==rule);
+    remaining.splice(anchor ? remaining.indexOf(anchor) : remaining.length,0,rule);
+    return isDeepStrictEqual(remaining,initial) ? unchanged : finish(remaining,{reorder:true});
+  }
+  throw new Error("Unsupported native style intention.");
 }
 
 const MAX_INSPECTED_STYLE_RULES = 20;

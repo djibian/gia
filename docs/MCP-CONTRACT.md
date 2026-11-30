@@ -248,6 +248,29 @@ and read-back, not an atomic compare-and-set against other writers; reconcile
 uncertain effects before retrying. It does not accept arbitrary expressions or
 establish Form visibility/ACL rights.
 
+Prefer `grist_change_structure(action="patch_style_rules", documentId, tableId,
+columnId?, widgetId?, patch)` for differential native conditional-style
+changes. Owner selection matches inspection; a widget field must already use
+native separate settings (Gia does not implicitly change its display or
+reference settings). Fresh native Owner proof and schema-write capability
+are required. The closed patch is one of:
+`{kind:"append",conditionFormula,style}`,
+`{kind:"update",conditionFormula,style}`,
+`{kind:"replace_formula",previousFormula,conditionFormula}`,
+`{kind:"move_before",conditionFormula,beforeFormula}` (null moves to end),
+or `{kind:"remove",conditionFormula,confirmRemoveRule:true}`.
+Style accepts #RRGGBB text/fill colors and boolean fontBold, fontItalic,
+fontUnderline and fontStrikethrough. Update merges only explicit attributes.
+Exact existing formula selectors must be unique. At most eight rules with
+complete native helper linkage and aligned options are writable; opaque
+attributes and untargeted formulas are retained verbatim. Unknown ownership,
+unpaired options or ambiguous selected formulas refuse mutation. Formula
+changes and deletion require exclusive helper ownership across columns,
+sections and fields. Readback verifies the requested owner and paired
+sequence; multi-request native effects are not CAS and may be uncertain.
+Existing actions below preserve their narrower legacy contracts and share
+the same execution path.
+
 `grist_change_structure(action="style_rules")` creates or replaces one native
 column conditional-format rule on a column with zero/one rule. With **multiple**
 existing rules, the same closed action only replaces the colors of a **unique

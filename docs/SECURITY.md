@@ -259,6 +259,14 @@ identities and complete persisted options on read-back. Detected stale state
 refuses the write; this is not atomic CAS, and uncertain effects must be reconciled.
 Dropdown filtering is not an authorization boundary.
 
+The differential conditional-style patch additionally requires fresh native
+Owner proof. It resolves the three fixed native owner types server-side,
+preserves opaque paired entries and refuses incomplete ownership, shared
+helper formula changes and deletion. Local widget patches never implicitly
+switch a field from common to separate settings. Uncertain native effects
+are not replayed. No raw action, helper identifier or arbitrary option JSON
+is exposed through the patch contract.
+
 Native conditional-format changes require doc.schema:write and target only one
 verified public column. Formula text is a Grist column formula, not an ACL
 condition. A fixed private `AddEmptyRule` plus paired native formula/style

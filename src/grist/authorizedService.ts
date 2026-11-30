@@ -87,12 +87,8 @@ import { readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOption
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
-import { planColumnStyle, readNativeColumnStyleSequence, readNativeRowStyleSequence,
-  inspectNativeStyleRules,
-  planAppendColumnStyleRule, planExistingColumnStyleUpdate,
-  planExistingStyleFormulaReplacement, planReorderRowStyleRules, planReorderColumnStyleRules,
-  planRemoveColumnStyleRule, exclusiveNativeColumnStyleHelper,
-  planRemoveRowStyleRule, exclusiveNativeRowStyleHelper, type ColumnStyleInput } from "./styleRules.js";
+import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
+  type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
 import { planOwnerSchemaGuard, verifyOwnerSchemaGuard } from "./schemaEditGuard.js";
 import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
@@ -3113,581 +3109,119 @@ export class AuthorizedGristService {
     });
   }
 
-  async changeColumnStyleRule(
-    documentIdOrUrl: string, tableId: string, columnId: string, input: ColumnStyleInput
-  ): Promise<unknown> {
-    return this.execute("style_rules", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const readSequence = async () => {
-        const [tables, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
+  async patchStyleRules(documentId: string, target: StyleTarget, patch: StylePatch): Promise<unknown> {
+    return this.mutateStyleRules("patch_style_rules", documentId, target, patch, false);
+  }
+
+  // Existing MCP action names retain their contract; execution is shared.
+  async changeColumnStyleRule(documentId: string, tableId: string, columnId: string, input: ColumnStyleInput) {
+    return this.mutateStyleRules("style_rules",documentId,{tableId,columnId},{kind:"legacy_upsert",...input},true);
+  }
+  async appendColumnStyleRule(documentId: string, tableId: string, columnId: string, input: ColumnStyleInput) {
+    return this.mutateStyleRules("append_style_rule",documentId,{tableId,columnId},{kind:"append",...input},true);
+  }
+  async appendRowStyleRule(documentId: string, tableId: string, input: ColumnStyleInput) {
+    return this.mutateStyleRules("append_row_style_rule",documentId,{tableId},{kind:"append",...input},true);
+  }
+  async updateRowStyleRule(documentId: string, tableId: string, input: ColumnStyleInput) {
+    return this.mutateStyleRules("update_row_style_rule",documentId,{tableId},{kind:"legacy_update",...input},true);
+  }
+  async replaceColumnStyleFormula(documentId: string, tableId: string, columnId: string, previousFormula: string, conditionFormula: string) {
+    return this.mutateStyleRules("replace_style_formula",documentId,{tableId,columnId},
+      {kind:"replace_formula",previousFormula,conditionFormula},true);
+  }
+  async replaceRowStyleFormula(documentId: string, tableId: string, previousFormula: string, conditionFormula: string) {
+    return this.mutateStyleRules("replace_row_style_formula",documentId,{tableId},
+      {kind:"replace_formula",previousFormula,conditionFormula},true);
+  }
+  async reorderColumnStyleRules(documentId: string, tableId: string, columnId: string, orderedFormulas: readonly string[]) {
+    return this.mutateStyleRules("reorder_column_style_rules",documentId,{tableId,columnId},
+      {kind:"legacy_reorder",orderedFormulas},true);
+  }
+  async reorderRowStyleRules(documentId: string, tableId: string, orderedFormulas: readonly string[]) {
+    return this.mutateStyleRules("reorder_row_style_rules",documentId,{tableId},
+      {kind:"legacy_reorder",orderedFormulas},true);
+  }
+  async removeColumnStyleRule(documentId: string, tableId: string, columnId: string, conditionFormula: string, confirmRemoveRule: true) {
+    return this.mutateStyleRules("remove_column_style_rule",documentId,{tableId,columnId},
+      {kind:"remove",conditionFormula,confirmRemoveRule},true);
+  }
+  async removeRowStyleRule(documentId: string, tableId: string, conditionFormula: string, confirmRemoveRule: true) {
+    return this.mutateStyleRules("remove_row_style_rule",documentId,{tableId},
+      {kind:"remove",conditionFormula,confirmRemoveRule},true);
+  }
+
+  private async mutateStyleRules(operation: string, documentId: string, target: StyleTarget,
+    intent: StyleIntent, legacy: boolean): Promise<unknown> {
+    return this.execute(operation,documentId,1,async id => {
+      assertPublicTableId(target.tableId);
+      if (!legacy) await this.inner.assertDocumentOwner(id);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const read=async()=>{
+        const [tables,columns,sections,fields]=await Promise.all([
+          this.inner.queryRecords(id,"_grist_Tables",{hidden:true,limit}),
+          this.inner.queryRecords(id,"_grist_Tables_column",{hidden:true,limit}),
+          this.inner.queryRecords(id,"_grist_Views_section",{hidden:true,limit}),
+          this.inner.queryRecords(id,"_grist_Views_section_field",{hidden:true,limit})
         ]);
-        return readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit);
+        const metadata={tables,columns,sections,fields};
+        return {metadata,...readStyleMutationState(metadata,target,limit,!legacy)};
       };
-      const before = await readSequence();
-      // A multi-rule owner may change colors only for an existing unique formula.
-      // Formula, native helper IDs, order and all unrelated column options are retained.
-      if (before.rules.length > 1) {
-        const plan = planExistingColumnStyleUpdate(
-          before, input.conditionFormula, input.style
-        );
-        const base = { documentId: id, tableId, columnId };
-        if (!plan.changed) return {
-          ...base, changed: false, persistedStyleVerified: true
-        };
-        const latest = await readSequence();
-        if (!isDeepStrictEqual(latest, before)) {
-          throw new Error("Native conditional style state changed before update; reconcile first.");
-        }
-        try {
-          await this.uiActions.updateColumnStyleOptions(
-            id, before.ownerRef, plan.widgetOptions!
-          );
-          const after = await readSequence();
-          const identity = (snapshot: typeof before) =>
-            snapshot.rules.map(rule => ({ helperRef: rule.helperRef, formula: rule.formula }));
-          if (after.ownerRef !== before.ownerRef ||
-              !isDeepStrictEqual(identity(after), identity(before)) ||
-              !isDeepStrictEqual(after.options, plan.options)) {
-            throw new Error("Native conditional rule update did not preserve other rules.");
+      const before=await read();
+      const plan=planStyleMutation(before.sequence,intent,legacy);
+      const base={documentId:id,...target};
+      if (!plan.changed) return {...base,changed:false,persistedStyleVerified:true};
+      const exclusive=(snapshot:typeof before,helperRef:number)=>
+        exclusiveStyleHelper(snapshot.metadata,snapshot.kind,snapshot.sequence.ownerRef,
+          snapshot.tableRef,helperRef,limit);
+      const helperToRemove=plan.remove===undefined?undefined:exclusive(before,plan.remove);
+      if (plan.formula && before.sequence.rules.find(rule=>rule.helperRef===plan.formula!.helperRef)?.formula!==plan.formula.formula) {
+        exclusive(before,plan.formula.helperRef);
+      }
+      if (!isDeepStrictEqual(await read(),before)) throw new Error("Native style state changed before mutation; reconcile first.");
+      const expected=plan.rules.map(rule=>({...rule}));
+      let formula=plan.formula;
+      const sameOwner=(snapshot:typeof before)=>snapshot.kind===before.kind &&
+        snapshot.tableRef===before.tableRef && snapshot.sequence.ownerRef===before.sequence.ownerRef;
+      try {
+        if (plan.add) {
+          const helperRef=await this.uiActions.addStyleRule(id,target.tableId,before.kind,before.sequence.ownerRef);
+          const staged=await read();
+          const prior=staged.sequence.rules.slice(0,before.sequence.rules.length);
+          const last=staged.sequence.rules.at(-1);
+          const nonRuleOptions=(options:Record<string,unknown>)=> {
+            const {rulesOptions:_rules,...others}=options;return others;
+          };
+          if (!sameOwner(staged) || !isDeepStrictEqual(prior,before.sequence.rules) ||
+              staged.sequence.rules.length!==before.sequence.rules.length+1 ||
+              last?.helperRef!==helperRef || last.formula!=="" ||
+              !isDeepStrictEqual(nonRuleOptions(staged.sequence.options),nonRuleOptions(before.sequence.options))) {
+            throw new Error("Native style helper creation did not preserve the prior owner.");
           }
-          return { ...base, changed: true, persistedStyleVerified: true,
-            styleRuleCount: after.rules.length };
-        } catch (error) {
-          throw new SchemaWriteVerificationError("style_rules",
-            "Native multi-rule style update may be uncertain; inspect before retry: " +
-            (error instanceof Error ? error.message : "unknown result"));
+          exclusive(staged,helperRef);
+          expected.at(-1)!.helperRef=helperRef;
+          formula={helperRef,formula:expected.at(-1)!.formula};
         }
-      }
-      const single = (snapshot: typeof before) => {
-        if (snapshot.rules.length > 1) {
-          throw new Error("Concurrent native multi-rule style change; reconcile first.");
+        await this.uiActions.writeStyleMutation(id,target.tableId,before.kind,before.sequence.ownerRef,{
+          ...(formula ? {formula}:{}),
+          ...((plan.add || plan.remove!==undefined || plan.reorder || !isDeepStrictEqual(plan.options,before.sequence.options))
+            ? {optionsJson:JSON.stringify(plan.options)} : {}),
+          ...(plan.reorder?{refs:expected.map(rule=>rule.helperRef)}:{}),
+          ...(helperToRemove?{removeColumnId:helperToRemove}:{})
+        });
+        const after=await read();
+        const columns=(after.metadata.columns as {records?:Array<{id:number}>}).records;
+        if (!sameOwner(after) || !isDeepStrictEqual(after.sequence.rules,expected) ||
+            !isDeepStrictEqual(after.sequence.options,plan.options) ||
+            (plan.remove!==undefined && (!Array.isArray(columns) || columns.some(row=>row.id===plan.remove)))) {
+          throw new Error("Native style mutation failed complete postconditions.");
         }
-        const rule = snapshot.rules[0];
-        return {
-          ownerRef: snapshot.ownerRef,
-          ...(rule ? { helperRef: rule.helperRef, formula: rule.formula } : {}),
-          options: snapshot.options,
-          existingStyle: rule?.style ?? {}
-        };
-      };
-      const read = async () => single(await readSequence());
-      const initial = single(before);
-      const planned = planColumnStyle(initial, input);
-      const base = { documentId: id, tableId, columnId };
-      if (!planned.changed) return {
-        ...base, changed: false, persistedStyleVerified: true
-      };
-      let state = initial;
-      // Native AddEmptyRule creates and links a real conditional formula helper.
-      // Re-read before the second action. A lost response is never replayed.
-      if (state.helperRef === undefined) {
-        try {
-          const addedRef = await this.uiActions.addColumnStyleRule(id, tableId, state.ownerRef);
-          state = await read();
-          if (state.ownerRef !== initial.ownerRef || state.helperRef !== addedRef ||
-              state.formula !== "") {
-            throw new Error("Created native style helper is not uniquely linked.");
-          }
-        } catch (error) {
-          throw new SchemaWriteVerificationError("style_rules",
-            "Native rule creation may have occurred; inspect before retry: " +
-            (error instanceof Error ? error.message : "unknown result"));
-        }
-      }
-      if (state.helperRef === undefined) {
-        throw new SchemaWriteVerificationError("style_rules", "Native helper unresolved.");
-      }
-      const next = planColumnStyle(state, input);
-      try {
-        await this.uiActions.writeColumnStyleRule(
-          id, state.ownerRef, state.helperRef,
-          input.conditionFormula, next.widgetOptions
-        );
-        const after = await read();
-        if (after.ownerRef !== state.ownerRef || after.helperRef !== state.helperRef ||
-            after.formula !== input.conditionFormula ||
-            !isDeepStrictEqual(after.options, next.options)) {
-          throw new Error("Conditional style formula, linkage or options not persisted.");
-        }
-      } catch (error) {
-        throw new SchemaWriteVerificationError("style_rules",
-          "Conditional style effect uncertain; inspect before replay: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-      return { ...base, changed: true, persistedStyleVerified: true };
-    });
-  }
-
-  async replaceColumnStyleFormula(
-    documentIdOrUrl: string, tableId: string, columnId: string,
-    previousFormula: string, conditionFormula: string
-  ): Promise<unknown> {
-    return this.execute("replace_style_formula", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit);
-      };
-      const before = await read();
-      const plan = planExistingStyleFormulaReplacement(
-        before, previousFormula, conditionFormula
-      );
-      const base = { documentId: id, tableId, columnId };
-      if (!plan.changed) {
-        return { ...base, changed: false, persistedStyleVerified: true };
-      }
-      const latest = await read();
-      if (!isDeepStrictEqual(latest, before)) {
-        throw new Error("Native style state changed before formula write; reconcile first.");
-      }
-      try {
-        // One native helper-only write, rather than an owner widgetOptions read/merge/write.
-        await this.uiActions.updateColumnStyleFormula(id, plan.helperRef, conditionFormula);
-        const after = await read();
-        if (after.ownerRef !== before.ownerRef ||
-            !isDeepStrictEqual(after.options, before.options) ||
-            !isDeepStrictEqual(after.rules, plan.rules)) {
-          throw new Error("Native style formula or preserved rules did not match postconditions.");
-        }
-        return { ...base, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("replace_style_formula",
-          "Conditional formula effect may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  async appendColumnStyleRule(
-    documentIdOrUrl: string, tableId: string, columnId: string, input: ColumnStyleInput
-  ): Promise<unknown> {
-    return this.execute("append_style_rule", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit);
-      };
-      const before = await read();
-      const plan = planAppendColumnStyleRule(before, input);
-      const base = { documentId: id, tableId, columnId };
-      if (!plan.changed) return { ...base, changed: false, persistedStyleVerified: true };
-      const expectedOptions = plan.options!;
-      const nativeOptions = plan.widgetOptions!;
-      const unchangedRules = (after: typeof before) =>
-        after.ownerRef === before.ownerRef &&
-        isDeepStrictEqual(after.rules.slice(0, before.rules.length), before.rules);
-      const nonRuleOptions = (options: Record<string, unknown>) => {
-        const { rulesOptions: _rules, ...others } = options;
-        return others;
-      };
-      try {
-        const newHelperRef = await this.uiActions.addColumnStyleRule(id, tableId, before.ownerRef);
-        const staged = await read();
-        if (!unchangedRules(staged) ||
-            staged.rules.length !== before.rules.length + 1 ||
-            staged.rules.at(-1)?.helperRef !== newHelperRef ||
-            staged.rules.at(-1)?.formula !== "" ||
-            !isDeepStrictEqual(nonRuleOptions(staged.options), nonRuleOptions(before.options))) {
-          throw new Error("Added native conditional helper did not preserve the original rules.");
-        }
-        await this.uiActions.writeColumnStyleRule(
-          id, before.ownerRef, newHelperRef, input.conditionFormula, nativeOptions
-        );
-        const after = await read();
-        if (!unchangedRules(after) ||
-            after.rules.length !== before.rules.length + 1 ||
-            after.rules.at(-1)?.helperRef !== newHelperRef ||
-            after.rules.at(-1)?.formula !== input.conditionFormula ||
-            !isDeepStrictEqual(after.rules.at(-1)?.style,
-              (expectedOptions.rulesOptions as Record<string, unknown>[]).at(-1)) ||
-            !isDeepStrictEqual(after.options, expectedOptions)) {
-          throw new Error("Appended native conditional style or preserved state was not verified.");
-        }
-        return {
-          ...base, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length
-        };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("append_style_rule",
-          "Native style append effect may be partial or uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Add one native raw-row conditional style, preserving column and visible-section styles. */
-  async appendRowStyleRule(
-    documentIdOrUrl: string, tableId: string, input: ColumnStyleInput
-  ): Promise<unknown> {
-    return this.execute("append_row_style_rule", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, sections, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeRowStyleSequence(tables, sections, columns, tableId, limit);
-      };
-      const before = await read();
-      const plan = planAppendColumnStyleRule(before, input);
-      const base = { documentId: id, tableId };
-      if (!plan.changed) return { ...base, changed: false, persistedStyleVerified: true };
-      const expectedOptions = plan.options!;
-      const nativeOptions = plan.widgetOptions!;
-      const unchangedRules = (after: typeof before) =>
-        after.ownerRef === before.ownerRef &&
-        isDeepStrictEqual(after.rules.slice(0, before.rules.length), before.rules);
-      const nonRuleOptions = (options: Record<string, unknown>) => {
-        const { rulesOptions: _rules, ...others } = options;
-        return others;
-      };
-      try {
-        const newHelperRef = await this.uiActions.addRowStyleRule(id, tableId);
-        const staged = await read();
-        if (!unchangedRules(staged) ||
-            staged.rules.length !== before.rules.length + 1 ||
-            staged.rules.at(-1)?.helperRef !== newHelperRef ||
-            staged.rules.at(-1)?.formula !== "" ||
-            !isDeepStrictEqual(nonRuleOptions(staged.options), nonRuleOptions(before.options))) {
-          throw new Error("Added native conditional helper did not preserve the original rules.");
-        }
-        await this.uiActions.writeRowStyleRule(
-          id, before.ownerRef, newHelperRef, input.conditionFormula, nativeOptions
-        );
-        const after = await read();
-        if (!unchangedRules(after) ||
-            after.rules.length !== before.rules.length + 1 ||
-            after.rules.at(-1)?.helperRef !== newHelperRef ||
-            after.rules.at(-1)?.formula !== input.conditionFormula ||
-            !isDeepStrictEqual(after.rules.at(-1)?.style,
-              (expectedOptions.rulesOptions as Record<string, unknown>[]).at(-1)) ||
-            !isDeepStrictEqual(after.options, expectedOptions)) {
-          throw new Error("Appended native conditional style or preserved state was not verified.");
-        }
-        return {
-          ...base, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length
-        };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("append_row_style_rule",
-          "Native row-style append effect may be partial or uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-
-
-  /** Reorder existing native column-style helpers and their paired colors only. */
-  async reorderColumnStyleRules(
-    documentIdOrUrl: string, tableId: string, columnId: string,
-    orderedFormulas: readonly string[]
-  ): Promise<unknown> {
-    return this.execute("reorder_column_style_rules", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit);
-      };
-      const before = await read();
-      const plan = planReorderColumnStyleRules(before, orderedFormulas);
-      const result = { documentId: id, tableId, columnId };
-      if (!plan.changed) return { ...result, changed: false, persistedStyleVerified: true };
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native column-style sequence changed before reorder; reconcile first.");
-      }
-      try {
-        await this.uiActions.reorderColumnStyleRules(
-          id, before.ownerRef, plan.refs!, plan.optionsJson!
-        );
-        const after = await read();
-        if (after.ownerRef !== before.ownerRef ||
-            !isDeepStrictEqual(after.rules, plan.rules) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Reordered column-style helpers or paired colors failed postconditions.");
-        }
-        return { ...result, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("reorder_column_style_rules",
-          "Native column-style reorder may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Remove one exclusively owned native column conditional style helper.
-   * Never claim native CAS or blindly retry uncertain destructive effects. */
-  async removeColumnStyleRule(
-    documentIdOrUrl: string, tableId: string, columnId: string,
-    conditionFormula: string, confirmRemoveRule: true
-  ): Promise<unknown> {
-    if (confirmRemoveRule !== true) {
-      throw new Error("Explicit native style-rule deletion confirmation is required.");
-    }
-    return this.execute("remove_column_style_rule", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, columns, sections, fields] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section_field", { hidden: true, limit })
-        ]);
-        return {
-          sequence: readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit),
-          columns, sections, fields
-        };
-      };
-      const before = await read();
-      const plan = planRemoveColumnStyleRule(before.sequence, conditionFormula);
-      const helperColumnId = exclusiveNativeColumnStyleHelper(
-        before.columns, before.sections, before.fields,
-        before.sequence.ownerRef, plan.helperRef, limit
-      );
-      const fresh = await read();
-      if (!isDeepStrictEqual(fresh, before) ||
-          exclusiveNativeColumnStyleHelper(
-            fresh.columns, fresh.sections, fresh.fields,
-            fresh.sequence.ownerRef, plan.helperRef, limit
-          ) !== helperColumnId) {
-        throw new Error("Native style helper ownership changed before removal; reconcile first.");
-      }
-      try {
-        await this.uiActions.removeColumnStyleRule(
-          id, tableId, before.sequence.ownerRef, plan.helperRef,
-          helperColumnId, plan.optionsJson
-        );
-        const after = await read();
-        const remainingNative = (after.columns as {records?: Array<{id: number}>}).records;
-        if (after.sequence.ownerRef !== before.sequence.ownerRef ||
-            !isDeepStrictEqual(after.sequence.rules, plan.remainingRules) ||
-            !isDeepStrictEqual(after.sequence.options, plan.options) ||
-            !Array.isArray(remainingNative) ||
-            remainingNative.some(column => column.id === plan.helperRef)) {
-          throw new Error("Native style helper removal failed complete postconditions.");
-        }
-        return { documentId: id, tableId, columnId, changed: true,
-          persistedStyleVerified: true,
-          remainingStyleRuleCount: after.sequence.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("remove_column_style_rule",
-          "Native style removal may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Delete exactly one exclusive native raw-table row conditional-format helper. */
-  async removeRowStyleRule(
-    documentIdOrUrl: string, tableId: string,
-    conditionFormula: string, confirmRemoveRule: true
-  ): Promise<unknown> {
-    if (confirmRemoveRule !== true) {
-      throw new Error("Explicit raw-row conditional-style deletion confirmation is required.");
-    }
-    return this.execute("remove_row_style_rule", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, sections, columns, fields] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section_field", { hidden: true, limit })
-        ]);
-        return {
-          sequence: readNativeRowStyleSequence(tables, sections, columns, tableId, limit),
-          sections, columns, fields
-        };
-      };
-      const before = await read();
-      const plan = planRemoveRowStyleRule(before.sequence, conditionFormula);
-      const helperColumnId = exclusiveNativeRowStyleHelper(
-        before.columns, before.sections, before.fields,
-        before.sequence.ownerRef, plan.helperRef, limit
-      );
-      const fresh = await read();
-      if (!isDeepStrictEqual(fresh, before) ||
-          exclusiveNativeRowStyleHelper(
-            fresh.columns, fresh.sections, fresh.fields,
-            fresh.sequence.ownerRef, plan.helperRef, limit
-          ) !== helperColumnId) {
-        throw new Error("Native raw-row helper ownership changed before deletion; reconcile first.");
-      }
-      try {
-        await this.uiActions.removeRowStyleRule(
-          id, tableId, before.sequence.ownerRef, plan.helperRef,
-          helperColumnId, plan.optionsJson
-        );
-        const after = await read();
-        const columnsAfter = (after.columns as {records?: Array<{id: number}>}).records;
-        if (after.sequence.ownerRef !== before.sequence.ownerRef ||
-            !isDeepStrictEqual(after.sequence.rules, plan.remainingRules) ||
-            !isDeepStrictEqual(after.sequence.options, plan.options) ||
-            !Array.isArray(columnsAfter) ||
-            columnsAfter.some(column => column.id === plan.helperRef)) {
-          throw new Error("Native row style deletion postconditions failed.");
-        }
-        return { documentId: id, tableId, changed: true,
-          persistedStyleVerified: true, remainingStyleRuleCount: after.sequence.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("remove_row_style_rule",
-          "Native row-style removal effect uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Change native row-style priority by exact existing formula order only. */
-  async reorderRowStyleRules(
-    documentIdOrUrl: string, tableId: string, orderedFormulas: readonly string[]
-  ): Promise<unknown> {
-    return this.execute("reorder_row_style_rules", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, sections, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeRowStyleSequence(tables, sections, columns, tableId, limit);
-      };
-      const before = await read();
-      const plan = planReorderRowStyleRules(before, orderedFormulas);
-      const result = { documentId: id, tableId };
-      if (!plan.changed) return { ...result, changed: false, persistedStyleVerified: true };
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native row-style sequence changed before reorder; reconcile first.");
-      }
-      try {
-        await this.uiActions.reorderRowStyleRules(
-          id, before.ownerRef, plan.refs!, plan.optionsJson!
-        );
-        const after = await read();
-        if (after.ownerRef !== before.ownerRef ||
-            !isDeepStrictEqual(after.rules, plan.rules) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Reordered native helper references or paired colors failed postconditions.");
-        }
-        return { ...result, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("reorder_row_style_rules",
-          "Native row-style reorder may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Change colors of one existing native raw-row conditional style by exact formula. */
-  async updateRowStyleRule(
-    documentIdOrUrl: string, tableId: string, input: ColumnStyleInput
-  ): Promise<unknown> {
-    return this.execute("update_row_style_rule", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, sections, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeRowStyleSequence(tables, sections, columns, tableId, limit);
-      };
-      const before = await read();
-      const plan = planExistingColumnStyleUpdate(
-        before, input.conditionFormula, input.style
-      );
-      const result = { documentId: id, tableId };
-      if (!plan.changed) {
-        return { ...result, changed: false, persistedStyleVerified: true };
-      }
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native row style changed before write; reconcile first.");
-      }
-      try {
-        await this.uiActions.updateRowStyleOptions(id, before.ownerRef, plan.widgetOptions!);
-        const after = await read();
-        const identities = (snapshot: typeof before) =>
-          snapshot.rules.map(rule => ({ helperRef: rule.helperRef, formula: rule.formula }));
-        if (after.ownerRef !== before.ownerRef ||
-            !isDeepStrictEqual(identities(after), identities(before)) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Native row style update did not preserve rule identities or options.");
-        }
-        return { ...result, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("update_row_style_rule",
-          "Native row-style update may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
-      }
-    });
-  }
-
-  /** Update only a unique native row-style formula helper, not raw-section options. */
-  async replaceRowStyleFormula(
-    documentIdOrUrl: string, tableId: string,
-    previousFormula: string, conditionFormula: string
-  ): Promise<unknown> {
-    return this.execute("replace_row_style_formula", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => {
-        const [tables, sections, columns] = await Promise.all([
-          this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
-        ]);
-        return readNativeRowStyleSequence(tables, sections, columns, tableId, limit);
-      };
-      const before = await read();
-      const plan = planExistingStyleFormulaReplacement(
-        before, previousFormula, conditionFormula
-      );
-      const result = { documentId: id, tableId };
-      if (!plan.changed) {
-        return { ...result, changed: false, persistedStyleVerified: true };
-      }
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native row-style state changed before formula write; reconcile first.");
-      }
-      try {
-        // One verified native helper UpdateRecord; never overwrite raw-section options.
-        await this.uiActions.updateColumnStyleFormula(id, plan.helperRef, conditionFormula);
-        const after = await read();
-        if (after.ownerRef !== before.ownerRef ||
-            !isDeepStrictEqual(after.options, before.options) ||
-            !isDeepStrictEqual(after.rules, plan.rules)) {
-          throw new Error("Native row-style formula or preserved rules differ from postconditions.");
-        }
-        return { ...result, changed: true, persistedStyleVerified: true,
-          styleRuleCount: after.rules.length };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("replace_row_style_formula",
-          "Native row-style formula effect may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+        return {...base,changed:true,persistedStyleVerified:true,
+          ...(plan.remove!==undefined?{remainingStyleRuleCount:expected.length}:
+            operation==="style_rules"&&before.sequence.rules.length<=1?{}:{styleRuleCount:expected.length})};
+      } catch {
+        // No private native error payload or helper identity leaves this adapter.
+        throw new SchemaWriteVerificationError(operation,"Native style effect may be partial or uncertain; inspect before retry.");
       }
     });
   }

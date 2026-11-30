@@ -6,11 +6,6 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ### Native conditional styles
 
-- Generalize differential ordered-rule transformations across native column,
-  raw-row and widget-field owners; keep existing contract compatibility until
-  a reviewed migration, eliminate duplicate execution paths, preserve opaque
-  neighbors and sibling options, prove exclusive helper ownership before
-  removal or formula changes, and verify native pre/postconditions.
 - Investigate and qualify bounded native calculation observations for selected
   rows and rule helpers using the current credential. Return only classified
   results (never unrelated cell values or arbitrary helper payloads), distinguish

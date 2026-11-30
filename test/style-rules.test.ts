@@ -448,3 +448,20 @@ test("Independent style projection retains ordered opaque neighbors and analyzes
   assert(!JSON.stringify(observed).includes("secret"));
   assert.throws(()=>readNativeColumnStyleSequence(tables,metadata,"Items","Name",20));
 });
+
+
+test("Differential style edits preserve unknown attributes and opaque neighbors", async () => {
+  const {planStyleMutation} = await import("../src/grist/styleRules.js");
+  const rules=[{helperRef:1,formula:"$Qty > 0",style:{fontBold:true,future:"opaque"}},
+    {helperRef:2,formula:"",style:{future:"neighbor"}},
+    {helperRef:3,formula:"$Qty < 0",style:{fontItalic:true}}];
+  const sequence={ownerRef:4,rules,options:{keep:true,rulesOptions:rules.map(rule=>rule.style)}};
+  const updated=planStyleMutation(sequence,{kind:"update",conditionFormula:"$Qty > 0",style:{textColor:"#112233"}});
+  assert.deepEqual(updated.rules[0]?.style,{fontBold:true,future:"opaque",textColor:"#112233"});
+  assert.deepEqual(updated.rules[1],rules[1]);
+  const moved=planStyleMutation(sequence,{kind:"move_before",conditionFormula:"$Qty < 0",beforeFormula:"$Qty > 0"});
+  assert.deepEqual(moved.rules,[rules[2],rules[0],rules[1]]);
+  const removed=planStyleMutation(sequence,{kind:"remove",conditionFormula:"$Qty > 0",confirmRemoveRule:true});
+  assert.deepEqual(removed.rules,rules.slice(1));
+  assert.equal(removed.remove,1);
+});
