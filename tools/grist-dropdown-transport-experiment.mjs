@@ -233,6 +233,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       ["POST",target.origin + "/api/docs/" + docId + "/apply"],
       ["GET",target.origin + "/api/docs/not-the-selected-doc"],
       ["GET",target.origin + "/test/login"],
+      ["GET",target.origin + "/api/docs/" + docId + "?aclAsUser=other"],
       ["GET","http://127.0.0.1:1/"]
     ];
     for (const [method,path] of forbidden) if (await status(method,path) !== 403) throw new Error("transport_http_negative_failed");
@@ -244,6 +245,19 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     url.searchParams.set("doc",docId);
     url.searchParams.set("clientId","0");
     url.searchParams.set("newClient","1");
+    for (const [parameter,value] of [["doc","not-the-selected-doc"],["newClient","0"],["clientId","other"],["user","other@example.invalid"]]) {
+      const bad = new URL(url);
+      bad.searchParams.set(parameter,value);
+      const rejected = await new Promise(resolve => {
+        const peer = new WebSocket(bad,{headers:{Host:target.host,Origin:target.origin},handshakeTimeout:5000});
+        peer.on("error",() => resolve(false));
+        peer.on("open",() => { peer.terminate(); resolve(false); });
+        peer.on("unexpected-response",(_req,res) => {
+          res.resume(); resolve(res.statusCode === 403); peer.terminate();
+        });
+      });
+      if (!rejected) throw new Error("transport_handshake_negative_failed");
+    }
     const client = new WebSocket(url,{headers:{Host:target.host,Origin:target.origin},handshakeTimeout:5000});
     const messages = [];
     let wake;
@@ -275,7 +289,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       const opened = await rpc(4,"openDoc",[docId,{}]);
       const fd = opened.data?.docFD;
       if (opened.error || !id(fd)) throw new Error("transport_native_open_failed");
-      for (const [reqId,method,args] of [[5,"applyUserActions",[fd,[["UpdateRecord",sourceTable,1,{}]]]],
+      for (const [reqId,method,args] of [[5,"applyUserActions",[fd,[["UpdateRecord",sourceTable,1,{Context:"SHOULD_NOT_WRITE"}]]]],
         [6,"fetchTable",[fd,"_grist_ACLRules"]],[7,"fetchTable",[fd+1,sourceTable]],
         [8,"getUsersForViewAs",[fd]],[9,"listActiveUserProfiles",[fd]],[10,"unknownMethod",[fd]]]) {
         if (!(await rpc(reqId,method,args)).error) throw new Error("transport_rpc_negative_failed");
@@ -284,6 +298,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     } finally { client.terminate(); }
   };
   return {local, probeHttp, probeRpc, report:() => ({...counts}), close:() => {
+    if (closed) return;
     closed = true;
     for (const peer of peers) peer.terminate();
     for (const socket of sockets) socket.destroy();
