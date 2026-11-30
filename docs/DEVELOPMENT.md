@@ -94,6 +94,7 @@ or run these mutating probes against a real user deployment.
 | Grist compatibility / `tools/authorization-qualification.ts` | Native API allow/deny and independently re-read effects for R/C/U/D across synthetic row-policy cases |
 | Grist compatibility / `tools/authorization-lock-qualification.ts` | Native API locking interleaving and stable-reference preservation on disposable Grist |
 | Grist compatibility / `tools/grist-linkkey-web-acceptance.ts` | independent headless-Chrome web-client qualification of native `user.LinkKey` row filtering, absent/wrong LinkKeys and positive matches on disposable documents across the Grist Community matrix |
+| Grist compatibility / `tools/grist-dropdown-web-acceptance.ts` | native Ref/RefList grid suggestions in two synthetic row contexts, field-option override, invalid predicate, readonly context and separate native API row access |
 | Application preservation / `tools/application-validation.ts` | existing human configuration/data, differing native grants, a second application shape and repeat execution on Grist Community 1.7.19 |
 
 Workflows run for relevant runtime/test/tool/dependency/workflow changes and can
@@ -170,6 +171,15 @@ remains UNKNOWN. The probe omits key values, URLs and browser response bodies.
 This scope covers native web row visibility and the exercised rendered-token
 check for the tested viewer, not a general confidentiality proof.
 API, widgets, anonymous visitors and published forms have their own scope.
+
+The native dropdown web probe uses the same disposable guard and browser harness.
+It checks the actual rendered autocomplete options for two distinct record
+contexts, with an always-eligible control candidate, for both Ref and RefList.
+A field override is tested separately from column options, as is a native
+predicate error. A viewer with a readable row is an unsupported editable-dropdown
+context, not evidence that every candidate is denied. Native API row access is
+observed separately. The probe does not qualify production credentials or Form
+candidate rendering and prints only fixed case identifiers and evidence statuses.
 
 The compatibility and preservation probes start a local Gia process, provision
 synthetic native state, perform bounded tools and independently inspect native
