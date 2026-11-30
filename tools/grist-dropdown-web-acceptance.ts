@@ -96,9 +96,6 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     const session = "/session/" + sessionId;
     const execute = (script: string, args: unknown[] = []) =>
       driverRequest(driverBase, "POST", session + "/execute/sync", {script, args});
-    const key = (value: string) => driverRequest(driverBase, "POST", session + "/actions", {
-      actions: [{type: "key", id: "keyboard", actions: [{type: "keyDown", value}, {type: "keyUp", value}]}]
-    });
     const login = async (email: string, name: string) => {
       const url = new URL("/test/login", baseUrl);
       url.searchParams.set("username", email);
@@ -111,7 +108,8 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         const element = await execute(`
           const path = location.pathname.split("/").map(decodeURIComponent);
           if (location.origin !== arguments[0] || !path.includes(arguments[1]) ||
-            path.at(-2) !== "p" || path.at(-1) !== arguments[4]) return null;
+            path.at(-2) !== "p" || path.at(-1) !== arguments[4] ||
+            window.gristDocPageModel?.currentDocId.get() !== arguments[5]) return null;
           const root = document.querySelector(".active_section");
           if (!root) return null;
           const index = name => {
@@ -125,19 +123,36 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           const row = [...root.querySelectorAll(".gridview_row")].find(row =>
             cells(row)[contextIndex]?.innerText.trim() === arguments[3]);
           return row ? cells(row)[targetIndex] ?? null : null;
-        `, [gridUrl.origin, routeId, column, context, String(section.fields.parentId)]).catch(() => undefined) as
+        `, [gridUrl.origin, routeId, column, context, String(section.fields.parentId), docId]).catch(() => undefined) as
           Record<string, unknown> | undefined;
         const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
         if (typeof id === "string") {
-          await driverRequest(driverBase, "POST", session + "/element/" + encodeURIComponent(id) + "/click", {});
-          for (let focus = 0; focus < 20; focus++) {
-            if (await execute('return document.activeElement?.classList.contains("copypaste") === true')) {
-              await key("\uE007"); // Enter opens the native cell editor.
-              return;
-            }
+          try {
+            // The native grid double-click handler activates its cell editor.
+            // Use a real WebDriver pointer action, not a synthetic DOM event.
+            await driverRequest(driverBase, "POST", session + "/actions", {
+              actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: [
+                {type: "pointerMove", duration: 0, origin: element, x: 0, y: 0},
+                {type: "pointerDown", button: 0}, {type: "pointerUp", button: 0},
+                {type: "pause", duration: 80},
+                {type: "pointerDown", button: 0}, {type: "pointerUp", button: 0}
+              ]}]
+            });
+          } catch {
+            console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_pointer_failed"}));
+            throw new Error("dropdown_grid_pointer_failed");
+          }
+          for (let attempt = 0; attempt < 30; attempt++) {
+            const active = await execute(`
+              const cell = arguments[0];
+              return cell?.isConnected && !!cell.querySelector(".active_cursor") &&
+                !!document.querySelector(".default_editor .test-widget-text-editor");
+            `, [element]).catch(() => false);
+            if (active) return;
             await delay(150);
           }
-          throw new Error("dropdown_grid_focus_unconfirmed");
+          console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_editor_unconfirmed"}));
+          throw new Error("dropdown_grid_editor_unconfirmed");
         }
         await delay(400);
       }
@@ -154,16 +169,34 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       throw new Error("dropdown_grid_context_unconfirmed");
     };
     const observe = async (): Promise<Menu | undefined> => {
-      for (let attempt = 0; attempt < 30; attempt++) {
+      // v1.7.16/17 predate the native search-text marker. Each case opens a
+      // freshly navigated blank reference editor; require stable rendered samples.
+      const legacy = version === "1.7.16" || version === "1.7.17";
+      let previous: Menu | undefined;
+      let stable = 0;
+      for (let attempt = 0; attempt < 40; attempt++) {
         const menu = await execute(`
-          const menu = document.querySelector('.test-autocomplete[data-ac-search-text=""]');
-          if (!menu || !menu.getClientRects().length) return null;
+          const editor = document.querySelector(".default_editor:not(.readonly_editor) .test-widget-text-editor");
+          const input = document.activeElement;
+          if (!editor?.contains(input) || input.value !== "") return null;
+          const menus = [...document.querySelectorAll(".test-autocomplete")].filter(el => el.getClientRects().length);
+          if (menus.length !== 1) return null;
+          const menu = menus[0];
+          if (!arguments[0] && menu.getAttribute("data-ac-search-text") !== "") return null;
           return {options: [...menu.querySelectorAll("li")].map(el => el.innerText.trim()).sort(),
             message: menu.querySelector(".test-autocomplete-no-items-message")?.innerText.trim() ?? ""};
-        `).catch(() => undefined) as Menu | undefined;
-        if (menu && (menu.options.length || menu.message)) return menu;
+        `, [legacy]).catch(() => undefined) as Menu | undefined;
+        if (menu && (menu.options.length || menu.message)) {
+          stable = previous && isDeepStrictEqual(previous, menu) ? stable + 1 : 1;
+          if (stable >= 3) return menu;
+          previous = menu;
+        } else {
+          previous = undefined;
+          stable = 0;
+        }
         await delay(250);
       }
+      console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_menu_unconfirmed"}));
       return undefined;
     };
     const qualify = async (id: string, column: string, context: string, expected: string[], error = false) => {
@@ -210,8 +243,15 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await login(viewerEmail, "Dropdown Viewer");
       // A viewer may read the row, but no editable RefList autocomplete should be available.
       const opened = await openEditor("Multiple", contexts[0]!).then(() => true).catch(() => false);
-      const readOnlyMenu = opened ? await observe() : undefined;
-      const unsupported = opened && !readOnlyMenu;
+      const readOnlyMenu = opened && await execute(`
+        return [...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
+      `).catch(() => false);
+      const readonlyEditor = opened && await execute(`
+        const editor = document.querySelector(".default_editor.readonly_editor .test-widget-text-editor");
+        return !!editor?.getClientRects().length &&
+          ![...document.querySelectorAll(".test-autocomplete")].some(el => el.getClientRects().length);
+      `).catch(() => false);
+      const unsupported = readonlyEditor && !readOnlyMenu;
       console.log(JSON.stringify({version, surface: "web", scope, id: "readonly-context",
         status: unsupported ? "UNSUPPORTED" : readOnlyMenu ? "FAIL" : "UNKNOWN"}));
       if (!unsupported) process.exitCode = 1;

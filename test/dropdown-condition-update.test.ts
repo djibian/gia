@@ -44,6 +44,33 @@ test("existing Ref predicate reuses closed native compiler and exact Grist opera
   assert.equal(resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor", null), null);
 });
 
+test("record/choice equality is closed over compatible scalar types and same-target references", () => {
+  const request = { kind: "choice_field_equals_record" as const, choiceColumnId: "Operand", recordColumnId: "Operand" };
+  const schema = (left: string, right: string) => ({ tables: [
+    { ...placements, columns: [...placements.columns, column("Operand", 15, right)] },
+    { ...mentors, columns: [...mentors.columns, column("Operand", 23, left)] }, classes
+  ] });
+  for (const [left, right] of [
+    ["Text", "Choice"], ["Choice", "Text"], ["Int", "Numeric"], ["Numeric", "Int"],
+    ["Bool", "Bool"], ["Date", "Date"], ["Ref:Classes", "Ref:Classes"]
+  ]) {
+    const actual = resolveExistingDropdownCondition(schema(left!, right!), "Placements", "ActiveMentor", request);
+    assert.equal(actual?.text, "choice.Operand == $Operand");
+    assert.deepEqual(JSON.parse(actual!.parsed), ["Eq", ["Attr", ["Name", "choice"], "Operand"],
+      ["Attr", ["Name", "rec"], "Operand"]]);
+  }
+  for (const [left, right] of [
+    ["Text", "Int"], ["Bool", "Numeric"], ["Date", "Int"], ["Any", "Any"],
+    ["ChoiceList", "ChoiceList"], ["RefList:Classes", "RefList:Classes"],
+    ["Ref:Classes", "Ref:Mentors"]
+  ]) {
+    assert.throws(() => resolveExistingDropdownCondition(schema(left!, right!), "Placements", "ActiveMentor", request),
+      /compatible scalar or same-target Ref/);
+  }
+  assert.throws(() => resolveExistingDropdownCondition(schema("Text", "Text"), "Placements", "ActiveMentor",
+    { ...request, kind: "choice_field_equals_record_ref" }), /same table/);
+});
+
 test("bounded Boolean dropdown composition validates each leaf and matches native AST shape", () => {
   const literal = { kind: "choice_field_equals_literal" as const, choiceColumnId: "Status", value: "actif" };
   const ref = { kind: "choice_field_equals_record_ref" as const, choiceColumnId: "Class", recordColumnId: "Class" };
