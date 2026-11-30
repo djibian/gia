@@ -237,10 +237,15 @@ Uncertain effects must be reconciled without blind retries.
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
 column, reusing the same closed leaves and Boolean composition supported by configured-column
 creation. `condition:null` clears the predicate. The operation validates the
-reference operands against fresh expanded schema, preserves all other native
-`widgetOptions`, refuses malformed existing native predicates, verifies the
-complete persisted options, and returns a no-op for identical requested state.
-It does not accept arbitrary expressions or establish Form visibility/ACL rights.
+reference operands and reads native column options from the same bounded expanded
+schema. It refuses malformed existing native predicates and returns a no-op for
+identical requested state. Before any actual write it rechecks the visible schema
+and complete target options, refusing detected stale state. It preserves all
+other native `widgetOptions` and verifies the persisted options and unchanged
+visible schema (including native identities) after submission. This is detection
+and read-back, not an atomic compare-and-set against other writers; reconcile
+uncertain effects before retrying. It does not accept arbitrary expressions or
+establish Form visibility/ACL rights.
 
 `grist_change_structure(action="style_rules")` creates or replaces one native
 column conditional-format rule on a column with zero/one rule. With **multiple**

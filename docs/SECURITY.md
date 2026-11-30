@@ -251,10 +251,13 @@ An uncertain post-state must not be blindly retried. Questions exclude
 link-bearing text, and Form publication/ACL behavior is not implied.
 
 Reference-dropdown condition updates accept only the contract's validated typed
-leaves, bounded Boolean composition or explicit removal on an existing Ref/RefList column. The compiler is shared
-with column creation. The mutation refuses malformed native state, preserves
-untargeted options, verifies the complete post-read state, and does not claim
-that dropdown filtering is an authorization boundary.
+leaves, bounded Boolean composition or explicit removal on an existing Ref/RefList
+column. The compiler is shared with column creation. The mutation refuses malformed
+native state, checks the visible native schema and complete target options again
+before submission, preserves untargeted options, and verifies visible schema
+identities and complete persisted options on read-back. Detected stale state
+refuses the write; this is not atomic CAS, and uncertain effects must be reconciled.
+Dropdown filtering is not an authorization boundary.
 
 Native conditional-format changes require doc.schema:write and target only one
 verified public column. Formula text is a Grist column formula, not an ACL

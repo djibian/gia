@@ -15,8 +15,7 @@ behavioral oracle. The remaining finite work is:
   identifiers protected.
 - Transform: extend the existing typed compiler with compatible record/choice
   comparisons where useful, verified against native parsing; preserve unrelated
-  options, opaque state and current
-  authorization. Add explicit stale-state handling without claiming atomicity.
+  options, opaque state and current authorization.
 - Qualify: investigate the native selection channel on the supported Grist
   versions, then expose bounded current-credential observations through an
   existing MCP tool. Distinguish actual candidate visibility from persisted
