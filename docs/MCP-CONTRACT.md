@@ -640,18 +640,27 @@ access has changed or retry uncertain mutations to accelerate propagation.
 
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
-For reconstructing supported conditional formatting, use
-`grist_inspect(action="style_rules", documentId, tableId, columnId?)`.
-A stable column ID selects its native column styles; omitting it selects the
-native raw-table row styles, not arbitrary widget overrides. Fresh native
-Owner proof and `doc:read` are required before reading private helper metadata.
-The result contains ordered `rules:[{conditionFormula,style}]`, the stable
-target and persisted verification, never private native refs or unrelated
-options. The same bounded native sequence reader used for mutations refuses
-unknown, malformed or truncated metadata. Missing owner metadata, unconfigured
-rules and oversized formulas fail closed; an explicitly empty native sequence
-returns an empty list. This is ordinary Grist Python formula metadata, not ACL
-inspection, a rendering assertion or a new mutation authority.
+For reconstructing conditional formatting, use
+`grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?)`.
+A stable column ID selects its native column styles; omitting both selectors
+selects native raw-table row styles. A widget ID together with a stable column
+ID selects the unique native section field, with its own persisted rule
+sequence and `source:"column"|"field"|"unknown"`. Empty persisted field
+options select common column options; in that case `inherited` contains the
+column observation separately. This does not observe a transient client
+column transform. Fresh native Owner proof and `doc:read` are required.
+The ordered projection contains bounded ordinary Grist Python formulas and
+recognized style attributes, never private native refs or unrelated options.
+Inspection is independent of mutation support: opaque or incomplete individual
+rules retain their position and recognizable parts with `status:"protected"`.
+Unknown whole-list structure or incomplete paired state yields
+`persistedStyleVerified:false` and `status:"incomplete"`; at most twenty
+entries are projected, with total count and truncation indicated when relevant.
+Missing required owner metadata or ambiguous/truncated metadata snapshots
+fail closed. `includeDependencies:true` adds advisory lexical reference
+analysis through the existing formula inspector, not a complete native
+dependency graph or a Python evaluator. No inspection result attests
+calculated matches, rendered appearance or new mutation authority.
 
 Expanded column discovery (`grist_discover(columns)` and
 `grist_discover(tables, expandColumns=true)`) reports

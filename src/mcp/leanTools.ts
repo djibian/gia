@@ -816,7 +816,9 @@ export function registerLeanTools(
             action: z.literal("style_rules"),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
-            columnId: columnIdSchema.optional()
+            columnId: columnIdSchema.optional(),
+            widgetId: positiveIdSchema.optional(),
+            includeDependencies: z.boolean().optional()
           })
           .strict(),
         z
@@ -842,7 +844,7 @@ export function registerLeanTools(
             );
           case "style_rules":
             return textResult(await grist.inspectStyleRules(
-              input.documentId, input.tableId, input.columnId
+              input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies
             ));
           case "access_rules":
             return textResult(await grist.inspectAccessRules(

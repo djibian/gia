@@ -3898,6 +3898,41 @@ async function run(): Promise<void> {
       {conditionFormula:"$Qty >= 10",style:newOptions.rulesOptions[0]},
       {conditionFormula:"$Qty < 0",style:newOptions.rulesOptions[1]}
     ]), "native_style_inspection_lost_pair_or_order");
+    const fieldStyleFixture = await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method: "POST",
+      body: JSON.stringify([["AddEmptyRule", TABLE_ID, formField.id, null]])
+    }) as {retValues: Array<{colRef: number}>};
+    const localStyleRef = fieldStyleFixture.retValues[0]?.colRef;
+    assert(typeof localStyleRef === "number", "native_field_style_helper_missing");
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method: "POST",
+      body: JSON.stringify([
+        ["UpdateRecord", "_grist_Tables_column", localStyleRef, {formula:"$Qty < 1"}],
+        ["UpdateRecord", "_grist_Views_section_field", formField.id, {
+          widgetOptions:JSON.stringify({...persistedFieldOptions,rulesOptions:[{fontItalic:true}]})
+        }]
+      ])
+    });
+    const fieldStyle = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
+      action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,
+      includeDependencies:true
+    }), "native_field_style_inspection");
+    assert(fieldStyle.source === "field" && fieldStyle.persistedStyleVerified === true &&
+      Array.isArray(fieldStyle.rules) && fieldStyle.rules.length === 1 &&
+      fieldStyle.rules[0]?.conditionFormula === "$Qty < 1" &&
+      isDeepStrictEqual(fieldStyle.rules[0]?.style,{fontItalic:true}),
+      "native_field_style_inspection_not_verified");
+    // Restore the synthetic fixture before the existing preservation checks.
+    const localColumns = await gristApi(gristBaseUrl, apiKey,
+      `${docPath}/tables/_grist_Tables_column/records?hidden=true`) as MetaRecords;
+    const localHelper = localColumns.records.find(row => row.id === localStyleRef);
+    assert(typeof localHelper?.fields.colId === "string", "native_field_style_helper_identity_missing");
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method:"POST",body:JSON.stringify([
+        ["UpdateRecord","_grist_Views_section_field",formField.id,{widgetOptions:JSON.stringify(persistedFieldOptions)}],
+        ["RemoveColumn",TABLE_ID,localHelper.fields.colId]
+      ])
+    });
     const repeatedAppend = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "append_style_rule", documentId, tableId: TABLE_ID, columnId: "Name",
       conditionFormula: "$Qty < 0", style: { fillColor: "#ABCDEF" }

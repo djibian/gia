@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { FormulaInspector } from "./formulaInspector.js";
 
 type JsonRecord = Record<string, unknown>;
 const MAX_OPTIONS = 16_384;
@@ -118,65 +119,177 @@ export function projectNativeStyleSequence(sequence: NativeStyleSequence) {
   }));
 }
 
-/** Native _grist_Tables_column rules and rulesOptions are paired in order. */
-export function readNativeColumnStyleSequence(
-  tableResponse: unknown, columnResponse: unknown,
-  tableId: string, columnId: string, limit: number, requireExplicitOwnerMetadata = false
-): NativeStyleSequence {
-  if (!IDENTIFIER.test(tableId) || !IDENTIFIER.test(columnId) ||
-      columnId.startsWith("gristHelper_")) {
+type StyleOwner = {
+  ref: number;
+  fields: JsonRecord;
+  optionsKey: "widgetOptions" | "options";
+  tableRef: number;
+  helperName: RegExp;
+  columns: ReturnType<typeof nativeRows>;
+};
+const CELL_HELPER = /^gristHelper_ConditionalRule\d*$/;
+const ROW_HELPER = /^gristHelper_RowConditionalRule\d*$/;
+
+function resolveStyleOwners(
+  tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
+  fieldResponse: unknown, tableId: string, columnId: string | undefined,
+  widgetId: number | undefined, limit: number
+): { owner: StyleOwner; column?: StyleOwner; tables: ReturnType<typeof nativeRows> } {
+  if (!IDENTIFIER.test(tableId) || (columnId !== undefined &&
+      (!IDENTIFIER.test(columnId) || columnId.startsWith("gristHelper_")))) {
     throw new Error("Style target requires stable public table and column IDs.");
   }
-  const tables = nativeRows(tableResponse, "Table", limit);
-  const matchingTables = tables.filter(row => row.fields.tableId === tableId);
-  if (matchingTables.length !== 1) throw new Error("Style table identity missing or ambiguous.");
-  const tableRef = matchingTables[0]!.id;
-  const columns = nativeRows(columnResponse, "Column", limit);
-  const matches = columns.filter(row =>
-    row.fields.parentId === tableRef && row.fields.colId === columnId);
-  if (matches.length !== 1) throw new Error("Style column identity missing or ambiguous.");
-  const target = matches[0]!;
-  if (requireExplicitOwnerMetadata && (!Object.hasOwn(target.fields, "rules") ||
-      !Object.hasOwn(target.fields, "widgetOptions"))) {
-    throw new Error("Native column style metadata incomplete.");
-  }
-  return readVerifiedStyleSequence(
-    target.id, target.fields.rules, target.fields.widgetOptions,
-    columns, tableRef, /^gristHelper_ConditionalRule\d*$/
-  );
-}
-
-/** Row formatting belongs to the table's native raw view section, not its visible grid widgets. */
-export function readNativeRowStyleSequence(
-  tableResponse: unknown, sectionResponse: unknown, columnResponse: unknown,
-  tableId: string, limit: number, requireExplicitOwnerMetadata = false
-): NativeStyleSequence {
-  if (!IDENTIFIER.test(tableId) || tableId.startsWith("_")) {
-    throw new Error("Row style target requires a stable public table ID.");
+  if (widgetId !== undefined && (columnId === undefined ||
+      !Number.isSafeInteger(widgetId) || widgetId < 1)) {
+    throw new Error("A widget style target requires a stable column and widget ID.");
   }
   const tables = nativeRows(tableResponse, "Table", limit);
   const matches = tables.filter(row => row.fields.tableId === tableId);
-  if (matches.length !== 1) throw new Error("Row style table identity missing or ambiguous.");
+  if (matches.length !== 1) throw new Error("Style table identity missing or ambiguous.");
   const table = matches[0]!;
+  const columns = nativeRows(columnResponse, "Column", limit);
+  const makeOwner = (row: typeof table, optionsKey: StyleOwner["optionsKey"], helperName: RegExp): StyleOwner =>
+    ({ref: row.id, fields: row.fields, optionsKey, helperName, columns, tableRef: table.id});
+  if (columnId !== undefined) {
+    const matches = columns.filter(row => row.fields.parentId === table.id && row.fields.colId === columnId);
+    if (matches.length !== 1) throw new Error("Style column identity missing or ambiguous.");
+    const column = makeOwner(matches[0]!, "widgetOptions", CELL_HELPER);
+    if (widgetId === undefined) return {owner: column, tables};
+    const sections = nativeRows(sectionResponse, "Section", limit);
+    const section = sections.find(row => row.id === widgetId && row.fields.tableRef === table.id);
+    if (!section || typeof section.fields.parentId !== "number" || section.fields.parentId < 1 ||
+        widgetId === table.fields.rawViewSectionRef) {
+      throw new Error("Native style widget identity missing or ambiguous.");
+    }
+    const fields = nativeRows(fieldResponse, "Field", limit);
+    const matchesField = fields.filter(row => row.fields.parentId === widgetId && row.fields.colRef === column.ref);
+    if (matchesField.length !== 1) throw new Error("Native style field identity missing or ambiguous.");
+    return {owner: makeOwner(matchesField[0]!, "widgetOptions", CELL_HELPER), column, tables};
+  }
   const rawRef = table.fields.rawViewSectionRef;
   if (typeof rawRef !== "number" || !Number.isInteger(rawRef) || rawRef < 1) {
     throw new Error("Native raw view section is unavailable.");
   }
   const sections = nativeRows(sectionResponse, "Section", limit);
-  const owners = sections.filter(row => row.id === rawRef && row.fields.tableRef === table.id);
-  if (owners.length !== 1) throw new Error("Native raw view section is missing or ambiguous.");
-  const owner = owners[0]!;
-  if (requireExplicitOwnerMetadata && (!Object.hasOwn(owner.fields, "rules") ||
-      !Object.hasOwn(owner.fields, "options"))) {
-    throw new Error("Native row style metadata incomplete.");
-  }
-  return readVerifiedStyleSequence(
-    owner.id, owner.fields.rules, owner.fields.options,
-    nativeRows(columnResponse, "Column", limit), table.id,
-    /^gristHelper_RowConditionalRule\d*$/
-  );
+  const section = sections.find(row => row.id === rawRef && row.fields.tableRef === table.id);
+  if (!section) throw new Error("Native raw view section is missing or ambiguous.");
+  return {owner: makeOwner(section, "options", ROW_HELPER), tables};
 }
 
+function requireStyleOwnerMetadata(owner: StyleOwner): void {
+  if (!Object.hasOwn(owner.fields, "rules") || !Object.hasOwn(owner.fields, owner.optionsKey)) {
+    throw new Error("Native style owner metadata incomplete.");
+  }
+}
+
+function verifiedOwnerSequence(owner: StyleOwner, requireExplicitOwnerMetadata: boolean): NativeStyleSequence {
+  if (requireExplicitOwnerMetadata) requireStyleOwnerMetadata(owner);
+  return readVerifiedStyleSequence(owner.ref, owner.fields.rules, owner.fields[owner.optionsKey],
+    owner.columns, owner.tableRef, owner.helperName);
+}
+
+/** Native column and raw-section writers retain the existing strict mutation boundary. */
+export function readNativeColumnStyleSequence(
+  tableResponse: unknown, columnResponse: unknown,
+  tableId: string, columnId: string, limit: number, requireExplicitOwnerMetadata = false
+): NativeStyleSequence {
+  return verifiedOwnerSequence(resolveStyleOwners(tableResponse, columnResponse, undefined,
+    undefined, tableId, columnId, undefined, limit).owner, requireExplicitOwnerMetadata);
+}
+
+export function readNativeRowStyleSequence(
+  tableResponse: unknown, sectionResponse: unknown, columnResponse: unknown,
+  tableId: string, limit: number, requireExplicitOwnerMetadata = false
+): NativeStyleSequence {
+  return verifiedOwnerSequence(resolveStyleOwners(tableResponse, columnResponse, sectionResponse,
+    undefined, tableId, undefined, undefined, limit).owner, requireExplicitOwnerMetadata);
+}
+
+const MAX_INSPECTED_STYLE_RULES = 20;
+const FONT_STYLE_KEYS = new Set(["fontBold", "fontItalic", "fontUnderline", "fontStrikethrough"]);
+
+/** A read projection is intentionally independent of the writable subset.
+ * Unknown helper identities, option keys and values never cross the boundary. */
+function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unknown) {
+  requireStyleOwnerMetadata(owner);
+  const rawRules = owner.fields.rules;
+  const refs = rawRules === null || rawRules === undefined ? [] :
+    Array.isArray(rawRules) && rawRules[0] === "L" ? rawRules.slice(1) : undefined;
+  if (!refs) return {rules: [], persistedStyleVerified: false, status: "incomplete" as const};
+  let rawStyles: unknown;
+  let optionsReadable = true;
+  try { rawStyles = parseOptions(owner.fields[owner.optionsKey]).rulesOptions; }
+  catch { optionsReadable = false; }
+  const styles = Array.isArray(rawStyles) ? rawStyles : undefined;
+  const paired = optionsReadable && (styles ? styles.length === refs.length : rawStyles === undefined && refs.length === 0);
+  let complete = paired && refs.length <= MAX_INSPECTED_STYLE_RULES;
+  const seen = new Set<unknown>();
+  const rules = refs.slice(0, MAX_INSPECTED_STYLE_RULES).map((ref, index) => {
+    const helper = owner.columns.find(row => row.id === ref);
+    const formula = helper?.fields.formula;
+    const validFormula = typeof ref === "number" && Number.isSafeInteger(ref) && ref > 0 &&
+      helper?.fields.parentId === owner.tableRef && typeof helper.fields.colId === "string" &&
+      owner.helperName.test(helper.fields.colId) && helper.fields.type === "Any" &&
+      helper.fields.isFormula === true && typeof formula === "string" &&
+      !!formula.trim() && formula.length <= MAX_FORMULA && !formula.includes("\0");
+    const rawStyle = object(styles?.[index]);
+    const style: JsonRecord = {};
+    if (rawStyle) {
+      for (const [key, value] of Object.entries(rawStyle)) {
+        if ((FONT_STYLE_KEYS.has(key) && typeof value === "boolean") ||
+            ((key === "fillColor" || key === "textColor") && typeof value === "string" && COLOR.test(value))) {
+          style[key] = value;
+        }
+      }
+    }
+    const duplicate = seen.has(ref);
+    seen.add(ref);
+    const verified = validFormula && !!rawStyle && Object.keys(style).length > 0 &&
+      Object.keys(style).length === Object.keys(rawStyle).length && !duplicate;
+    if (!verified) complete = false;
+    return {
+      ...(validFormula ? {conditionFormula: formula, ...(analyze ? {dependencyAnalysis: analyze(formula as string)} : {})} : {}),
+      ...(rawStyle ? {style} : {}),
+      ...(!verified ? {status: "protected" as const} : {})
+    };
+  });
+  return {rules, persistedStyleVerified: complete,
+    ...(!complete ? {status: "incomplete" as const, ruleCount: refs.length} : {}),
+    ...(refs.length > MAX_INSPECTED_STYLE_RULES ? {truncated: true as const} : {})};
+}
+
+export function inspectNativeStyleRules(
+  tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
+  fieldResponse: unknown, tableId: string, columnId: string | undefined,
+  widgetId: number | undefined, limit: number, includeDependencies = false
+) {
+  const {owner, column, tables} = resolveStyleOwners(tableResponse, columnResponse,
+    sectionResponse, fieldResponse, tableId, columnId, widgetId, limit);
+  const inspector = new FormulaInspector();
+  // Only public stable schema identities enter the advisory lexical inspector.
+  const schema = includeDependencies ? tables.flatMap(table => {
+    const id = table.fields.tableId;
+    if (typeof id !== "string" || !IDENTIFIER.test(id)) return [];
+    return [{id, columns: owner.columns.flatMap(row => {
+      const colId = row.fields.colId, type = row.fields.type;
+      return row.fields.parentId === table.id && typeof colId === "string" &&
+        IDENTIFIER.test(colId) && !colId.startsWith("gristHelper_") &&
+        typeof type === "string" && /^[A-Za-z][A-Za-z0-9_]*(?::[A-Za-z][A-Za-z0-9_]*)?$/.test(type)
+        ? [{id: colId, type}] : [];
+    })}];
+  }) : [];
+  const analyze = includeDependencies ? (formula: string) =>
+    inspector.inspect(formula, schema.find(table => table.id === tableId)?.columns ?? [], schema) : undefined;
+  const observation = observeStyleOwner(owner, analyze);
+  if (!column) return observation;
+  // Grist uses the column options when the field's persisted options are empty.
+  // This is a persisted source, not a claim about a transient client transform.
+  const raw = owner.fields.widgetOptions;
+  const source = raw === "" || raw === null ? "column" :
+    typeof raw === "string" ? "field" : "unknown";
+  return {...observation, source,
+    ...(source === "column" ? {inherited: observeStyleOwner(column, analyze)} : {})};
+}
 
 /** Reorder existing raw-table styles only; formula is an exact stable selector.
  * Pair helper refs with colors so priority changes cannot silently swap styling. */
@@ -280,28 +393,8 @@ export function exclusiveNativeColumnStyleHelper(
 }
 
 
-/** Delete exactly one complete unique raw-row style, preserving sibling pairs. */
-export function planRemoveRowStyleRule(
-  sequence: NativeStyleSequence, conditionFormula: string
-): {helperRef: number; remainingRules: NativeStyleSequence["rules"];
-    options: JsonRecord; optionsJson: string} {
-  if (typeof conditionFormula !== "string" || !conditionFormula.trim() ||
-      conditionFormula.length > MAX_FORMULA || conditionFormula.includes("\0") ||
-      sequence.rules.length < 1 || sequence.rules.length > MAX_CONDITIONAL_STYLE_RULES ||
-      new Set(sequence.rules.map(rule => rule.helperRef)).size !== sequence.rules.length ||
-      new Set(sequence.rules.map(rule => rule.formula)).size !== sequence.rules.length ||
-      sequence.rules.some(rule => !rule.formula.trim() || !Object.keys(rule.style).length)) {
-    throw new Error("Raw-row style deletion requires one to eight complete unique rules.");
-  }
-  const matches = sequence.rules.filter(rule => rule.formula === conditionFormula);
-  if (matches.length !== 1) throw new Error("Selected raw-row style formula is absent or ambiguous.");
-  const helperRef = matches[0]!.helperRef;
-  const remainingRules = sequence.rules.filter(rule => rule.helperRef !== helperRef);
-  const options = {...sequence.options, rulesOptions: remainingRules.map(rule => rule.style)};
-  const optionsJson = JSON.stringify(options);
-  if (optionsJson.length > MAX_OPTIONS) throw new Error("Remaining row styles exceed native bounds.");
-  return {helperRef, remainingRules, options, optionsJson};
-}
+/** Column and raw-row owners share the paired removal planner. */
+export const planRemoveRowStyleRule = planRemoveColumnStyleRule;
 
 /** Verify a raw-section helper is exclusively owned before native RemoveColumn.
  * Unknown, shared or incomplete section/field/column owners fail closed. */

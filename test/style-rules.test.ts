@@ -443,3 +443,25 @@ test("Deleting one native column style preserves sibling colors and rejects shar
     columns, sections, { records: [{ id: 5, fields: { rules: "opaque" } }] },
     4, 6, 20));
 });
+
+
+test("Independent style projection retains ordered opaque neighbors and analyzes known formulas", async () => {
+  const {inspectNativeStyleRules} = await import("../src/grist/styleRules.js");
+  const metadata = {records:[
+    {id:4,fields:{parentId:1,colId:"Name",type:"Text",rules:["L",6,7,8],
+      widgetOptions:'{"rulesOptions":[{"fillColor":"#112233"},{"future":"secret"},{"fontItalic":true}]}'}},
+    {id:5,fields:{parentId:1,colId:"Qty",type:"Int"}},
+    {id:6,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Qty > 0"}},
+    {id:8,fields:{parentId:1,colId:"gristHelper_ConditionalRule2",type:"Any",isFormula:true,formula:"$Qty < 0"}}
+  ]};
+  const observed = inspectNativeStyleRules(tables,metadata,undefined,undefined,"Items","Name",undefined,20,true);
+  assert.equal(observed.persistedStyleVerified,false);
+  assert.equal(observed.rules.length,3);
+  assert.equal(observed.rules[0]?.conditionFormula,"$Qty > 0");
+  assert.deepEqual(observed.rules[0]?.style,{fillColor:"#112233"});
+  assert.deepEqual(observed.rules[1],{style:{},status:"protected"});
+  assert.deepEqual(observed.rules[2]?.style,{fontItalic:true});
+  assert.match(JSON.stringify(observed.rules[0]?.dependencyAnalysis),/"status":"ok"/);
+  assert(!JSON.stringify(observed).includes("secret"));
+  assert.throws(()=>readNativeColumnStyleSequence(tables,metadata,"Items","Name",20));
+});

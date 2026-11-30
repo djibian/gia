@@ -88,7 +88,7 @@ import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
 import { planColumnStyle, readNativeColumnStyleSequence, readNativeRowStyleSequence,
-  projectNativeStyleSequence,
+  inspectNativeStyleRules,
   planAppendColumnStyleRule, planExistingColumnStyleUpdate,
   planExistingStyleFormulaReplacement, planReorderRowStyleRules, planReorderColumnStyleRules,
   planRemoveColumnStyleRule, exclusiveNativeColumnStyleHelper,
@@ -423,7 +423,8 @@ export class AuthorizedGristService {
   }
 
   async inspectStyleRules(
-    documentIdOrUrl: string, tableId: string, columnId?: string
+    documentIdOrUrl: string, tableId: string, columnId?: string,
+    widgetId?: number, includeDependencies = false
   ): Promise<unknown> {
     return this.execute("inspect_style_rules", documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
@@ -435,16 +436,19 @@ export class AuthorizedGristService {
         this.inner.queryRecords(id, "_grist_Tables", { hidden: true, limit }),
         this.inner.queryRecords(id, "_grist_Tables_column", { hidden: true, limit })
       ]);
-      const sequence = columnId !== undefined
-        ? readNativeColumnStyleSequence(tables, columns, tableId, columnId, limit, true)
-        : readNativeRowStyleSequence(tables,
-          await this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }),
-          columns, tableId, limit, true);
+      const [sections, fields] = await Promise.all([
+        columnId === undefined || widgetId !== undefined
+          ? this.inner.queryRecords(id, "_grist_Views_section", { hidden: true, limit }) : undefined,
+        widgetId !== undefined
+          ? this.inner.queryRecords(id, "_grist_Views_section_field", { hidden: true, limit }) : undefined
+      ]);
+      const observation = inspectNativeStyleRules(tables, columns, sections, fields,
+        tableId, columnId, widgetId, limit, includeDependencies);
       return {
         documentId: id, tableId,
-        ...(columnId !== undefined ? { columnId, scope: "column" } : { scope: "raw_row" }),
-        rules: projectNativeStyleSequence(sequence),
-        persistedStyleVerified: true
+        ...(widgetId !== undefined ? {columnId, widgetId, scope: "field"} :
+          columnId !== undefined ? {columnId, scope: "column"} : {scope: "raw_row"}),
+        ...observation
       };
     });
   }
