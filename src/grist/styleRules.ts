@@ -106,19 +106,6 @@ function readVerifiedStyleSequence(
 }
 
 
-/** Project only ordinary configured conditions and their ordered styles.
- * Native references and unrelated options never leave the adapter. */
-export function projectNativeStyleSequence(sequence: NativeStyleSequence) {
-  if (sequence.rules.some(rule => !rule.formula.trim() ||
-      rule.formula.length > MAX_FORMULA || rule.formula.includes("\0") ||
-      !Object.keys(rule.style).length)) {
-    throw new Error("Native conditional style sequence is incomplete or exceeds the supported bound.");
-  }
-  return sequence.rules.map(rule => ({
-    conditionFormula: rule.formula, style: rule.style
-  }));
-}
-
 type StyleOwner = {
   ref: number;
   fields: JsonRecord;
