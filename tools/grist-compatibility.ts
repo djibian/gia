@@ -2934,7 +2934,7 @@ async function run(): Promise<void> {
     await createFixtureTable("Classes", [columnOf("Name", "Text")]);
     await createFixtureTable("Mentors", [columnOf("Status", "Text"), columnOf("Class", "Ref:Classes")]);
     await createFixtureTable("Placements", [columnOf("Class", "Ref:Classes"),
-      columnOf("Eligible", "RefList:Mentors"), columnOf("Oracle", "Ref:Mentors")]);
+      columnOf("Eligible", "RefList:Mentors"), columnOf("Oracle", "Ref:Mentors"), columnOf("Status", "Text")]);
     await createFixtureTable("CompatChoices", [
       columnOf("Status", "Choice"), columnOf("Tags", "ChoiceList")
     ]);
@@ -3103,6 +3103,9 @@ async function run(): Promise<void> {
         } },
         { ...columnOf("EligibleMentors", "RefList:Mentors"), configuration: {
           dropdownCondition: { kind: "choice_id_in_record_reflist", recordColumnId: "Eligible" }
+        } },
+        { ...columnOf("StatusMentor", "Ref:Mentors"), configuration: {
+          dropdownCondition: { kind: "choice_field_equals_record", choiceColumnId: "Status", recordColumnId: "Status" }
         } }
       ]
     };
@@ -3234,13 +3237,14 @@ async function run(): Promise<void> {
     const nativeColumns = await gristApi(gristBaseUrl, apiKey, columnPath) as {
       columns: Array<{ id: string; fields: { colRef: number; widgetOptions: string } }>;
     };
-    assert(nativeColumns.columns.length === 6, "configured_columns_replay_changed_count");
+    assert(nativeColumns.columns.length === 8, "configured_columns_replay_changed_count");
     const oracle = nativeColumns.columns.find(column => column.id === "Oracle");
     assert(oracle, "configured_native_parser_oracle_missing");
     for (const [id, text] of [
       ["ActiveMentor", 'choice.Status == "validé"'],
       ["ClassMentor", "choice.Class == $Class"],
-      ["EligibleMentors", "choice.id in $Eligible"]
+      ["EligibleMentors", "choice.id in $Eligible"],
+      ["StatusMentor", "choice.Status == $Status"]
     ]) {
       const created = nativeColumns.columns.find(column => column.id === id);
       assert(created, "configured_dropdown_column_missing");
@@ -3311,6 +3315,7 @@ async function run(): Promise<void> {
     for (const kind of ["all", "any"]) {
       const composition = { ...conditionRequest, condition: {kind, conditions: [
         {kind: "choice_field_equals_record_ref", choiceColumnId: "Class", recordColumnId: "Class"},
+        {kind: "choice_field_equals_record", choiceColumnId: "Status", recordColumnId: "Status"},
         {kind: "not", condition: {kind: "choice_field_equals_literal", choiceColumnId: "Status", value: "actif"}}
       ]} };
       const composite = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", composition),
