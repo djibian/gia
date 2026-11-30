@@ -48,6 +48,7 @@ const OPERATION_CAPABILITIES = new Map<string, GristCapability>([
   ["delete_columns", "doc.schema:write"],
   ["inspect_access_rules", "doc:read"],
   ["inspect_style_rules", "doc:read"],
+  ["inspect_column_formula", "doc:read"],
   ["inspect_document", "doc:read"],
   ["get_pages", "doc:read"],
   ["get_page_widgets", "doc:read"],

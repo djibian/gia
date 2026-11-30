@@ -4,7 +4,25 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native column calculation logic
+
+- Extend differential mutation and deterministic reconciliation of ordinary
+  calculated and trigger formulas to supported native recalculation modes and
+  multiple stable same-table dependency columns. Establish each native
+  create/update/insert/manual-update behavior on disposable Grist before
+  advertising it; preserve ownership, unrelated schema and existing values
+  outside the selected native effect. Reuse the current replacement and seed
+  contracts where possible and keep existing callers compatible.
+- Qualify actual calculated errors, dependency-triggered, insert and manual
+  update outcomes using bounded native observations and existing authorized
+  record operations. Do not equate stored trigger settings or current cell
+  values with a proven event. Assess a native dependency graph or explicit
+  recalculate operation only if a supported bounded native channel is
+  demonstrated; otherwise expose the limitation and keep lexical hints
+  advisory. No Python simulator, generic actions or additional authority.
+- On convergence absorb durable constraints into the current contract and
+  remove the completed selection; reassess the next vertical evolution
+  against the current product, not a preselected list.
 
 ## Deferred work
 

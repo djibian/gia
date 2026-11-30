@@ -272,6 +272,15 @@ responses are classified; no raw cell values, error details, helper IDs,
 unrelated cells or credentials leave the adapter. Metadata drift produces
 unknown. Calculation does not prove rendered appearance.
 
+Ordinary column formula inspection requires fresh Owner proof and doc:read,
+a stable visible public column and a complete bounded column snapshot. It
+projects only the selected ordinary formula, stable public dependency names
+and advisory hints; private column refs and unrelated metadata remain internal.
+The optional calculation read uses the same bounded typed REST classification
+as styles without requesting hidden cells. Unknown metadata, drift and
+unreadable results never become positive qualification. No raw cells,
+native error details, identity override or trigger event execution is added.
+
 Native conditional-format changes require doc.schema:write and a verified
 native owner. Formula text is a Grist column formula, not an ACL condition.
 The shared executor uses fixed private native actions, preserves unrelated

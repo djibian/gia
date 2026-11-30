@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  planColumnFormulaReplacement, verifyColumnFormulaReplacement
+  inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement
 } from "../src/grist/columnFormulaReplacement.js";
 
 const before = {
@@ -87,4 +87,23 @@ test("trigger replacement fails closed on ordinary data, calculated columns and 
   assert.throws(() => planColumnFormulaReplacement(before, "Calculated", "1", 10, "trigger"));
   assert.throws(() => verifyColumnFormulaReplacement(trigger(), trigger(null, {formula: "1"}),
     "Trigger", "1", 10, "trigger"));
+});
+
+test("formula inspection separates lexical hints, persisted trigger modes and unsupported metadata", () => {
+  for (const [mode, name] of [[0,"default"],[1,"never"],[2,"manual_updates"]] as const) {
+    const actual = inspectColumnFormula(trigger(["L",1,2], {recalcWhen:mode}), "Trigger", 10, true);
+    assert.deepEqual(actual, {status:"observed",formulaKind:"trigger",formula:"$Code",
+      recalculation:{status:"observed",mode:name,dependencyColumnIds:["Code","Calculated"]},
+      dependencyAnalysis:{references:[{reference:"Code",status:"ok",resolved:{columnId:"Code",type:"Text"}}],truncated:false}});
+  }
+  for (const deps of [["L",99],["L",4],["L",1,1],["C"]]) {
+    assert.deepEqual(inspectColumnFormula(trigger(deps),"Trigger",10),
+      {status:"observed",formulaKind:"trigger",formula:"$Code",recalculation:{status:"incomplete",mode:"default"}});
+  }
+  assert.deepEqual(inspectColumnFormula(trigger(null,{recalcWhen:99}),"Trigger",10),
+    {status:"observed",formulaKind:"trigger",formula:"$Code",recalculation:{status:"incomplete"}});
+  assert.deepEqual(inspectColumnFormula(before,"Calculated",10),
+    {status:"observed",formulaKind:"calculated",formula:"$Code"});
+  assert.throws(()=>inspectColumnFormula(before,"gristHelper_Secret",10),/public/);
+  assert.throws(()=>inspectColumnFormula(before,"Calculated",3),/incomplete/);
 });

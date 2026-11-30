@@ -663,6 +663,32 @@ access has changed or retry uncertain mutations to accelerate propagation.
 
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
+For ordinary column calculations, use
+`grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
+Fresh native Owner proof and `doc:read` are required. The selected ID must be
+an ordinary visible column; private helpers, metadata and row IDs are not
+selectors. A complete bounded native column snapshot yields `formulaKind`
+(`calculated|trigger|data|unknown`), bounded formula text and `status`
+(`observed|incomplete|protected`). Trigger `recalculation` observes
+native `default|never|manual_updates` settings and persisted same-table stable
+`dependencyColumnIds` when their identities are unambiguous. Unknown or
+unresolvable metadata is incomplete; private numeric refs are not returned.
+These are stored settings, not an assertion about active dependencies or
+event execution. Optional `includeDependencies:true` uses the existing
+advisory lexical inspector against the visible same-table schema; cross-table
+dereferences may be incomplete. Optional `recordIds` (1–8 distinct positive
+IDs within the configured cap) requests a native typed REST observation of
+the selected ordinary formula column, using the current credential and the
+same classifier as style rules. The result uses one ordered classification
+per returned row, no raw value or error details. Unsupported formula state
+or ordinary data gives `unsupported`; unknown results, unexpected records
+or metadata drift give `unknown`, native HTTP 403 gives `http_403`.
+`triggerEventQualified:false` distinguishes a currently observed
+result from proof of the event that caused it. Compose separately authorized
+record operations and observations on a disposable document for event tests;
+the ordinary bounded record query remains available for exact readable values.
+This is not a dependency-graph or arbitrary formula-evaluation endpoint.
+
 For reconstructing conditional formatting, use
 `grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?, recordIds?)`.
 A stable column ID selects its native column styles; omitting both selectors

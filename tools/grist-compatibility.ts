@@ -3092,6 +3092,22 @@ async function run(): Promise<void> {
       afterTriggerDependency.fields.InitialBase === "Default",
       "native_replaced_trigger_dependency_wrong");
 
+    for (const [columnId, formulaKind] of [["Echo","calculated"],["Dependent","trigger"]] as const) {
+      const observed = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",columnId,
+        includeDependencies:true,recordIds:[defaulted!.id]
+      }),"native_formula_observation") as {
+        status:string;formulaKind:string;recalculation?:unknown;dependencyAnalysis?:unknown;
+        calculation?:{status:string;rows?:unknown};
+      };
+      assert(observed.status==="observed"&&observed.formulaKind===formulaKind&&
+        observed.dependencyAnalysis!==undefined&&observed.calculation?.status==="observed"&&
+        isDeepStrictEqual(observed.calculation.rows,[{recordId:defaulted!.id,observation:"returned",results:["non_boolean"]}]),
+        "native_formula_observation_wrong");
+      if (formulaKind==="trigger") assert(isDeepStrictEqual(observed.recalculation,
+        {status:"observed",mode:"default",dependencyColumnIds:["Base"]}),"native_trigger_mode_observation_wrong");
+    }
+
     const configuredRequest = {
       action: "create_columns", documentId: emptyDocumentId, tableId: "Placements", columns: [
         { ...columnOf("ActiveMentor", "Ref:Mentors"), configuration: {

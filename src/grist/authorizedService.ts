@@ -86,9 +86,10 @@ import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUp
 import { readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, type ChoiceColors } from "./choiceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
+import { inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
+import { assertCalculationRecordIds, observeNativeCalculation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
-  styleCalculationTargets, classifyStyleCalculation,
+  styleCalculationTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
 import { planOwnerSchemaGuard, verifyOwnerSchemaGuard } from "./schemaEditGuard.js";
 import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
@@ -448,27 +449,43 @@ export class AuthorizedGristService {
         ...(widgetId!==undefined?{columnId,widgetId,scope:"field"}:
           columnId!==undefined?{columnId,scope:"column"}:{scope:"raw_row"}),...observation};
       if (recordIds===undefined) return base;
-      if (!Array.isArray(recordIds)||recordIds.length<1||recordIds.length>Math.min(8,limit)||
-          new Set(recordIds).size!==recordIds.length||recordIds.some(row=>!Number.isSafeInteger(row)||row<1)) {
-        throw new Error("Provide one to eight distinct positive record IDs within the configured read limit.");
-      }
+      assertCalculationRecordIds(recordIds, limit);
       const selected=styleCalculationTargets(before,target,limit);
       const context={channel:"native_rest_api",identity:"current_grist_credential",
         renderingQualified:false,recordIds,...(selected?{source:selected.source}:{})};
       const outcome=(status:string)=>({...base,calculation:{...context,status}});
       if (!selected) return outcome("unsupported");
       if (!selected.helperIds.length) return outcome("no_rules");
-      try {
-        const response=await this.inner.queryRecords(id,tableId,{
-          filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
-        });
-        // Only classified results leave this boundary; native cells and error details never do.
-        const rows=classifyStyleCalculation(response,recordIds,selected.helperIds);
-        if (!rows || !isDeepStrictEqual(await read(),before)) return outcome("unknown");
-        return {...base,calculation:{...context,status:"observed",rows}};
-      } catch(error) {
-        return outcome(error instanceof GristApiError&&error.status===403?"http_403":"unknown");
+      const calculation = await observeNativeCalculation(() => this.inner.queryRecords(id, tableId, {
+        filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
+      }), read, before, recordIds, selected.helperIds);
+      return {...base,calculation:{...context,...calculation}};
+    });
+  }
+
+  async inspectColumnFormula(
+    documentIdOrUrl: string, tableId: string, columnId: string,
+    includeDependencies = false, recordIds?: readonly number[]
+  ): Promise<unknown> {
+    return this.execute("inspect_column_formula", documentIdOrUrl, undefined, async id => {
+      assertPublicTableId(tableId);
+      await this.inner.assertDocumentOwner(id);
+      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
+      if (recordIds !== undefined) assertCalculationRecordIds(recordIds, limit);
+      const read = () => this.inner.listColumns(id, tableId, {hidden:false});
+      const before = await read();
+      const observation = inspectColumnFormula(before, columnId, limit, includeDependencies);
+      const base = {documentId:id,tableId,columnId,...observation};
+      if (recordIds === undefined) return base;
+      const context = {channel:"native_rest_api",identity:"current_grist_credential",
+        triggerEventQualified:false,recordIds};
+      if (observation.status !== "observed" || observation.formulaKind === "data") {
+        return {...base,calculation:{...context,status:"unsupported"}};
       }
+      const calculation = await observeNativeCalculation(() => this.inner.queryRecords(id, tableId, {
+        filter:{id:[...recordIds]},limit:recordIds.length,hidden:false,cellFormat:"typed"
+      }), read, before, recordIds, [columnId]);
+      return {...base,calculation:{...context,...calculation}};
     });
   }
 

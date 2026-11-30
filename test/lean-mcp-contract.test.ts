@@ -991,3 +991,21 @@ test("ACL resource retarget accepts only an explicit column group and complete t
     assert.throws(() => tool.options.inputSchema!.parse(invalid));
   }
 });
+
+test("ordinary formula inspection dispatch is bounded and excludes private identities", async () => {
+  const calls: unknown[] = [];
+  const registration = capture({
+    inspectColumnFormula: async (...args: unknown[]) => {calls.push(args);return {};}
+  }).find(entry=>entry.name==="grist_inspect")!;
+  const schema = registration.options.inputSchema!;
+  const input = {action:"column_formula",documentId:"doc-1",tableId:"Items",columnId:"Total",
+    includeDependencies:true,recordIds:[1,2]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items","Total",true,[1,2]]]);
+  for (const columnId of ["gristHelper_Secret","_grist_Foo","manualSort","id"]) {
+    assert.throws(()=>schema.parse({...input,columnId}));
+  }
+  assert.throws(()=>schema.parse({...input,recordIds:[1,1]}));
+  assert.throws(()=>schema.parse({...input,recordIds:[1,2,3,4,5,6,7,8,9]}));
+  assert.throws(()=>schema.parse({...input,formula:"1"}));
+});
