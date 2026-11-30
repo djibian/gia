@@ -18,7 +18,8 @@ const conditionText = "choice.id in $Eligible";
 const scope = "native_grid_reference_dropdown";
 type Columns = { columns: Array<{ id: string; fields: { colRef: number; widgetOptions?: string } }> };
 type MetaRecords = { records: Array<{ id: number; fields: Record<string, unknown> }> };
-type Menu = { options: string[]; message: string };
+type Menu = { options: string[]; message: string; rowIds?: number[] };
+type NativeIdentity = { fieldId: number; rowId: number; columnId: string; expectedIds: number[] };
 
 // Synthetic keys only: disposable Grist provenance is checked before run().
 // Chrome's explicit rejecting proxy blocks all other HTTP(S)/WS(S) origins,
@@ -287,7 +288,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_context_unconfirmed", diagnostic}));
       throw new Error("dropdown_grid_context_unconfirmed");
     };
-    const observe = async (): Promise<Menu | undefined> => {
+    const observe = async (identity?: NativeIdentity): Promise<Menu | undefined> => {
       // v1.7.16/17 predate the native search-text marker. Each case opens a
       // freshly navigated blank reference editor; require stable rendered samples.
       const legacy = version === "1.7.16" || version === "1.7.17";
@@ -302,9 +303,34 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           if (menus.length !== 1) return null;
           const menu = menus[0];
           if (!arguments[0] && menu.getAttribute("data-ac-search-text") !== "") return null;
-          return {options: [...menu.querySelectorAll("li")].map(el => el.innerText.trim()).sort(),
+          const labels = [...menu.querySelectorAll("li")].map(el => el.innerText.trim());
+          const result = {options: [...labels].sort(),
             message: menu.querySelector(".test-autocomplete-no-items-message")?.innerText.trim() ?? ""};
-        `, [legacy]).catch(() => undefined) as Menu | undefined;
+          const expected = arguments[1];
+          if (expected) {
+            // Observe the *live* native editor's already-computed autocomplete items,
+            // not a re-evaluation of the predicate or an inference from display labels.
+            // These private client members are test evidence, not a supported API.
+            const model = window.gristDocPageModel;
+            const active = model?.gristDoc.get()?.fieldEditorHolder.get()?._editorHolder.get();
+            if (model?.currentDocId.get() !== arguments[2] ||
+              model?.user.get()?.Email !== arguments[3] || model?.isReadonly.get() !== false ||
+              !active?.getDom().contains(input) || active.options?.rowId !== expected.rowId ||
+              active.options?.field.id() !== expected.fieldId ||
+              active.options?.field.column().colId() !== expected.columnId ||
+              active._utils?.refTableId !== arguments[4]) return null;
+            const autocomplete = active._autocomplete ?? active._tokenField?.getAutocomplete();
+            const items = autocomplete?._allItems;
+            if (!Array.isArray(items) || items.length !== labels.length ||
+              items.some((item, index) => !Number.isSafeInteger(item.rowId) || item.rowId <= 0 ||
+                typeof item.text !== "string" || item.text.trim() !== labels[index])) return null;
+            const ids = items.map(item => item.rowId);
+            if (new Set(ids).size !== ids.length) return null;
+            result.rowIds = ids.sort((a, b) => a - b);
+          }
+          return result;
+        `, [legacy, identity ? {fieldId: identity.fieldId, rowId: identity.rowId,
+          columnId: identity.columnId} : null, docId, expectedEmail, candidatesId]).catch(() => undefined) as Menu | undefined;
         if (menu && (menu.options.length || menu.message)) {
           stable = previous && isDeepStrictEqual(previous, menu) ? stable + 1 : 1;
           if (stable >= 3) return menu;
@@ -318,10 +344,12 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_menu_unconfirmed"}));
       return undefined;
     };
-    const qualify = async (id: string, column: string, context: string, expected: string[], error = false) => {
-      const menu = await (async () => { await openEditor(column, context); return observe(); })().catch(() => undefined);
+    const qualify = async (id: string, column: string, context: string, expected: string[], error = false,
+      identity?: NativeIdentity) => {
+      const menu = await (async () => { await openEditor(column, context); return observe(identity); })().catch(() => undefined);
       const matches = menu && isDeepStrictEqual(menu.options, [...expected].sort()) &&
-        (error ? menu.message === "Error in dropdown condition" : menu.message === "");
+        (error ? menu.message === "Error in dropdown condition" : menu.message === "") &&
+        (!identity || isDeepStrictEqual(menu.rowIds, [...identity.expectedIds].sort((a, b) => a - b)));
       const status = !menu ? "UNKNOWN" : matches ? "PASS" : "FAIL";
       console.log(JSON.stringify({version, surface: "web", scope, id, status}));
       if (status !== "PASS") process.exitCode = 1;
@@ -402,7 +430,46 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         await qualify("bearer-" + column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
         await qualify("bearer-" + column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);
       }
+      // Distinct row IDs with identical visible labels: neither display text nor
+      // its ordering establishes candidate identity. Read the actual native
+      // editor items, and independently compare native persisted state before/after.
+      const duplicate = "OPTION_DUPLICATE";
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["UpdateRecord", candidatesId, 1, {Label: duplicate}],
+        ["UpdateRecord", candidatesId, 2, {Label: duplicate}]
+      ]);
+      const snapshot = async () => {
+        const states = await gristApi(baseUrl, ownerKey, docPath + "/states") as
+          {states?: Array<{n: number; h: string}>};
+        const latest = states.states?.[0];
+        assertThat(latest && Number.isSafeInteger(latest.n) && typeof latest.h === "string" && latest.h.length > 0,
+          "dropdown_identity_state_unconfirmed");
+        const rows = await gristApi(baseUrl, ownerKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
+        const candidates = await gristApi(baseUrl, ownerKey, docPath + "/tables/" + candidatesId + "/records") as MetaRecords;
+        assertThat(rows.records.length === 2 && candidates.records.length === 3,
+          "dropdown_identity_fixture_unconfirmed");
+        return {latest, rows, candidates};
+      };
+      const before = await snapshot();
+      assertThat(before.candidates.records.filter(row => row.fields.Label === duplicate).map(row => row.id)
+        .sort((a, b) => a - b).join(",") === "1,2", "dropdown_identity_duplicate_unconfirmed");
+      const gridFields = await readMeta("_grist_Views_section_field");
+      for (const columnId of ["Single", "Multiple"]) {
+        const matches = gridFields.filter(row => row.fields.parentId === section.id &&
+          row.fields.colRef === colRef(source, columnId));
+        assertThat(matches.length === 1, "dropdown_identity_field_ambiguous");
+        const fieldId = matches[0]!.id;
+        for (const rowId of [1, 2]) {
+          await qualify("bearer-duplicate-" + columnId + "-" + rowId, columnId, contexts[rowId - 1]!,
+            [duplicate, markers[2]!], false, {fieldId, rowId, columnId, expectedIds: [rowId, 3]});
+        }
+      }
       await closeBrowser();
+      const after = await snapshot();
+      const unchanged = isDeepStrictEqual(before, after);
+      console.log(JSON.stringify({version, surface: "api", scope, id: "bearer-duplicate-native-state",
+        status: unchanged ? "PASS" : "FAIL"}));
+      if (!unchanged) process.exitCode = 1;
       ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, viewerKey));
       session = "/session/" + sessionId;
       expectedEmail = viewerEmail;
