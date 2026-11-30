@@ -3898,21 +3898,16 @@ async function run(): Promise<void> {
       {conditionFormula:"$Qty >= 10",style:newOptions.rulesOptions[0]},
       {conditionFormula:"$Qty < 0",style:newOptions.rulesOptions[1]}
     ]), "native_style_inspection_lost_pair_or_order");
-    const fieldStyleFixture = await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
-      method: "POST",
-      body: JSON.stringify([["AddEmptyRule", TABLE_ID, formField.id, null]])
-    }) as {retValues: Array<{colRef: number}>};
-    const localStyleRef = fieldStyleFixture.retValues[0]?.colRef;
-    assert(typeof localStyleRef === "number", "native_field_style_helper_missing");
-    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
-      method: "POST",
-      body: JSON.stringify([
-        ["UpdateRecord", "_grist_Tables_column", localStyleRef, {formula:"$Qty < 1"}],
-        ["UpdateRecord", "_grist_Views_section_field", formField.id, {
-          widgetOptions:JSON.stringify({...persistedFieldOptions,rulesOptions:[{fontItalic:true}]})
-        }]
-      ])
-    });
+    const fieldPatch = async (patch: Record<string, unknown>, changed = true) => {
+      const result = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+        action:"patch_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,patch
+      }), "native_field_style_patch");
+      assert(result.persistedStyleVerified === true && result.changed === changed,
+        "native_field_style_patch_not_verified");
+    };
+    const firstFieldRule = {kind:"append",conditionFormula:"$Qty < 1",style:{fontItalic:true}};
+    await fieldPatch(firstFieldRule);
+    await fieldPatch(firstFieldRule, false);
     const fieldStyle = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
       action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,
       includeDependencies:true
@@ -3934,6 +3929,26 @@ async function run(): Promise<void> {
     assert(Array.isArray(patchedFieldObservation.rules) &&
       isDeepStrictEqual(patchedFieldObservation.rules[0]?.style,{fontItalic:true,fontBold:true}),
       "native_local_style_patch_lost_attribute");
+    // Exercise every differential operation through the public MCP path on the
+    // newly supported field owner, including a non-targeted neighbor.
+    await fieldPatch({kind:"append",conditionFormula:"$Qty > 5",style:{fontUnderline:true}});
+    await fieldPatch({kind:"move_before",conditionFormula:"$Qty > 5",beforeFormula:"$Qty < 1"});
+    await fieldPatch({kind:"move_before",conditionFormula:"$Qty > 5",beforeFormula:"$Qty < 1"},false);
+    await fieldPatch({kind:"replace_formula",previousFormula:"$Qty > 5",conditionFormula:"$Qty > 7"});
+    const reorderedFieldStyle = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id
+    }),"native_reordered_field_style");
+    assert(reorderedFieldStyle.persistedStyleVerified === true &&
+      isDeepStrictEqual(reorderedFieldStyle.rules,[
+        {conditionFormula:"$Qty > 7",style:{fontUnderline:true}},
+        {conditionFormula:"$Qty < 1",style:{fontItalic:true,fontBold:true}}
+      ]), "native_field_style_order_or_neighbor_lost");
+    await fieldPatch({kind:"remove",conditionFormula:"$Qty > 7",confirmRemoveRule:true});
+    const localFieldOptions = await gristApi(gristBaseUrl,apiKey,
+      `${docPath}/tables/_grist_Views_section_field/records?hidden=true`) as MetaRecords;
+    const localOptions = JSON.parse(String(localFieldOptions.records.find(row=>row.id===formField.id)?.fields.widgetOptions));
+    assert(isDeepStrictEqual(localOptions,{...persistedFieldOptions,rulesOptions:[{fontItalic:true,fontBold:true}]}),
+      "native_field_style_changed_unrelated_options");
     // Native calculation oracle: known synthetic input rows, read actual typed helper results.
     const calcFixture=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records`,{
       method:"POST",body:JSON.stringify({records:[{fields:{Name:"GiaStyleCalc0",Qty:0}},
@@ -3959,15 +3974,26 @@ async function run(): Promise<void> {
     await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records/delete`,{
       method:"POST",body:JSON.stringify(calcIds)
     });
-    // Restore the synthetic fixture before the existing preservation checks.
-    const localColumns = await gristApi(gristBaseUrl, apiKey,
-      `${docPath}/tables/_grist_Tables_column/records?hidden=true`) as MetaRecords;
-    const localHelper = localColumns.records.find(row => row.id === localStyleRef);
-    assert(typeof localHelper?.fields.colId === "string", "native_field_style_helper_identity_missing");
-    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+    // Remove the final rule through Gia and verify that common column styles
+    // and unrelated local options survive before restoring the fixture.
+    await fieldPatch({kind:"remove",conditionFormula:"$Qty < 1",confirmRemoveRule:true});
+    const emptyFieldStyle = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id
+    }),"native_empty_field_style");
+    assert(emptyFieldStyle.source === "field" && emptyFieldStyle.persistedStyleVerified === true &&
+      isDeepStrictEqual(emptyFieldStyle.rules,[]),"native_final_field_style_removal_not_verified");
+    assert(isDeepStrictEqual(await inspectNativeStyles("Name"),[
+      {conditionFormula:"$Qty >= 10",style:newOptions.rulesOptions[0]},
+      {conditionFormula:"$Qty < 0",style:newOptions.rulesOptions[1]}
+    ]),"native_local_field_style_changed_common_column");
+    const finalFieldOptions = await gristApi(gristBaseUrl,apiKey,
+      `${docPath}/tables/_grist_Views_section_field/records?hidden=true`) as MetaRecords;
+    const finalLocalOptions = JSON.parse(String(finalFieldOptions.records.find(row=>row.id===formField.id)?.fields.widgetOptions));
+    assert(isDeepStrictEqual(finalLocalOptions,{...persistedFieldOptions,rulesOptions:[]}),
+      "native_final_field_style_changed_unrelated_options");
+    await gristApi(gristBaseUrl,apiKey,`${docPath}/apply`,{
       method:"POST",body:JSON.stringify([
-        ["UpdateRecord","_grist_Views_section_field",formField.id,{widgetOptions:JSON.stringify(persistedFieldOptions)}],
-        ["RemoveColumn",TABLE_ID,localHelper.fields.colId]
+        ["UpdateRecord","_grist_Views_section_field",formField.id,{widgetOptions:JSON.stringify(persistedFieldOptions)}]
       ])
     });
     const repeatedAppend = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
