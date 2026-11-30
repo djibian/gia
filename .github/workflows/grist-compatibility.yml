@@ -8,6 +8,7 @@ on:
       - "tools/authorization-qualification.ts"
       - "tools/authorization-lock-qualification.ts"
       - "tools/grist-linkkey-web-acceptance.ts"
+      - "tools/grist-dropdown-web-acceptance.ts"
       - "tools/grist-harness.ts"
       - "tools/application-fixtures.ts"
       - "docs/MCP-CONTRACT.md"
@@ -97,6 +98,12 @@ jobs:
           GIA_QUALIFICATION_CONTAINER: ${{ steps.grist.outputs.container-id }}
           GRIST_COMPAT_VERSION: ${{ matrix.grist_version }}
         run: node --import tsx tools/grist-linkkey-web-acceptance.ts
+
+      - name: Qualify native Ref and RefList dropdowns (disposable browser)
+        env:
+          GIA_QUALIFICATION_CONTAINER: ${{ steps.grist.outputs.container-id }}
+          GRIST_COMPAT_VERSION: ${{ matrix.grist_version }}
+        run: node --import tsx tools/grist-dropdown-web-acceptance.ts
 
       - name: Grist startup and API logs on failure
         if: failure() && steps.linkkey.outcome == 'skipped'
