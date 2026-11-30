@@ -10,9 +10,6 @@ Generalize only the native predicate mechanisms demonstrated by ACLs and
 Ref/RefList dropdowns. Preserve the ten-tool MCP contract and keep Grist the
 behavioral oracle. The remaining finite work is:
 
-- Understand: expose schema-resolved dependencies, distinguish opaque or
-  inconsistent native text/AST and field overrides; keep literals and unknown
-  identifiers protected.
 - Qualify: investigate the native selection channel on the supported Grist
   versions, then expose bounded current-credential observations through an
   existing MCP tool. Distinguish actual candidate visibility from persisted
