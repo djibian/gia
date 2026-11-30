@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { AuditLogger } from "../src/audit/auditLogger.js";
+import type { AuthorizationService } from "../src/auth/authorizationService.js";
+import type { Principal } from "../src/auth/principal.js";
+import { AuthorizedGristService } from "../src/grist/authorizedService.js";
+import type { GristService } from "../src/grist/service.js";
+import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import {
   resolveExistingDropdownCondition
 } from "../src/grist/configuredColumns.js";
@@ -101,4 +107,91 @@ test("dropdown mutation refuses malformed or over-budget persisted conditions", 
   assert.throws(() => planDropdownConditionUpdate(
     { hidden: "x".repeat(16_384) }, { text: "choice.id == 1", parsed: "[]" }
   ), /bound/);
+});
+
+function mutationHarness(opts: {
+  stale?: "options" | "target" | "operand"; postWriteIdentityChange?: boolean; denied?: boolean
+} = {}) {
+  let reads = 0, writes = 0, targetRef = 13, operandRef = 22;
+  let raw = JSON.stringify({ question: "Mentor", opaqueStyle: { keep: true } });
+  const inner = {
+    maxReadRecords: 100,
+    listTables: async () => {
+      reads++;
+      if (reads === 2) {
+        if (opts.stale === "options") raw = JSON.stringify({ question: "Concurrent edit" });
+        if (opts.stale === "target") targetRef = 113;
+        if (opts.stale === "operand") operandRef = 122;
+      }
+      return { tables: [
+        { ...placements, columns: placements.columns.map(c => c.id !== "ActiveMentor" ? c : {
+          ...c, fields: { ...c.fields, colRef: targetRef, widgetOptions: raw }
+        }) },
+        { ...mentors, columns: mentors.columns.map(c => c.id !== "Status" ? c : {
+          ...c, fields: { ...c.fields, colRef: operandRef }
+        }) },
+        classes
+      ] };
+    },
+    updateColumns: async (_doc: string, _table: string,
+      columns: Array<{ id: string; fields: { widgetOptions: string } }>) => {
+      writes++;
+      assert.equal(columns[0]!.id, "ActiveMentor");
+      raw = columns[0]!.fields.widgetOptions;
+      if (opts.postWriteIdentityChange) targetRef = 213;
+      return { updated: true };
+    }
+  } as unknown as GristService;
+  const auth = { assertDocumentAllowed: async (_p: Principal, id: string) => {
+    if (opts.denied) throw new Error("DENIED");
+    return id;
+  } } as unknown as AuthorizationService;
+  const principal = { id: "synthetic", transport: "mcp",
+    grants: [{ documentIds: ["doc"], workspaceIds: [], capabilities: ["doc.schema:write"] }]
+  } as Principal;
+  const audit = { nextRequestId: () => "req", record: () => undefined } as unknown as AuditLogger;
+  return { service: new AuthorizedGristService(inner, auth, audit, principal, {} as GristUiActionsAdapter),
+    current: () => ({ reads, writes, options: JSON.parse(raw) as Record<string, unknown> }) };
+}
+
+const desired = { kind: "choice_field_equals_literal" as const, choiceColumnId: "Status", value: "actif" };
+
+test("dropdown writes recheck one coherent expanded snapshot and preserve opaque options", async () => {
+  const h = mutationHarness();
+  const result = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired)
+    as { changed: boolean; persistedOptionsVerified: boolean; nativeDropdownRenderingQualified: boolean };
+  assert.equal(result.changed, true);
+  assert.equal(result.persistedOptionsVerified, true);
+  assert.equal(result.nativeDropdownRenderingQualified, false);
+  assert.deepEqual(h.current(), { reads: 3, writes: 1, options: {
+    question: "Mentor", opaqueStyle: { keep: true },
+    dropdownCondition: resolveExistingDropdownCondition(metadata, "Placements", "ActiveMentor", desired)
+  } });
+  const replay = await h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired)
+    as { changed: boolean };
+  assert.equal(replay.changed, false);
+  assert.equal(h.current().reads, 4);
+  assert.equal(h.current().writes, 1);
+});
+
+test("dropdown preflight detects concurrent option edits and reused native identifiers", async () => {
+  for (const stale of ["options", "target", "operand"] as const) {
+    const h = mutationHarness({ stale });
+    await assert.rejects(h.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired),
+      /changed before mutation/);
+    assert.equal(h.current().reads, 2);
+    assert.equal(h.current().writes, 0);
+  }
+});
+
+test("dropdown post-write identity divergence remains uncertain; denial never reads", async () => {
+  const corrupt = mutationHarness({ postWriteIdentityChange: true });
+  await assert.rejects(corrupt.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired),
+    /may already have succeeded; do not retry/);
+  assert.equal(corrupt.current().writes, 1);
+  const denied = mutationHarness({ denied: true });
+  await assert.rejects(denied.service.updateDropdownCondition("doc", "Placements", "ActiveMentor", desired),
+    /DENIED/);
+  assert.equal(denied.current().reads, 0);
+  assert.equal(denied.current().writes, 0);
 });

@@ -84,8 +84,8 @@ import {
 } from "./selectBy.js";
 import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUpdateInput } from "./formColumnOptions.js";
 import { readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, type ChoiceColors } from "./choiceOptions.js";
-import { resolveExistingDropdownCondition, type DropdownConditionInput } from "./configuredColumns.js";
-import { planDropdownConditionUpdate } from "./dropdownConditionUpdate.js";
+import type { DropdownConditionInput } from "./configuredColumns.js";
+import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
 import { planColumnStyle, readNativeColumnStyleSequence, readNativeRowStyleSequence,
   projectNativeStyleSequence,
@@ -3077,29 +3077,27 @@ export class AuthorizedGristService {
     return this.execute("update_dropdown_condition", documentIdOrUrl, 1, async (id) => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Dropdown update requires a stable column ID.");
-      const read = async () => {
-        const [tables, columns] = await Promise.all([
-          this.inner.listTables(id, { expandColumns: true }),
-          this.inner.listColumns(id, tableId, { hidden: true })
-        ]);
-        return {
-          options: readFormColumnOptions(columns, columnId,
-            this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000),
-          condition: resolveExistingDropdownCondition(tables, tableId, columnId, condition)
-        };
-      };
+      const read = async () => readDropdownConditionSnapshot(
+        await this.inner.listTables(id, { expandColumns: true }), tableId, columnId, condition,
+        this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000
+      );
       const before = await read();
       const plan = planDropdownConditionUpdate(before.options, before.condition);
       const base = { documentId: id, tableId, columnId };
       if (!plan.changed) return { ...base, changed: false,
         persistedOptionsVerified: true, nativeDropdownRenderingQualified: false };
+      // Detect stale planning state before submission; not an atomic CAS.
+      if (!isDeepStrictEqual(before, await read())) {
+        throw new Error("Native dropdown state changed before mutation; reconcile first.");
+      }
       await this.inner.updateColumns(id, tableId, [{
         id: columnId, fields: { widgetOptions: plan.widgetOptions }
       }]);
       try {
         const after = await read();
         if (!isDeepStrictEqual(after.options, plan.options) ||
-            !isDeepStrictEqual(after.condition, before.condition)) {
+            !isDeepStrictEqual(after.condition, before.condition) ||
+            !isDeepStrictEqual(after.schema, before.schema)) {
           throw new Error("Native dropdown options or reference schema differ from requested state.");
         }
       } catch (error) {
