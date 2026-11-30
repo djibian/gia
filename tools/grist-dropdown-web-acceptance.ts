@@ -21,13 +21,93 @@ type MetaRecords = { records: Array<{ id: number; fields: Record<string, unknown
 type Menu = { options: string[]; message: string; rowIds?: number[] };
 type NativeIdentity = { fieldId: number; rowId: number; columnId: string; expectedIds: number[] };
 
+type TrafficTrace = { drain: () => Promise<void>; report: (version: string, context: string) => Promise<void> };
+
+// Disposable evidence only. CDP performance logs may be incomplete and are not
+// a request interceptor. Never emit raw events, headers, URLs, payloads, IDs,
+// arguments or unknown method names; only counters over fixed categories.
+async function startTrafficTrace(
+  browser: Awaited<ReturnType<typeof startBrowser>>, target: URL, gridUrl: URL
+): Promise<TrafficTrace> {
+  const read = async () => {
+    const entries = await driverRequest(browser.driverBase, "POST",
+      "/session/" + browser.sessionId + "/se/log", {type: "performance"});
+    assertThat(Array.isArray(entries) && entries.length <= 20_000, "dropdown_traffic_log_unusable");
+    return entries as Array<{message?: unknown}>;
+  };
+  await read(); // discard the rejecting-proxy probe, before enabling the bearer
+  const counts = new Map<string, number>();
+  const increment = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
+  // Fixed native method names from Comm/DocComm/ActiveDocAPI; membership is
+  // a diagnostic label, not a declaration that the method is safe or read-only.
+  const methods = new Set([
+    "openDoc", "closeDoc", "fetchTable", "fetchPythonCode", "useQuerySet", "disposeQuerySet",
+    "getDocList", "getDocUsage", "getFormulaError", "getActionSummaries", "getUsers",
+    "getUser", "getDoc", "getDocInfo", "getDocName", "autocomplete", "getAccessToken",
+    "applyUserActions", "applyUserActionsById", "startBundleUserActions", "stopBundleUserActions",
+    "updateUserPrefs", "setCursorPos", "updateViewSettings", "forwardPluginRpc",
+    "importFiles", "finishImportFiles", "cancelImportFiles", "addAttachments", "fetchURL",
+    "reloadPlugins", "fork", "getHomeUrl"
+  ]);
+  const httpMethods = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]);
+  const drain = async () => {
+    for (const entry of await read()) {
+      if (typeof entry.message !== "string" || entry.message.length > 1_000_000) {
+        increment("unusable_event"); continue;
+      }
+      try {
+        const {message: event} = JSON.parse(entry.message);
+        const params = event?.params;
+        if (event?.method === "Network.requestWillBeSent") {
+          const request = params?.request;
+          const url = new URL(request.url);
+          const method = httpMethods.has(request.method) ? request.method : "OTHER";
+          const path = url.origin !== target.origin ? "other_origin" :
+            url.pathname === gridUrl.pathname ? "target_grid" :
+            /^(?:\/o\/[^/]+)?\/api\//.test(url.pathname) ? "api_path" :
+            url.pathname.startsWith("/v/") ? "versioned_path" : "other_path";
+          increment("http:" + method + ":" + path);
+        } else if (event?.method === "Network.webSocketCreated") {
+          const url = new URL(params.url);
+          increment(url.protocol === "ws:" && url.host === target.host ?
+            "websocket:target_origin" : "websocket:other_origin");
+        } else if (event?.method === "Network.webSocketFrameSent") {
+          const response = params?.response;
+          increment("websocket:sent");
+          if (response?.opcode !== 1 || typeof response.payloadData !== "string") {
+            increment("rpc:other_frame"); continue;
+          }
+          const frame = JSON.parse(response.payloadData);
+          if (frame?.beat === "alive") increment("rpc:heartbeat");
+          else if (Number.isSafeInteger(frame?.reqId) && Array.isArray(frame?.args) &&
+            typeof frame.method === "string") {
+            increment("rpc:" + (methods.has(frame.method) ? frame.method : "unknown_method"));
+          } else increment("rpc:unknown_frame");
+        }
+      } catch {
+        increment("unusable_event");
+      }
+    }
+  };
+  return {drain, report: async (version, context) => {
+    await drain();
+    const observed = (counts.get("http:GET:target_grid") ?? 0) > 0 &&
+      (counts.get("websocket:target_origin") ?? 0) > 0 &&
+      (counts.get("rpc:openDoc") ?? 0) > 0 && (counts.get("unusable_event") ?? 0) === 0;
+    console.log(JSON.stringify({version, surface: "web", scope, id: "bearer-traffic-" + context,
+      status: observed ? "PASS" : "UNKNOWN", counters: Object.fromEntries([...counts].sort())}));
+    if (!observed) process.exitCode = 1;
+  }};
+}
+
+
 // Synthetic keys only: disposable Grist provenance is checked before run().
 // Chrome's explicit rejecting proxy blocks all other HTTP(S)/WS(S) origins,
 // including the usual implicit loopback bypass. Verify the non-target path
 // before enabling the native Authorization header. This is not a production
 // browser/authentication implementation.
-async function startBearerBrowser(baseUrl: string, key: string): Promise<
-  Awaited<ReturnType<typeof startBrowser>> & { closeNetwork: () => void }
+async function startBearerBrowser(baseUrl: string, key: string, gridUrl: URL): Promise<
+  Awaited<ReturnType<typeof startBrowser>> & { closeNetwork: () => void; traffic: TrafficTrace }
 > {
   const target = new URL(baseUrl);
   assertThat(target.protocol === "http:" && target.hostname === "127.0.0.1" &&
@@ -56,15 +136,16 @@ async function startBearerBrowser(baseUrl: string, key: string): Promise<
       "--proxy-bypass-list=<-loopback>;" + target.host,
       "--disable-background-networking", "--disable-quic",
       "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
-    ]);
+    ], true);
     await navigate(browser.driverBase, browser.sessionId, isolationUrl).catch(() => undefined);
     assertThat(rejected, "dropdown_bearer_non_target_proxy_unconfirmed");
     const cdp = "/session/" + browser.sessionId + "/goog/cdp/execute";
     await driverRequest(browser.driverBase, "POST", cdp, {cmd: "Network.enable", params: {}});
+    const traffic = await startTrafficTrace(browser, target, gridUrl);
     await driverRequest(browser.driverBase, "POST", cdp, {
       cmd: "Network.setExtraHTTPHeaders", params: {headers: {Authorization: "Bearer " + key}}
     });
-    return {...browser, closeNetwork};
+    return {...browser, closeNetwork, traffic};
   } catch {
     if (browser) {
       await driverRequest(browser.driverBase, "DELETE", "/session/" + browser.sessionId).catch(() => {});
@@ -154,11 +235,13 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     let session = "/session/" + sessionId;
     let expectedEmail = ownerEmail;
     let closeNetwork = () => {};
+    let traffic: TrafficTrace | undefined;
     const closeBrowser = async () => {
       await driverRequest(driverBase, "DELETE", session).catch(() => {});
       driver.kill("SIGTERM");
       closeNetwork();
       closeNetwork = () => {};
+      traffic = undefined;
     };
     const execute = (script: string, args: unknown[] = []) =>
       driverRequest(driverBase, "POST", session + "/execute/sync", {script, args});
@@ -353,6 +436,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       const status = !menu ? "UNKNOWN" : matches ? "PASS" : "FAIL";
       console.log(JSON.stringify({version, surface: "web", scope, id, status}));
       if (status !== "PASS") process.exitCode = 1;
+      await traffic?.drain();
     };
     try {
       await login(ownerEmail, "Dropdown Owner");
@@ -423,7 +507,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       const editorRows = await gristApi(baseUrl, editorKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
       assertThat(editorRows.records.length === 2, "dropdown_bearer_editor_fixture_unconfirmed");
       await closeBrowser();
-      ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, editorKey));
+      ({driver, driverBase, sessionId, closeNetwork, traffic} = await startBearerBrowser(baseUrl, editorKey, gridUrl));
       session = "/session/" + sessionId;
       expectedEmail = editorEmail;
       for (const column of ["Single", "Multiple"]) {
@@ -464,16 +548,18 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
             [duplicate, markers[2]!], false, {fieldId, rowId, columnId, expectedIds: [rowId, 3]});
         }
       }
+      await traffic.report(version, "editor");
       await closeBrowser();
       const after = await snapshot();
       const unchanged = isDeepStrictEqual(before, after);
       console.log(JSON.stringify({version, surface: "api", scope, id: "bearer-duplicate-native-state",
         status: unchanged ? "PASS" : "FAIL"}));
       if (!unchanged) process.exitCode = 1;
-      ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, viewerKey));
+      ({driver, driverBase, sessionId, closeNetwork, traffic} = await startBearerBrowser(baseUrl, viewerKey, gridUrl));
       session = "/session/" + sessionId;
       expectedEmail = viewerEmail;
       await qualifyReadonly("bearer-readonly-context");
+      await traffic.report(version, "viewer");
     } finally {
       await closeBrowser();
     }
