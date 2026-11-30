@@ -3284,9 +3284,38 @@ async function run(): Promise<void> {
       action: "add_widget", documentId: emptyDocumentId, pageId: configuredPageId, tableId: "Placements", type: "form"
     }), "configured_form");
     const configuredFormId = positiveResultId((newConfiguredForm.widget as { id: number }).id, "configured_form_id");
-    const configuredFormPreview = await gristApi(gristBaseUrl, apiKey, `${configuredDocPath}/forms/${configuredFormId}`) as {
-      formFieldsById: Record<number, { colId: string; question: string; options: Record<string, unknown> }>;
+    // The Form API supplies native reference values, not the grid autocomplete
+    // results. Prove the distinction with two records and opposite predicates,
+    // under the same synthetic native API credential.
+    await gristApi(gristBaseUrl, apiKey, `${configuredDocPath}/apply`, {
+      method: "POST", body: JSON.stringify([
+        ["AddRecord", "Mentors", 1, {Status: "validé"}],
+        ["AddRecord", "Mentors", 2, {Status: "actif"}]
+      ])
+    });
+    const nativeMentors = await gristApi(gristBaseUrl, apiKey,
+      `${configuredDocPath}/tables/Mentors/records`) as {
+        records: Array<{id: number; fields: {Status: string}}>;
+      };
+    assert(isDeepStrictEqual(nativeMentors.records.map(row => [row.id, row.fields.Status]),
+      [[1, "validé"], [2, "actif"]]), "native_form_reference_fixture_unconfirmed");
+    const readConfiguredForm = async () => await gristApi(gristBaseUrl, apiKey,
+      `${configuredDocPath}/forms/${configuredFormId}`) as {
+        formFieldsById: Record<number, { colId: string; question: string; options: Record<string, unknown>;
+          refValues?: Array<[number, unknown]> }>;
+      };
+    const assertFormReferencePayload = (preview: Awaited<ReturnType<typeof readConfiguredForm>>,
+      predicate: string) => {
+      for (const [colId, text] of [["ActiveMentor", predicate], ["EligibleMentors", "choice.id in $Eligible"]]) {
+        const field = Object.values(preview.formFieldsById).find(item => item.colId === colId);
+        const condition = field?.options.dropdownCondition as {text?: unknown} | undefined;
+        assert(condition?.text === text && Array.isArray(field?.refValues) &&
+          isDeepStrictEqual(field.refValues.map(([id]) => id).sort((a, b) => a - b), [1, 2]),
+          "native_form_reference_payload_not_distinct_from_grid_predicate");
+      }
     };
+    const configuredFormPreview = await readConfiguredForm();
+    assertFormReferencePayload(configuredFormPreview, 'choice.Status == "validé"');
     const question = Object.values(configuredFormPreview.formFieldsById).find(field => field.colId === "ActiveMentor");
     assert(question?.question === "Preferred mentor" && question.options.formRequired === true &&
       question.options.formAcceptFromUrl === true, "configured_form_defaults_not_used_natively");
@@ -3315,6 +3344,9 @@ async function run(): Promise<void> {
       ]) && changedActive.question === "Preferred mentor" &&
       changedActive.formRequired === true && changedActive.formAcceptFromUrl === true,
       "native_dropdown_update_lost_form_defaults_or_compilation");
+    assertFormReferencePayload(await readConfiguredForm(), 'choice.Status == "actif"');
+    // These are current-credential Form API observations, not grid candidate
+    // visibility, rendered Form choices, or anonymous/public access evidence.
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", {
       ...conditionRequest, condition: { kind: "choice_id_in_record_reflist", recordColumnId: "Class" }
     });
