@@ -62,6 +62,7 @@ test("native authorization probes and shared fixtures require compatibility at t
   const cases = [
     { filename: "tools/authorization-qualification.ts", shared: false },
     { filename: "tools/authorization-lock-qualification.ts", shared: false },
+    { filename: "tools/grist-dropdown-web-acceptance.ts", shared: false },
     { filename: "tools/grist-harness.ts", shared: true },
     { filename: "tools/application-fixtures.ts", shared: true }
   ];
