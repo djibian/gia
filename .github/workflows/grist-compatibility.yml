@@ -99,8 +99,14 @@ jobs:
           GRIST_COMPAT_VERSION: ${{ matrix.grist_version }}
         run: node --import tsx tools/grist-linkkey-web-acceptance.ts
 
+      - name: Install isolated disposable transport experiment dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/gia-transport" --ignore-scripts --no-audit --no-fund --save-exact ws@8.18.3
+          node --check tools/grist-dropdown-transport-experiment.mjs
+
       - name: Qualify native Ref and RefList dropdowns (disposable browser)
         env:
+          GIA_DROPDOWN_WS_MODULE: ${{ runner.temp }}/gia-transport/node_modules/ws/index.js
           GIA_QUALIFICATION_CONTAINER: ${{ steps.grist.outputs.container-id }}
           GRIST_COMPAT_VERSION: ${{ matrix.grist_version }}
         run: node --import tsx tools/grist-dropdown-web-acceptance.ts
