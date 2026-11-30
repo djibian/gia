@@ -186,6 +186,15 @@ requires actual non-owner editor identity and positive/negative Ref/RefList
 observations, plus a viewer with a positively confirmed unsupported readonly
 editor. The tested browser does not use test-login or transfer login cookies.
 This synthetic experiment is not a production browser or credential transport.
+The duplicate-label cases additionally bind the already-rendered autocomplete
+to the native editor's document, row and field identity, then read the native
+candidate row IDs and compare their labels with the rendered menu. Private
+client members are used only in the versioned disposable regression, not as a
+supported runtime API. The fixture contains different candidate IDs with equal
+labels in different row contexts. The Owner separately compares the latest
+native document-history state and both synthetic tables before and after the
+observation. This is a bounded persisted-state check, not a proof of all
+browser network effects or production read-only enforcement.
 
 The compatibility and preservation probes start a local Gia process, provision
 synthetic native state, perform bounded tools and independently inspect native
