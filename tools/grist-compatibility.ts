@@ -3266,9 +3266,15 @@ async function run(): Promise<void> {
     }), "native_reference_predicate_discovery");
     const observed = (predicateDiscovery.columns as Array<{ id: string; fields: Record<string, unknown> }>)
       .find(column => column.id === "ActiveMentor")?.fields.dropdownCondition;
-    assert(isDeepStrictEqual(observed, { status: "protected", nativePredicate: [
+    assert(isDeepStrictEqual(observed, { status: "protected", textAstAgreement: "canonical_match", nativePredicate: [
       "Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Const", ["Redacted"]]
     ] }), "native_reference_predicate_projection_mismatch");
+
+    for (const id of ["ClassMentor", "EligibleMentors", "StatusMentor"]) {
+      const diagnostic = (predicateDiscovery.columns as Array<{id: string; fields: Record<string, unknown>}>)
+        .find(column => column.id === id)?.fields.dropdownCondition as {textAstAgreement?: string} | undefined;
+      assert(diagnostic?.textAstAgreement === "canonical_match", "native_reference_text_ast_agreement_mismatch");
+    }
 
     const configuredPage = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "create_page", documentId: emptyDocumentId, tableId: "Placements", name: "Applications"

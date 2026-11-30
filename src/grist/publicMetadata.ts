@@ -1,4 +1,5 @@
 import { isNativePredicateName, projectNativePredicateTree } from "./nativePredicateProjection.js";
+import { dropdownTextAstAgreement } from "./dropdownTextAstAgreement.js";
 import type { GristPage, GristPageWidget } from "./documentUi.js";
 import { stableVisibleColumnId } from "./referenceDisplay.js";
 import { customViewOptions } from "./customWidgetSettings.js";
@@ -248,11 +249,15 @@ function publicColumn(
   if (dropdownCondition) {
     const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
     let nativePredicate: unknown;
+    let textAstAgreement: ReturnType<typeof dropdownTextAstAgreement> | "malformed" | undefined;
     const references = new Map<string, { role: "rec" | "choice"; tableId: string; columnId: string }>();
     if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
         typeof fields.type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(fields.type)) {
       try {
-        nativePredicate = projectNativePredicateTree(JSON.parse(raw.parsed),
+        const parsed: unknown = JSON.parse(raw.parsed);
+        textAstAgreement = typeof raw.text === "string" && Array.isArray(parsed)
+          ? dropdownTextAstAgreement(raw.text, parsed) : "malformed";
+        nativePredicate = projectNativePredicateTree(parsed,
           name => name === "rec" || name === "choice",
           (base, field) => {
             const tableId = resolveDropdownField?.(base, field);
@@ -261,9 +266,10 @@ function publicColumn(
             references.set(JSON.stringify([role, tableId, field]), { role, tableId, columnId: field });
             return true;
           });
-      } catch { nativePredicate = ["Unknown"]; }
+      } catch { nativePredicate = ["Unknown"]; textAstAgreement = "malformed"; }
     }
     projected.dropdownCondition = { status: dropdownCondition,
+      ...(textAstAgreement !== undefined ? { textAstAgreement } : {}),
       ...(nativePredicate !== undefined ? { nativePredicate } : {}),
       ...(references.size > 0 ? { nativeDependencies: {
         basis: "persisted_ast", references: [...references.values()]
