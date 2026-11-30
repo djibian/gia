@@ -23,11 +23,17 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   const sockets = new Set(), peers = new Set();
   const counts = {httpAllowed:0, httpDenied:0, assetAllowed:0, assetDenied:0, handshakeDenied:0,
     connections:0, openDoc:0, fetchTable:0, optionalUsersDenied:0, optionalPresenceDenied:0,
-    otherRpcDenied:0, badReply:0, upstreamFailure:0, gridRedirectAllowed:0,
+    otherRpcDenied:0, badReply:0, badReplyMalformed:0, badReplyOpenDoc:0,
+    badReplyUsage:0, badReplyPresence:0, badReplyAction:0, badReplyChatter:0,
+    badReplyShutdown:0, badReplyDocError:0, badReplyOther:0, badReplySameDoc:0,
+    fetchTableError:0, upstreamFailure:0, gridRedirectAllowed:0,
     gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0,
     connectDenied:0, connectAccepted:0, upgradeDenied:0, upgradeHostOrUrl:0,
     upgradeHost:0, upgradeEncodedQuerySeparator:0, upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
-    upgradeUser:0, upgradeQuery:0, upgradeLimit:0, upgradeMethod:0};
+    upgradeUser:0, upgradeQuery:0, upgradeLimit:0, upgradeMethod:0, upgradeLegacyDocless:0};
+  // The caller has already checked the exact job-owned container against this
+  // version. Grist 1.7.16 omits doc from the native handshake; 1.7.17 adds it.
+  const legacyDocless = process.env.GRIST_COMPAT_VERSION === "1.7.16";
   const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
   // Native AppEndpoint canonicalizes the URL of this fixed synthetic document.
   // Permit only the exact same document and page, including its known fixture slug.
@@ -166,7 +172,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       !workerPaths.has(url.pathname) ? "upgradePath" :
       req.method !== "GET" ? "upgradeMethod" :
       req.headers.origin !== target.origin ? "upgradeOrigin" :
-      q.get("doc") !== docId ? "upgradeDoc" :
+      q.get("doc") !== docId && !(legacyDocless && !q.has("doc")) ? "upgradeDoc" :
       q.get("newClient") !== "1" || q.get("clientId") !== "0" ? "upgradeFresh" :
       !["", editorEmail, null].includes(q.get("user")) ? "upgradeUser" :
       [...q.keys()].some(key => !["doc","newClient","clientId","counter","browserSettings","user"].includes(key) ||
@@ -176,6 +182,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       counts[reason]++;
       return rejectHandshake(socket);
     }
+    if (!q.has("doc")) counts.upgradeLegacyDocless++;
     // Construct a fresh native connection from fixed values. Do not forward any
     // browser cookie, credential, user selector, counter, resume ID or options.
     const dest = new URL(url.pathname, target);
@@ -202,23 +209,39 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
       client.on("error", terminate); native.on("error", terminate);
       client.on("close", terminate); native.on("close", terminate);
       native.on("message", (data, binary) => {
+        let reason = "badReplyMalformed";
         try {
           if (binary) throw new Error();
           const msg = JSON.parse(data.toString());
           if (!object(msg)) throw new Error();
+          reason = "badReplyOther";
           if (!connected && msg.type === "clientConnect") {
             connected = true;
           } else if (id(msg.reqId) && pending.has(msg.reqId)) {
             const method = pending.get(msg.reqId);
             pending.delete(msg.reqId);
             if (method === "openDoc") {
+              reason = "badReplyOpenDoc";
               if (msg.error || !id(msg.data?.docFD) || msg.data?.user?.Email !== editorEmail ||
                   msg.data?.userOverride) throw new Error();
               fd = msg.data.docFD;
+            } else if (msg.error) counts.fetchTableError++;
+          } else {
+            // Fixed native CommTypes.ts event categories only. No payloads,
+            // IDs or user profiles logged or forwarded. Still fail closed.
+            switch (msg.type) {
+              case "docUsage": reason = "badReplyUsage"; break;
+              case "docUserPresenceUpdate": reason = "badReplyPresence"; break;
+              case "docUserAction": reason = "badReplyAction"; break;
+              case "docChatter": reason = "badReplyChatter"; break;
+              case "docShutdown": reason = "badReplyShutdown"; break;
+              case "docError": reason = "badReplyDocError"; break;
             }
-          } else throw new Error();
+            if (fd !== undefined && msg.docFD === fd) counts.badReplySameDoc++;
+            throw new Error();
+          }
           if (client.readyState === WebSocket.OPEN) client.send(data.toString());
-        } catch { counts.badReply++; terminate(); }
+        } catch { counts.badReply++; counts[reason]++; terminate(); }
       });
       client.on("message", (data, binary) => {
         try {
@@ -320,6 +343,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     // Native-format query on the real positive control, not just a parser test.
     // The gate must ignore these browser settings rather than forwarding them.
     url.searchParams.set("browserSettings", JSON.stringify({timezone:"Europe/Paris"}));
+    if (legacyDocless) url.searchParams.delete("doc");
     const client = new WebSocket(url,{headers:{Host:target.host,Origin:target.origin},handshakeTimeout:5000});
     const messages = [];
     let wake;
