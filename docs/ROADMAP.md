@@ -4,25 +4,18 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native reference selection predicates
-
-Generalize only the native predicate mechanisms demonstrated by ACLs and
-Ref/RefList dropdowns. Preserve the ten-tool MCP contract and keep Grist the
-behavioral oracle. The remaining finite work is:
-
-- Qualify: investigate the native selection channel on the supported Grist
-  versions, then expose bounded current-credential observations through an
-  existing MCP tool. Distinguish actual candidate visibility from persisted
-  predicates, API row access and Form behavior; never simulate enforcement
-  or enable production test login. Exercise positive, negative and unsupported
-  contexts on disposable Grist. Do not introduce browser infrastructure into
-  the runtime without a demonstrated, reviewed necessity.
-
-Conditional styles use Grist Python formulas, not this predicate grammar;
-saved filters and other selection mechanisms are outside this finite slice
-unless demonstrated to share the same native semantics.
+No selected unfinished work.
 
 ## Deferred work
+
+[#466](https://github.com/djibian/gia/issues/466) tracks deferred model-facing
+qualification of native grid Ref/RefList candidate visibility. Reconsider only
+when Grist provides a supported, bounded native observation interface. Any
+resumption requires explicit product selection and evidence of safe current-
+credential use; do not introduce a production browser or simulate predicates.
+Existing native regressions and inspection/transformation remain supported.
+Conditional styles use Python formulas, not the native predicate grammar;
+other selection mechanisms require their own demonstrated semantics and selection.
 
 [#234](https://github.com/djibian/gia/issues/234) tracks the deferred authenticated
 principal-isolation qualification. Its remaining NOT QUALIFIED cases are recorded
