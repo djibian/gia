@@ -14,6 +14,8 @@ const dropdownLeaves = [
     choiceColumnId: identifier, value: plainText(120) }).strict(),
   z.object({ kind: z.literal("choice_field_equals_record_ref"),
     choiceColumnId: identifier, recordColumnId: identifier }).strict(),
+  z.object({ kind: z.literal("choice_field_equals_record"),
+    choiceColumnId: identifier, recordColumnId: identifier }).strict(),
   z.object({ kind: z.literal("choice_id_in_record_reflist"), recordColumnId: identifier }).strict()
 ] as const;
 const dropdownLeafSchema = z.discriminatedUnion("kind", dropdownLeaves);
@@ -81,11 +83,20 @@ function resolveCondition(
       parsed: JSON.stringify(["Eq", attr("choice", id), ["Const", condition.value]]) };
   }
   const recordId = condition.recordColumnId;
-  if (typeof choiceType !== "string" || !/^Ref:[A-Za-z][A-Za-z0-9_]*$/.test(choiceType) ||
-      table.fieldsById.get(recordId)?.type !== choiceType) {
-    throw new Error("A reference comparison requires both columns to reference the same table.");
+  const recordType = table.fieldsById.get(recordId)?.type;
+  const sameRef = typeof choiceType === "string" &&
+    /^Ref:[A-Za-z][A-Za-z0-9_]*$/.test(choiceType) && recordType === choiceType;
+  if (sameRef) {
+    readTable(choiceType.slice(4));
+  } else {
+    if (condition.kind === "choice_field_equals_record_ref") {
+      throw new Error("A reference comparison requires both columns to reference the same table.");
+    }
+    const compatible = [["Text", "Choice"], ["Int", "Numeric"], ["Bool"], ["Date"]]
+      .some(types => typeof choiceType === "string" && typeof recordType === "string" &&
+        types.includes(choiceType) && types.includes(recordType));
+    if (!compatible) throw new Error("A record comparison requires compatible scalar or same-target Ref columns.");
   }
-  readTable(choiceType.slice(4));
   return { text: `choice.${id} == $${recordId}`,
     parsed: JSON.stringify(["Eq", attr("choice", id), attr("rec", recordId)]) };
 }
