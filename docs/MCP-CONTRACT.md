@@ -676,9 +676,13 @@ Gia package/runtime version **0.13.0** implements MCP contract major **3**.
 
 Column discovery additionally reports `dropdownCondition: {status:"protected"|"incomplete"}`
 for a valid opaque native dropdown predicate or malformed/oversized column
-widget options. The condition expression and parsed native representation
-are not duplicated in this diagnostic. Missing metadata is not proof of
-absence. A persisted condition does **not** guarantee filtering in a native
+widget options. The condition expression and raw parsed native representation are not
+duplicated in this diagnostic. When persisted parsed text is available, the
+diagnostic includes a bounded redacted `nativePredicate` structural projection;
+literal values, unknown identifiers and comments are not disclosed. Known
+`rec` and `choice` field identifiers are projected only from expanded public
+schema context. Unknown or malformed trees are not evidence of validity,
+dependencies, or behavior. Missing metadata is not proof of absence. A persisted condition does **not** guarantee filtering in a native
 Form, and it is never an authorization boundary. The supported-version native
 Form behavioral limitation is recorded in #295; this read-only diagnostic
 does not qualify Form display or submission.
