@@ -13,9 +13,9 @@ behavioral oracle. The remaining finite work is:
 - Understand: expose schema-resolved dependencies, distinguish opaque or
   inconsistent native text/AST and field overrides; keep literals and unknown
   identifiers protected.
-- Transform: extend the existing typed compiler with concrete Boolean
-  composition and compatible record/choice comparisons, verified against
-  native parsing; preserve unrelated options, opaque state and current
+- Transform: extend the existing typed compiler with compatible record/choice
+  comparisons where useful, verified against native parsing; preserve unrelated
+  options, opaque state and current
   authorization. Add explicit stale-state handling without claiming atomicity.
 - Qualify: investigate the native selection channel on the supported Grist
   versions, then expose bounded current-credential observations through an
