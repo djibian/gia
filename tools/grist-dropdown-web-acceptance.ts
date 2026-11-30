@@ -106,11 +106,14 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await navigate(driverBase, sessionId, gridUrl.toString());
       for (let attempt = 0; attempt < 50; attempt++) {
         const element = await execute(`
-          if (location.origin !== arguments[0] || location.pathname !== arguments[1]) return null;
+          const path = location.pathname.split("/").map(decodeURIComponent);
+          if (location.origin !== arguments[0] || !path.includes(arguments[1]) ||
+            path.at(-2) !== "p" || path.at(-1) !== arguments[4]) return null;
           const root = document.querySelector(".active_section");
           if (!root) return null;
           const index = name => {
-            const header = [...root.querySelectorAll(".column_name")].find(el => el.innerText.trim() === name);
+            const header = [...root.querySelectorAll(".column_name")].find(el =>
+              el.querySelector(".test-column-title-text")?.textContent?.trim() === name || el.innerText.trim() === name);
             return header ? [...header.parentElement.children].indexOf(header) : -1;
           };
           const contextIndex = index("Context"), targetIndex = index(arguments[2]);
@@ -119,7 +122,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           const row = [...root.querySelectorAll(".gridview_row")].find(row =>
             cells(row)[contextIndex]?.innerText.trim() === arguments[3]);
           return row ? cells(row)[targetIndex] ?? null : null;
-        `, [gridUrl.origin, gridUrl.pathname, column, context]).catch(() => undefined) as
+        `, [gridUrl.origin, docId, column, context, String(section.fields.parentId)]).catch(() => undefined) as
           Record<string, unknown> | undefined;
         const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
         if (typeof id === "string") {
@@ -135,6 +138,16 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         }
         await delay(400);
       }
+      const diagnostic = await execute(`
+        const path = location.pathname.split("/").map(decodeURIComponent);
+        const root = document.querySelector(".active_section");
+        return {sameOrigin: location.origin === arguments[0], documentMatch: path.includes(arguments[1]),
+          pageMatch: path.at(-2) === "p" && path.at(-1) === arguments[2],
+          activeSection: !!root, gridRows: !!root?.querySelector(".gridview_row"),
+          columnTitles: !!root?.querySelector(".test-column-title-text"),
+          contextVisible: root?.innerText.includes(arguments[3]) === true};
+      `, [gridUrl.origin, docId, String(section.fields.parentId), context]).catch(() => undefined);
+      console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_context_unconfirmed", diagnostic}));
       throw new Error("dropdown_grid_context_unconfirmed");
     };
     const observe = async (): Promise<Menu | undefined> => {
