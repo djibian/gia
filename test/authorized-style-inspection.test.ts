@@ -109,6 +109,9 @@ test("Widget-field style inspection distinguishes local state and inherited colu
 
 
 test("Native style calculation exposes only classified current-credential helper values",async()=>{
+  const editor=harness(false);
+  await assert.rejects(()=>editor.service.inspectStyleRules("doc-1","Items","Name",undefined,false,[1,2]),/owner required/);
+  assert.deepEqual(editor.calls,["doc:read","owner"]);
   const {service,calls}=harness();
   const result=await service.inspectStyleRules("doc-1","Items","Name",undefined,false,[1,2]);
   assert.deepEqual((result as {calculation:unknown}).calculation,{

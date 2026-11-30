@@ -495,7 +495,8 @@ export function styleCalculationTargets(metadata:StyleMetadata,target:StyleTarge
     const helper=owner.columns.find(row=>row.id===ref);
     const colId=helper?.fields.colId;
     return helper?.fields.parentId===owner.tableRef && typeof colId==="string" &&
-      owner.helperName.test(colId) && helper.fields.type==="Any" && helper.fields.isFormula===true
+      owner.helperName.test(colId) && helper.fields.type==="Any" && helper.fields.isFormula===true &&
+      typeof helper.fields.formula==="string" && helper.fields.formula.trim().length>0
       ? colId : undefined;
   });
   return {source,helperIds};
@@ -589,82 +590,8 @@ export function planRemoveColumnStyleRule(
   return { helperRef, remainingRules, options, optionsJson };
 }
 
-/** Refuse RemoveColumn if any section, field or another column owns the
- * helper, or if a native ownership list is incomplete/opaque/truncated. */
-export function exclusiveNativeColumnStyleHelper(
-  columnResponse: unknown, sectionResponse: unknown, fieldResponse: unknown,
-  ownerRef: number, helperRef: number, limit: number
-): string {
-  const columns = nativeRows(columnResponse, "Column", limit);
-  const sections = nativeRows(sectionResponse, "Section", limit);
-  const fields = nativeRows(fieldResponse, "Field", limit);
-  const helper = columns.find(row => row.id === helperRef);
-  if (!helper || !Number.isSafeInteger(ownerRef) || ownerRef < 1 ||
-      ownerRef === helperRef || typeof helper.fields.colId !== "string" ||
-      !/^gristHelper_ConditionalRule\d*$/.test(helper.fields.colId) ||
-      helper.fields.type !== "Any" || helper.fields.isFormula !== true) {
-    throw new Error("Native style helper identity cannot be verified.");
-  }
-  const references = (value: unknown): number[] => {
-    if (value === null || value === undefined) return [];
-    if (!Array.isArray(value) || value[0] !== "L" ||
-        value.slice(1).some(ref =>
-          typeof ref !== "number" || !Number.isSafeInteger(ref) || ref < 1)) {
-      throw new Error("Opaque or malformed native rule ownership prevents deletion.");
-    }
-    return value.slice(1) as number[];
-  };
-  const owningColumns = columns.filter(row => references(row.fields.rules).includes(helperRef));
-  if (owningColumns.length !== 1 || owningColumns[0]!.id !== ownerRef ||
-      sections.some(row => references(row.fields.rules).includes(helperRef)) ||
-      fields.some(row => references(row.fields.rules).includes(helperRef))) {
-    throw new Error("Selected style helper is not exclusively owned by target column.");
-  }
-  return helper.fields.colId;
-}
-
-
 /** Column and raw-row owners share the paired removal planner. */
 export const planRemoveRowStyleRule = planRemoveColumnStyleRule;
-
-/** Verify a raw-section helper is exclusively owned before native RemoveColumn.
- * Unknown, shared or incomplete section/field/column owners fail closed. */
-export function exclusiveNativeRowStyleHelper(
-  columnsResponse: unknown, sectionsResponse: unknown, fieldsResponse: unknown,
-  rawSectionRef: number, helperRef: number, limit: number
-): string {
-  const columns = nativeRows(columnsResponse, "Column", limit);
-  const sections = nativeRows(sectionsResponse, "Section", limit);
-  const fields = nativeRows(fieldsResponse, "Field", limit);
-  const section = sections.find(row => row.id === rawSectionRef);
-  const helper = columns.find(row => row.id === helperRef);
-  if (!section || !helper || !Number.isSafeInteger(rawSectionRef) ||
-      rawSectionRef < 1 || rawSectionRef === helperRef ||
-      typeof section.fields.tableRef !== "number" ||
-      helper.fields.parentId !== section.fields.tableRef ||
-      typeof helper.fields.colId !== "string" ||
-      !/^gristHelper_RowConditionalRule\d*$/.test(helper.fields.colId) ||
-      helper.fields.type !== "Any" || helper.fields.isFormula !== true ||
-      typeof helper.fields.formula !== "string") {
-    throw new Error("Native raw-row helper identity cannot be verified.");
-  }
-  const refs = (value: unknown): number[] => {
-    if (value === null || value === undefined) return [];
-    if (!Array.isArray(value) || value[0] !== "L" ||
-        value.slice(1).some(ref => typeof ref !== "number" ||
-          !Number.isSafeInteger(ref) || ref < 1)) {
-      throw new Error("Malformed or protected native style ownership.");
-    }
-    return value.slice(1) as number[];
-  };
-  const owners = sections.filter(row => refs(row.fields.rules).includes(helperRef));
-  if (owners.length !== 1 || owners[0]!.id !== rawSectionRef ||
-      columns.some(row => refs(row.fields.rules).includes(helperRef)) ||
-      fields.some(row => refs(row.fields.rules).includes(helperRef))) {
-    throw new Error("Raw-row style helper has a shared or foreign owner.");
-  }
-  return helper.fields.colId;
-}
 
 /** Change only a uniquely identified native rule's predicate, never its helper, colors or order. */
 export function planExistingStyleFormulaReplacement(

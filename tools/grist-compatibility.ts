@@ -4190,6 +4190,19 @@ async function run(): Promise<void> {
     };
     assert(rowOptions.rulesOptions?.[0]?.fillColor === "#ABCDEF" && rowOptions.rulesOptions[0].fontBold === true,
       "native_row_style_colors_missing");
+    const rowCalcFixture=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records`,{
+      method:"POST",body:JSON.stringify({records:[{fields:{Name:"GiaRowCalc0",Qty:0}},
+        {fields:{Name:"GiaRowCalc20",Qty:20}}]})
+    }) as {records:Array<{id:number}>};
+    const rowCalcIds=rowCalcFixture.records.map(row=>row.id);
+    const rowCalc=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rules",documentId,tableId:TABLE_ID,recordIds:rowCalcIds
+    }),"native_row_style_calculation").calculation as {status:string;source:string;renderingQualified:boolean;rows:Array<{results:string[]}>};
+    assert(rowCalc.status==="observed"&&rowCalc.source==="raw_row"&&rowCalc.renderingQualified===false&&
+      isDeepStrictEqual(rowCalc.rows.map(row=>row.results),[["false"],["true"]]),"native_row_calculation_not_observed");
+    await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records/delete`,{
+      method:"POST",body:JSON.stringify(rowCalcIds)
+    });
     const rowRepeat = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "append_row_style_rule", documentId, tableId: TABLE_ID,
       conditionFormula: "$Qty > 10", style: { fillColor: "#ABCDEF", fontBold: true }

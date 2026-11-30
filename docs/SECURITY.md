@@ -272,13 +272,12 @@ responses are classified; no raw cell values, error details, helper IDs,
 unrelated cells or credentials leave the adapter. Metadata drift produces
 unknown. Calculation does not prove rendered appearance.
 
-Native conditional-format changes require doc.schema:write and target only one
-verified public column. Formula text is a Grist column formula, not an ACL
-condition. A fixed private `AddEmptyRule` plus paired native formula/style
-updates creates one conditional rule; existing opaque/multiple rule states are
-protected. The operation preserves unrelated widget options and refuses
-malformed helpers or incomplete metadata. Partial or ambiguous writes are
-reported uncertain and must be inspected before replay, never blindly retried.
+Native conditional-format changes require doc.schema:write and a verified
+native owner. Formula text is a Grist column formula, not an ACL condition.
+The shared executor uses fixed private native actions, preserves unrelated
+widget options and refuses malformed helpers or incomplete ownership metadata.
+Partial or ambiguous writes are reported uncertain and must be inspected
+before replay, never blindly retried.
 
 The separate locale operation accepts only two qualified canonical locales,
 preserves unprojected native documentSettings keys and verifies the entire

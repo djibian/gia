@@ -3,7 +3,12 @@ import test from "node:test";
 import { readNativeColumnStyle, planColumnStyle, readNativeColumnStyleSequence,
   planAppendColumnStyleRule, planExistingColumnStyleUpdate,
   planExistingStyleFormulaReplacement, planReorderRowStyleRules, planReorderColumnStyleRules,
-  planRemoveColumnStyleRule, exclusiveNativeColumnStyleHelper, planRemoveRowStyleRule, exclusiveNativeRowStyleHelper, readNativeRowStyleSequence } from "../src/grist/styleRules.js";
+  planRemoveColumnStyleRule, exclusiveStyleHelper, planRemoveRowStyleRule, readNativeRowStyleSequence } from "../src/grist/styleRules.js";
+
+const exclusiveNativeRowStyleHelper=(columns:unknown,sections:unknown,fields:unknown,ownerRef:number,helperRef:number,limit:number)=>
+  exclusiveStyleHelper({columns,sections,fields,tables:undefined},"raw_row",ownerRef,3,helperRef,limit);
+const exclusiveNativeColumnStyleHelper=(columns:unknown,sections:unknown,fields:unknown,ownerRef:number,helperRef:number,limit:number)=>
+  exclusiveStyleHelper({columns,sections,fields,tables:undefined},"column",ownerRef,1,helperRef,limit);
 
 
 test("Column-style priority reorders helpers and colors without changing other options", () => {
@@ -406,8 +411,8 @@ test("Deleting one native column style preserves sibling colors and rejects shar
     ] }, "$Qty > 2"));
   const columns = { records: [
     { id: 4, fields: { rules: ["L", 6, 8] } },
-    { id: 6, fields: { parentId: 1, colId: "gristHelper_ConditionalRule", type: "Any", isFormula: true } },
-    { id: 8, fields: { parentId: 1, colId: "gristHelper_ConditionalRule2", type: "Any", isFormula: true } }
+    { id: 6, fields: { parentId: 1, colId: "gristHelper_ConditionalRule", type: "Any", isFormula: true, rules:null } },
+    { id: 8, fields: { parentId: 1, colId: "gristHelper_ConditionalRule2", type: "Any", isFormula: true, rules:null } }
   ] };
   const sections = { records: [{ id: 3, fields: { rules: null } }] };
   const fields = { records: [{ id: 5, fields: { rules: ["L"] } }] };
