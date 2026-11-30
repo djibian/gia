@@ -1,0 +1,227 @@
+import { isDeepStrictEqual } from "node:util";
+import { openDisposableGrist, type DisposableGrist } from "./authorization-qualification.js";
+import {
+  applyActions, assertThat, callTool, createTestApiKey, gristApi, startBridge, stopBridge,
+  driverRequest, startBrowser, navigate, delay
+} from "./grist-harness.js";
+
+// Native, disposable browser evidence only; never a production authentication path.
+const ownerEmail = "dropdown-owner@getgrist.com";
+const viewerEmail = "dropdown-viewer@getgrist.com";
+const tableId = "SelectionRows";
+const candidatesId = "Candidates";
+const markers = ["OPTION_ALPHA", "OPTION_BETA", "OPTION_CONTROL"];
+const contexts = ["CONTEXT_ONE", "CONTEXT_TWO"];
+const conditionText = "choice.id in $Eligible";
+const scope = "native_grid_reference_dropdown";
+type Columns = { columns: Array<{ id: string; fields: { colRef: number; widgetOptions?: string } }> };
+type MetaRecords = { records: Array<{ id: number; fields: Record<string, unknown> }> };
+type Menu = { options: string[]; message: string };
+
+async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
+  const ownerKey = await createTestApiKey(baseUrl, ownerEmail, "Dropdown Owner");
+  const viewerKey = await createTestApiKey(baseUrl, viewerEmail, "Dropdown Viewer");
+  const orgs = await gristApi(baseUrl, ownerKey, "/api/orgs") as Array<{id: number; domain?: string}>;
+  const org = orgs[0];
+  assertThat(org && typeof org.id === "number", "dropdown_org_missing");
+  const workspaceId = await gristApi(baseUrl, ownerKey, "/api/orgs/" + org.id + "/workspaces", {
+    method: "POST", body: JSON.stringify({name: "Disposable Dropdown Qualification"})
+  });
+  assertThat(typeof workspaceId === "number", "dropdown_workspace_missing");
+  const created = await gristApi(baseUrl, ownerKey, "/api/workspaces/" + workspaceId + "/docs", {
+    method: "POST", body: JSON.stringify({name: "Native Dropdown Qualification"})
+  });
+  const docId = typeof created === "string" ? created : (created as {id?: unknown})?.id;
+  assertThat(typeof docId === "string" && docId.length > 0, "dropdown_doc_missing");
+  const docPath = "/api/docs/" + encodeURIComponent(docId);
+  await applyActions(baseUrl, ownerKey, docId, [
+    ["AddTable", candidatesId, [{id: "Label", type: "Text"}]],
+    ["AddTable", tableId, [
+      {id: "Context", type: "Text"}, {id: "Eligible", type: "RefList:" + candidatesId},
+      {id: "Single", type: "Ref:" + candidatesId}, {id: "Multiple", type: "RefList:" + candidatesId}
+    ]],
+    ...markers.map((Label, index) => ["AddRecord", candidatesId, index + 1, {Label}]),
+    ["AddRecord", tableId, 1, {Context: contexts[0], Eligible: ["L", 1, 3]}],
+    ["AddRecord", tableId, 2, {Context: contexts[1], Eligible: ["L", 2, 3]}]
+  ]);
+  const columns = async (id: string) => (await gristApi(baseUrl, ownerKey,
+    docPath + "/tables/" + id + "/columns") as Columns).columns;
+  const colRef = (cols: Columns["columns"], id: string) => {
+    const ref = cols.find(c => c.id === id)?.fields.colRef;
+    assertThat(typeof ref === "number" && ref > 0, "dropdown_column_missing");
+    return ref;
+  };
+  const labels = colRef(await columns(candidatesId), "Label");
+  const source = await columns(tableId);
+  const singleRef = colRef(source, "Single");
+  await applyActions(baseUrl, ownerKey, docId, ["Eligible", "Single", "Multiple"].flatMap(id => [
+    ["UpdateRecord", "_grist_Tables_column", colRef(source, id), {visibleCol: labels}],
+    ["SetDisplayFormula", tableId, null, colRef(source, id), "$" + id + ".Label"]
+  ]));
+  const bridge = await startBridge({baseUrl, apiKey: ownerKey, documentIds: [docId]});
+  try {
+    for (const columnId of ["Single", "Multiple"]) {
+      const result = await callTool(bridge.baseUrl, "grist_change_structure", {
+        action: "update_dropdown_condition", documentId: docId, tableId, columnId,
+        condition: {kind: "choice_id_in_record_reflist", recordColumnId: "Eligible"}
+      }) as {persistedOptionsVerified?: boolean};
+      assertThat(result.persistedOptionsVerified, "dropdown_persistence_not_verified");
+    }
+    const current = await columns(tableId);
+    for (const id of ["Single", "Multiple"]) {
+      const raw = current.find(c => c.id === id)?.fields.widgetOptions;
+      assertThat(typeof raw === "string" && JSON.parse(raw).dropdownCondition?.text === conditionText,
+        "dropdown_native_condition_missing");
+    }
+
+    const readMeta = async (table: string) => (await gristApi(baseUrl, ownerKey,
+      docPath + "/tables/" + table + "/records?hidden=true") as MetaRecords).records;
+    const table = (await readMeta("_grist_Tables")).find(row => row.fields.tableId === tableId);
+    assertThat(table, "dropdown_table_metadata_missing");
+    const sections = (await readMeta("_grist_Views_section")).filter(row =>
+      row.fields.tableRef === table.id && row.fields.parentKey === "record" &&
+      typeof row.fields.parentId === "number" && row.fields.parentId > 0);
+    assertThat(sections.length === 1, "dropdown_grid_section_ambiguous");
+    const section = sections[0]!;
+    const fields = (await readMeta("_grist_Views_section_field")).filter(row =>
+      row.fields.parentId === section.id && row.fields.colRef === singleRef);
+    assertThat(fields.length === 1, "dropdown_grid_field_ambiguous");
+    const field = fields[0]!;
+    const gridUrl = new URL("/o/" + encodeURIComponent(org.domain || "docs") +
+      "/doc/" + encodeURIComponent(docId) + "/p/" + section.fields.parentId, baseUrl);
+    const {driver, driverBase, sessionId} = await startBrowser();
+    const session = "/session/" + sessionId;
+    const execute = (script: string, args: unknown[] = []) =>
+      driverRequest(driverBase, "POST", session + "/execute/sync", {script, args});
+    const key = (value: string) => driverRequest(driverBase, "POST", session + "/actions", {
+      actions: [{type: "key", id: "keyboard", actions: [{type: "keyDown", value}, {type: "keyUp", value}]}]
+    });
+    const login = async (email: string, name: string) => {
+      const url = new URL("/test/login", baseUrl);
+      url.searchParams.set("username", email);
+      url.searchParams.set("name", name);
+      await navigate(driverBase, sessionId, url.toString());
+    };
+    const openEditor = async (column: string, context: string) => {
+      await navigate(driverBase, sessionId, gridUrl.toString());
+      for (let attempt = 0; attempt < 50; attempt++) {
+        const element = await execute(`
+          if (location.origin !== arguments[0] || location.pathname !== arguments[1]) return null;
+          const root = document.querySelector(".active_section");
+          if (!root) return null;
+          const index = name => {
+            const header = [...root.querySelectorAll(".column_name")].find(el => el.innerText.trim() === name);
+            return header ? [...header.parentElement.children].indexOf(header) : -1;
+          };
+          const contextIndex = index("Context"), targetIndex = index(arguments[2]);
+          if (contextIndex < 0 || targetIndex < 0) return null;
+          const cells = row => [...row.querySelectorAll(".record:not(.column_names) .field")];
+          const row = [...root.querySelectorAll(".gridview_row")].find(row =>
+            cells(row)[contextIndex]?.innerText.trim() === arguments[3]);
+          return row ? cells(row)[targetIndex] ?? null : null;
+        `, [gridUrl.origin, gridUrl.pathname, column, context]).catch(() => undefined) as
+          Record<string, unknown> | undefined;
+        const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
+        if (typeof id === "string") {
+          await driverRequest(driverBase, "POST", session + "/element/" + encodeURIComponent(id) + "/click", {});
+          for (let focus = 0; focus < 20; focus++) {
+            if (await execute('return document.activeElement?.classList.contains("copypaste") === true')) {
+              await key("\uE007"); // Enter opens the native cell editor.
+              return;
+            }
+            await delay(150);
+          }
+          throw new Error("dropdown_grid_focus_unconfirmed");
+        }
+        await delay(400);
+      }
+      throw new Error("dropdown_grid_context_unconfirmed");
+    };
+    const observe = async (): Promise<Menu | undefined> => {
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const menu = await execute(`
+          const menu = document.querySelector('.test-autocomplete[data-ac-search-text=""]');
+          if (!menu || !menu.getClientRects().length) return null;
+          return {options: [...menu.querySelectorAll("li")].map(el => el.innerText.trim()).sort(),
+            message: menu.querySelector(".test-autocomplete-no-items-message")?.innerText.trim() ?? ""};
+        `).catch(() => undefined) as Menu | undefined;
+        if (menu && (menu.options.length || menu.message)) return menu;
+        await delay(250);
+      }
+      return undefined;
+    };
+    const qualify = async (id: string, column: string, context: string, expected: string[], error = false) => {
+      const menu = await (async () => { await openEditor(column, context); return observe(); })().catch(() => undefined);
+      const matches = menu && isDeepStrictEqual(menu.options, [...expected].sort()) &&
+        (error ? menu.message === "Error in dropdown condition" : menu.message === "");
+      const status = !menu ? "UNKNOWN" : matches ? "PASS" : "FAIL";
+      console.log(JSON.stringify({version, surface: "web", scope, id, status}));
+      if (status !== "PASS") process.exitCode = 1;
+    };
+    try {
+      await login(ownerEmail, "Dropdown Owner");
+      for (const column of ["Single", "Multiple"]) {
+        await qualify(column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
+        await qualify(column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);
+      }
+      // A nonempty field override replaces column options in the grid, even without a predicate.
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["UpdateRecord", "_grist_Views_section_field", field.id, {widgetOptions: '{"alignment":"left"}'}]
+      ]);
+      await qualify("field-override-without-predicate", "Single", contexts[0]!, markers);
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["UpdateRecord", "_grist_Views_section_field", field.id, {widgetOptions: ""}]
+      ]);
+      await qualify("cleared-field-override", "Single", contexts[0]!, [markers[0]!, markers[2]!]);
+
+      // Malformed semantic condition: native compiler reports an error, not a denial of every choice.
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["UpdateRecord", "_grist_Tables_column", singleRef,
+          {widgetOptions: JSON.stringify({dropdownCondition: {text: "unknownVariable"}})}]
+      ]);
+      await qualify("invalid-predicate-error", "Single", contexts[0]!, [], true);
+      const apiRows = await gristApi(baseUrl, ownerKey, docPath + "/tables/" + candidatesId + "/records") as MetaRecords;
+      const apiStatus = isDeepStrictEqual(apiRows.records.map(row => row.fields.Label).sort(), [...markers].sort()) ?
+        "PASS" : "FAIL";
+      console.log(JSON.stringify({version, surface: "api", scope: "candidate_row_access_not_grid_filter", status: apiStatus}));
+      if (apiStatus !== "PASS") process.exitCode = 1;
+
+      await gristApi(baseUrl, ownerKey, docPath + "/access", {
+        method: "PATCH", body: JSON.stringify({delta: {users: {[viewerEmail]: "viewers"}}})
+      });
+      const viewerRows = await gristApi(baseUrl, viewerKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
+      assertThat(viewerRows.records.length === 2, "dropdown_readonly_fixture_unconfirmed");
+      await login(viewerEmail, "Dropdown Viewer");
+      // A viewer may read the row, but no editable RefList autocomplete should be available.
+      const opened = await openEditor("Multiple", contexts[0]!).then(() => true).catch(() => false);
+      const readOnlyMenu = opened ? await observe() : undefined;
+      const unsupported = opened && !readOnlyMenu;
+      console.log(JSON.stringify({version, surface: "web", scope, id: "readonly-context",
+        status: unsupported ? "UNSUPPORTED" : readOnlyMenu ? "FAIL" : "UNKNOWN"}));
+      if (!unsupported) process.exitCode = 1;
+    } finally {
+      await driverRequest(driverBase, "DELETE", session).catch(() => {});
+      driver.kill("SIGTERM");
+    }
+  } finally {
+    await stopBridge(bridge.child);
+  }
+}
+
+async function main(): Promise<void> {
+  let target: DisposableGrist;
+  try {
+    target = await openDisposableGrist(
+      process.env.GIA_QUALIFICATION_CONTAINER ?? "", process.env.GRIST_COMPAT_VERSION ?? "");
+  } catch {
+    console.log(JSON.stringify({surface: "web", scope, stage: "disposable_provenance", status: "NOT_TESTED"}));
+    process.exitCode = 1;
+    return;
+  }
+  await run(target).catch(() => {
+    console.log(JSON.stringify({version: target.version, surface: "web", scope,
+      stage: "synthetic_browser_setup", status: "NOT_TESTED"}));
+    process.exitCode = 1;
+  });
+}
+await main();
