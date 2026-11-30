@@ -24,6 +24,11 @@ credential read observations and explicitly authorized operations. General and
 special policy remain observational except for the fixed Owner schema guard.
 Native authorization and confidentiality require separately scoped evidence;
 structural coverage is not effective enforcement.
+Native conditional styles expose independent ordered inspection of column,
+raw-row and widget-field owners, persisted common/local source, advisory
+formula dependencies, and bounded differential edits preserving opaque
+paired neighbors. Native typed REST calculation observations classify
+selected helper results without exposing raw cells or claiming visual rendering.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

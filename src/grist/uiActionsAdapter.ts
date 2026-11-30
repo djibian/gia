@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { GristClient } from "./client.js";
+import type { StyleOwnerKind } from "./styleRules.js";
 import type { AccessRuleMutationPlan, AccessRulePatchPlan, AccessRuleColumnRetargetPlan, AccessUserAttributeMutationPlan } from "./accessRules.js";
 import { GRIST_CHART_TYPES, type GristChartType } from "./chartTypes.js";
 import { OWNER_SCHEMA_FORMULA, type OwnerSchemaGuardPlan } from "./schemaEditGuard.js";
@@ -668,239 +669,60 @@ export class GristUiActionsAdapter {
     ]);
   }
 
-  async addColumnStyleRule(documentId: string, tableId: string, columnRef: number): Promise<number> {
-    assertPositiveId(columnRef, "Native conditional style owner");
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId)) {
-      throw new Error("Conditional style table must be a stable ID.");
+  /** Native AddEmptyRule addresses exactly one of the three supported owners. */
+  async addStyleRule(documentId: string, tableId: string, kind: StyleOwnerKind, ownerRef: number): Promise<number> {
+    assertPositiveId(ownerRef,"Native style owner");
+    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId) || !["column","raw_row","field"].includes(kind)) {
+      throw new Error("Native style owner is invalid.");
     }
-    const raw = await this.client.applyUserActions(documentId, [
-      ["AddEmptyRule", tableId, null, columnRef]
+    const raw=await this.client.applyUserActions(documentId,[
+      ["AddEmptyRule",tableId,kind==="field"?ownerRef:null,kind==="column"?ownerRef:null]
     ]);
-    const returned = singleReturnValue(raw, "AddEmptyRule");
-    const ref = returned.colRef;
-    if (typeof ref !== "number" || !Number.isInteger(ref) || ref < 1) {
-      throw new Error("Native conditional rule helper ref unavailable.");
-    }
+    const ref=singleReturnValue(raw,"AddEmptyRule").colRef;
+    if (typeof ref!=="number" || !Number.isSafeInteger(ref) || ref<1) throw new Error("Native style helper unavailable.");
     return ref;
   }
 
-  async addRowStyleRule(documentId: string, tableId: string): Promise<number> {
-    if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId)) {
-      throw new Error("Conditional row style table must be a stable ID.");
+  /** Only fixed owner option/order, formula-helper and exclusive helper removal actions. */
+  async writeStyleMutation(documentId:string,tableId:string,kind:StyleOwnerKind,ownerRef:number,
+    change:{optionsJson?:string;refs?:readonly number[];formula?:{helperRef:number;formula:string};removeColumnId?:string}):Promise<void> {
+    assertPositiveId(ownerRef,"Native style owner");
+    const table=kind==="column"?"_grist_Tables_column":kind==="raw_row"?"_grist_Views_section":
+      kind==="field"?"_grist_Views_section_field":undefined;
+    if (!table || !/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId)) throw new Error("Invalid native style owner.");
+    const actions: unknown[][]=[];
+    if (change.formula) {
+      const {helperRef,formula}=change.formula;
+      assertPositiveId(helperRef,"Native style helper");
+      if ((kind==="column"&&ownerRef===helperRef) || typeof formula!=="string" || !formula.trim() ||
+          formula.length>4096 || formula.includes("\0")) throw new Error("Invalid native style formula.");
+      actions.push(["UpdateRecord","_grist_Tables_column",helperRef,{formula}]);
     }
-    // Official AddEmptyRule: null field/column targets the table's raw section.
-    const raw = await this.client.applyUserActions(documentId, [
-      ["AddEmptyRule", tableId, null, null]
-    ]);
-    const returned = singleReturnValue(raw, "AddEmptyRule");
-    const ref = returned.colRef;
-    if (typeof ref !== "number" || !Number.isInteger(ref) || ref < 1) {
-      throw new Error("Native row-style helper ref unavailable.");
+    if (change.optionsJson!==undefined) {
+      const json=change.optionsJson;
+      if (typeof json!=="string" || json.length>16_384) throw new Error("Native style options exceed their bound.");
+      const state=record(JSON.parse(json));
+      if (!state || !Array.isArray(state.rulesOptions) || state.rulesOptions.length>8 ||
+          state.rulesOptions.some(item=>!record(item))) throw new Error("Invalid native paired style options.");
+      const update:Record<string,unknown>={[kind==="raw_row"?"options":"widgetOptions"]:json};
+      if (change.refs!==undefined) {
+        const refs=change.refs;
+        if (refs.length!==state.rulesOptions.length || refs.length<2 ||
+            new Set(refs).size!==refs.length || refs.some(ref=>!Number.isSafeInteger(ref)||ref<1||
+              (kind==="column"&&ref===ownerRef))) throw new Error("Invalid native style order.");
+        update.rules=["L",...refs];
+      }
+      actions.push(["UpdateRecord",table,ownerRef,update]);
+    } else if (change.refs!==undefined || change.removeColumnId!==undefined) {
+      throw new Error("Native style order/removal requires paired options.");
     }
-    return ref;
-  }
-
-  async writeRowStyleRule(
-    documentId: string, rawSectionRef: number, helperRef: number,
-    formula: string, options: string
-  ): Promise<void> {
-    assertPositiveId(rawSectionRef, "Native raw row-style section");
-    assertPositiveId(helperRef, "Native row-style helper");
-    if (rawSectionRef === helperRef || typeof formula !== "string" ||
-        !formula.trim() || formula.length > 4096 ||
-        typeof options !== "string" || options.length > 16_384) {
-      throw new Error("Trusted row-style write is malformed.");
+    if (change.removeColumnId!==undefined) {
+      const pattern=kind==="raw_row"?/^gristHelper_RowConditionalRule\d*$/:/^gristHelper_ConditionalRule\d*$/;
+      if (!pattern.test(change.removeColumnId) || change.formula || change.refs) throw new Error("Invalid native style helper removal.");
+      actions.push(["RemoveColumn",tableId,change.removeColumnId]);
     }
-    // Only the specific raw section options and newly created formula are written.
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", helperRef, { formula }],
-      ["UpdateRecord", "_grist_Views_section", rawSectionRef, { options }]
-    ]);
-  }
-
-
-
-  /** A fixed native raw-row helper deletion, only after full ownership preflight. */
-  async removeRowStyleRule(
-    documentId: string, tableId: string, rawSectionRef: number,
-    helperRef: number, helperColumnId: string, options: string
-  ): Promise<void> {
-    assertPositiveId(rawSectionRef, "Native raw row-style owner");
-    assertPositiveId(helperRef, "Native raw row-style helper");
-    if (rawSectionRef === helperRef ||
-        !/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId) ||
-        !/^gristHelper_RowConditionalRule\d*$/.test(helperColumnId) ||
-        typeof options !== "string" || options.length > 16_384) {
-      throw new Error("Trusted native row-style deletion request is malformed.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(options) as unknown; }
-    catch { throw new Error("Trusted remaining row-style options must be JSON."); }
-    const state = record(parsed);
-    if (!state || !Array.isArray(state.rulesOptions) ||
-        state.rulesOptions.length > 7 ||
-        state.rulesOptions.some(item => !record(item) || !Object.keys(record(item)!).length)) {
-      throw new Error("Remaining raw-row style colors must be complete.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Views_section", rawSectionRef, { options }],
-      ["RemoveColumn", tableId, helperColumnId]
-    ]);
-  }
-
-  /** One fixed native raw-section write pairs rule refs and corresponding colors. */
-  async reorderRowStyleRules(
-    documentId: string, ownerRef: number, refs: readonly number[], options: string
-  ): Promise<void> {
-    assertPositiveId(ownerRef, "Native raw row-style section");
-    if (!Array.isArray(refs) || refs.length < 2 || refs.length > 8 ||
-        new Set(refs).size !== refs.length ||
-        refs.some(ref => !Number.isSafeInteger(ref) || ref < 1 || ref === ownerRef) ||
-        typeof options !== "string" || options.length > 16_384) {
-      throw new Error("Trusted row-style reorder payload is malformed.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(options) as unknown; }
-    catch { throw new Error("Trusted row-style reorder options are not JSON."); }
-    const state = record(parsed);
-    if (!state || !Array.isArray(state.rulesOptions) ||
-        state.rulesOptions.length !== refs.length ||
-        state.rulesOptions.some(item => !record(item) || !Object.keys(record(item)!).length)) {
-      throw new Error("Trusted row-style reorder lacks a matching style sequence.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Views_section", ownerRef, {
-        rules: ["L", ...refs], options
-      }]
-    ]);
-  }
-
-  /** Fixed raw-section options write after a verified native row-style read. */
-  async updateRowStyleOptions(
-    documentId: string, rawSectionRef: number, options: string
-  ): Promise<void> {
-    assertPositiveId(rawSectionRef, "Native raw row-style section");
-    if (typeof options !== "string" || options.length > 16_384) {
-      throw new Error("Trusted row-style options exceed their bound.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(options) as unknown; }
-    catch { throw new Error("Trusted row-style options are not JSON."); }
-    const validated = record(parsed);
-    if (!validated || !Array.isArray(validated.rulesOptions)) {
-      throw new Error("Trusted row-style options lack their native rule list.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Views_section", rawSectionRef, { options }]
-    ]);
-  }
-
-  /** Fixed native owner-column write pairs existing helpers with their colors. */
-  async reorderColumnStyleRules(
-    documentId: string, ownerRef: number, refs: readonly number[], options: string
-  ): Promise<void> {
-    assertPositiveId(ownerRef, "Native conditional style column");
-    if (!Array.isArray(refs) || refs.length < 2 || refs.length > 8 ||
-        new Set(refs).size !== refs.length ||
-        refs.some(ref => !Number.isSafeInteger(ref) || ref < 1 || ref === ownerRef) ||
-        typeof options !== "string" || options.length > 16_384) {
-      throw new Error("Trusted column-style reorder payload is malformed.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(options) as unknown; }
-    catch { throw new Error("Trusted column-style reorder options are not JSON."); }
-    const state = record(parsed);
-    if (!state || !Array.isArray(state.rulesOptions) ||
-        state.rulesOptions.length !== refs.length ||
-        state.rulesOptions.some(item => !record(item) || !Object.keys(record(item)!).length)) {
-      throw new Error("Trusted column-style reorder lacks a matching style sequence.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", ownerRef, {
-        rules: ["L", ...refs], widgetOptions: options
-      }]
-    ]);
-  }
-
-  /** Fixed native Grist RemoveColumn bundle, with paired color removal.
-   * The service proves exclusive helper ownership before invoking this adapter. */
-  async removeColumnStyleRule(
-    documentId: string, tableId: string, ownerRef: number, helperRef: number,
-    helperColumnId: string, widgetOptions: string
-  ): Promise<void> {
-    assertPositiveId(ownerRef, "Style owner");
-    assertPositiveId(helperRef, "Style helper");
-    if (helperRef === ownerRef ||
-        !/^[A-Za-z][A-Za-z0-9_]*$/.test(tableId) ||
-        !/^gristHelper_ConditionalRule\d*$/.test(helperColumnId) ||
-        typeof widgetOptions !== "string" || widgetOptions.length > 16_384) {
-      throw new Error("Trusted native conditional rule deletion request is invalid.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(widgetOptions) as unknown; }
-    catch { throw new Error("Trusted remaining style colors must be JSON."); }
-    const options = record(parsed);
-    if (!options || !Array.isArray(options.rulesOptions) ||
-        options.rulesOptions.length > 7 ||
-        options.rulesOptions.some(item => !record(item) || !Object.keys(record(item)!).length)) {
-      throw new Error("Remaining native style rule colors must be complete.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", ownerRef, { widgetOptions }],
-      ["RemoveColumn", tableId, helperColumnId]
-    ]);
-  }
-
-  async writeColumnStyleRule(
-    documentId: string, ownerRef: number, helperRef: number,
-    formula: string, widgetOptions: string
-  ): Promise<void> {
-    assertPositiveId(ownerRef, "Conditional style owner");
-    assertPositiveId(helperRef, "Conditional style helper");
-    if (ownerRef === helperRef || typeof formula !== "string" || !formula.trim() ||
-        formula.length > 4096 || typeof widgetOptions !== "string" ||
-        widgetOptions.length > 16_384) {
-      throw new Error("Trusted conditional style write is malformed.");
-    }
-    // Fixed private native bundle. No arbitrary Grist action enters MCP.
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", helperRef, { formula }],
-      ["UpdateRecord", "_grist_Tables_column", ownerRef, { widgetOptions }]
-    ]);
-  }
-
-
-  /** Mutate a verified native formula helper only, leaving owner widgetOptions untouched. */
-  async updateColumnStyleFormula(
-    documentId: string, helperRef: number, formula: string
-  ): Promise<void> {
-    assertPositiveId(helperRef, "Conditional style helper");
-    if (typeof formula !== "string" || !formula.trim() ||
-        formula.length > 4096 || formula.includes("\0")) {
-      throw new Error("Trusted conditional style formula is invalid.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", helperRef, { formula }]
-    ]);
-  }
-
-  async updateColumnStyleOptions(
-    documentId: string, ownerRef: number, widgetOptions: string
-  ): Promise<void> {
-    assertPositiveId(ownerRef, "Conditional style owner");
-    if (typeof widgetOptions !== "string" || widgetOptions.length > 16_384) {
-      throw new Error("Trusted conditional style options exceed their bound.");
-    }
-    let parsed: unknown;
-    try { parsed = JSON.parse(widgetOptions) as unknown; }
-    catch { throw new Error("Trusted conditional style options are not JSON."); }
-    const validated = record(parsed);
-    if (!validated || !Array.isArray(validated.rulesOptions)) {
-      throw new Error("Trusted conditional style options lack the native rule list.");
-    }
-    await this.client.applyUserActions(documentId, [
-      ["UpdateRecord", "_grist_Tables_column", ownerRef, { widgetOptions }]
-    ]);
+    if (!actions.length) throw new Error("No native style action planned.");
+    await this.client.applyUserActions(documentId,actions);
   }
 
   async updateFormFieldOptions(

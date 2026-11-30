@@ -3,7 +3,12 @@ import test from "node:test";
 import { readNativeColumnStyle, planColumnStyle, readNativeColumnStyleSequence,
   planAppendColumnStyleRule, planExistingColumnStyleUpdate,
   planExistingStyleFormulaReplacement, planReorderRowStyleRules, planReorderColumnStyleRules,
-  planRemoveColumnStyleRule, exclusiveNativeColumnStyleHelper, planRemoveRowStyleRule, exclusiveNativeRowStyleHelper, readNativeRowStyleSequence } from "../src/grist/styleRules.js";
+  planRemoveColumnStyleRule, exclusiveStyleHelper, planRemoveRowStyleRule, readNativeRowStyleSequence } from "../src/grist/styleRules.js";
+
+const exclusiveNativeRowStyleHelper=(columns:unknown,sections:unknown,fields:unknown,ownerRef:number,helperRef:number,limit:number)=>
+  exclusiveStyleHelper({columns,sections,fields,tables:undefined},"raw_row",ownerRef,3,helperRef,limit);
+const exclusiveNativeColumnStyleHelper=(columns:unknown,sections:unknown,fields:unknown,ownerRef:number,helperRef:number,limit:number)=>
+  exclusiveStyleHelper({columns,sections,fields,tables:undefined},"column",ownerRef,1,helperRef,limit);
 
 
 test("Column-style priority reorders helpers and colors without changing other options", () => {
@@ -70,23 +75,6 @@ const columns = (rules: unknown, options: unknown, formula = "") => ({
       isFormula:true,formula}}
   ]
 });
-test("Style inspection projects ordered pairs without private helper IDs or unrelated options", async () => {
-  const { projectNativeStyleSequence } = await import("../src/grist/styleRules.js");
-  const seq = readNativeColumnStyleSequence(tables, columns(["L",6],
-    '{"privateOption":"not-output","rulesOptions":[{"fillColor":"#112233"}]}',
-    "$Qty > 2"), "Items", "Name", 20, true);
-  assert.deepEqual(projectNativeStyleSequence(seq), [
-    {conditionFormula:"$Qty > 2",style:{fillColor:"#112233"}}
-  ]);
-  assert.deepEqual(projectNativeStyleSequence({...seq,rules:[]}), []);
-  assert.throws(() => projectNativeStyleSequence({...seq,rules:[
-    {...seq.rules[0]!,formula:""}
-  ]}), /incomplete/);
-  assert.throws(() => readNativeColumnStyleSequence(tables,
-    {records:[{id:4,fields:{parentId:1,colId:"Name",widgetOptions:"{}"}}]},
-    "Items","Name",20,true), /incomplete/);
-});
-
 const wanted = {conditionFormula:"$Qty > 2",style:{fillColor:"#123456"}};
 test("Style creation and idempotent re-read preserve untargeted options", () => {
   const initial = readNativeColumnStyle(tables,columns(null,'{"formRequired":true}'),
@@ -423,8 +411,8 @@ test("Deleting one native column style preserves sibling colors and rejects shar
     ] }, "$Qty > 2"));
   const columns = { records: [
     { id: 4, fields: { rules: ["L", 6, 8] } },
-    { id: 6, fields: { parentId: 1, colId: "gristHelper_ConditionalRule", type: "Any", isFormula: true } },
-    { id: 8, fields: { parentId: 1, colId: "gristHelper_ConditionalRule2", type: "Any", isFormula: true } }
+    { id: 6, fields: { parentId: 1, colId: "gristHelper_ConditionalRule", type: "Any", isFormula: true, rules:null } },
+    { id: 8, fields: { parentId: 1, colId: "gristHelper_ConditionalRule2", type: "Any", isFormula: true, rules:null } }
   ] };
   const sections = { records: [{ id: 3, fields: { rules: null } }] };
   const fields = { records: [{ id: 5, fields: { rules: ["L"] } }] };
@@ -442,4 +430,53 @@ test("Deleting one native column style preserves sibling colors and rejects shar
   assert.throws(() => exclusiveNativeColumnStyleHelper(
     columns, sections, { records: [{ id: 5, fields: { rules: "opaque" } }] },
     4, 6, 20));
+});
+
+
+test("Independent style projection retains ordered opaque neighbors and analyzes known formulas", async () => {
+  const {inspectNativeStyleRules} = await import("../src/grist/styleRules.js");
+  const metadata = {records:[
+    {id:4,fields:{parentId:1,colId:"Name",type:"Text",rules:["L",6,7,8],
+      widgetOptions:'{"rulesOptions":[{"fillColor":"#112233"},{"future":"secret"},{"fontItalic":true}]}'}},
+    {id:5,fields:{parentId:1,colId:"Qty",type:"Int"}},
+    {id:6,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Qty > 0"}},
+    {id:8,fields:{parentId:1,colId:"gristHelper_ConditionalRule2",type:"Any",isFormula:true,formula:"$Qty < 0"}}
+  ]};
+  const observed = inspectNativeStyleRules(tables,metadata,undefined,undefined,"Items","Name",undefined,20,true);
+  assert.equal(observed.persistedStyleVerified,false);
+  assert.equal(observed.rules.length,3);
+  assert.equal(observed.rules[0]?.conditionFormula,"$Qty > 0");
+  assert.deepEqual(observed.rules[0]?.style,{fillColor:"#112233"});
+  assert.deepEqual(observed.rules[1],{style:{},status:"protected"});
+  assert.deepEqual(observed.rules[2]?.style,{fontItalic:true});
+  assert.match(JSON.stringify(observed.rules[0]?.dependencyAnalysis),/"status":"ok"/);
+  assert(!JSON.stringify(observed).includes("secret"));
+  assert.throws(()=>readNativeColumnStyleSequence(tables,metadata,"Items","Name",20));
+});
+
+
+test("Differential style edits preserve unknown attributes and opaque neighbors", async () => {
+  const {planStyleMutation} = await import("../src/grist/styleRules.js");
+  const rules=[{helperRef:1,formula:"$Qty > 0",style:{fontBold:true,future:"opaque"}},
+    {helperRef:2,formula:"",style:{future:"neighbor"}},
+    {helperRef:3,formula:"$Qty < 0",style:{fontItalic:true}}];
+  const sequence={ownerRef:4,rules,options:{keep:true,rulesOptions:rules.map(rule=>rule.style)}};
+  const updated=planStyleMutation(sequence,{kind:"update",conditionFormula:"$Qty > 0",style:{textColor:"#112233"}});
+  assert.deepEqual(updated.rules[0]?.style,{fontBold:true,future:"opaque",textColor:"#112233"});
+  assert.deepEqual(updated.rules[1],rules[1]);
+  const moved=planStyleMutation(sequence,{kind:"move_before",conditionFormula:"$Qty < 0",beforeFormula:"$Qty > 0"});
+  assert.deepEqual(moved.rules,[rules[2],rules[0],rules[1]]);
+  const removed=planStyleMutation(sequence,{kind:"remove",conditionFormula:"$Qty > 0",confirmRemoveRule:true});
+  assert.deepEqual(removed.rules,rules.slice(1));
+  assert.equal(removed.remove,1);
+});
+
+
+test("Native helper result classification never returns arbitrary cell payloads",async()=>{
+  const {classifyStyleCalculation}=await import("../src/grist/styleRules.js");
+  const actual=classifyStyleCalculation({records:[{id:1,fields:{a:true,b:false,c:null,d:["E","private"],e:["C"],f:"private"}}]},
+    [1,2],["a","b","c","d","e","f","g",undefined]);
+  assert.deepEqual(actual,[{recordId:1,observation:"returned",results:["true","false","null","error","censored","non_boolean","unknown","unknown"]},
+    {recordId:2,observation:"not_returned"}]);
+  assert.equal(classifyStyleCalculation({records:[{id:3,fields:{}}]},[1],["a"]),undefined);
 });

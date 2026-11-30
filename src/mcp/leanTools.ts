@@ -81,6 +81,21 @@ const conditionalStyleSchema = z.object({
   fontBold: z.boolean().optional()
 }).strict().refine(value => Object.keys(value).length > 0, "Supply a color or fontBold.");
 
+const nativeStylePatchAttributes = z.object({
+  fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+  fontBold:z.boolean().optional(),fontItalic:z.boolean().optional(),
+  fontUnderline:z.boolean().optional(),fontStrikethrough:z.boolean().optional()
+}).strict().refine(value=>Object.keys(value).length>0,"Provide a native style attribute.");
+const styleFormula=z.string().min(1).max(4096);
+const stylePatchSchema=z.discriminatedUnion("kind",[
+  z.object({kind:z.literal("append"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
+  z.object({kind:z.literal("update"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
+  z.object({kind:z.literal("replace_formula"),previousFormula:styleFormula,conditionFormula:styleFormula}).strict(),
+  z.object({kind:z.literal("move_before"),conditionFormula:styleFormula,beforeFormula:styleFormula.nullable()}).strict(),
+  z.object({kind:z.literal("remove"),conditionFormula:styleFormula,confirmRemoveRule:z.literal(true)}).strict()
+]);
+
 function dictionarySchema<T extends z.ZodType>(valueSchema: T, minKeyLength = 0) {
   // Zod skips __proto__ before validating record keys. Reject the raw own key
   // first so an accepted mutation/filter can never silently lose an intention.
@@ -816,7 +831,11 @@ export function registerLeanTools(
             action: z.literal("style_rules"),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
-            columnId: columnIdSchema.optional()
+            columnId: columnIdSchema.optional(),
+            widgetId: positiveIdSchema.optional(),
+            includeDependencies: z.boolean().optional(),
+            recordIds: z.array(positiveIdSchema).min(1).max(8)
+              .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
           })
           .strict(),
         z
@@ -842,7 +861,7 @@ export function registerLeanTools(
             );
           case "style_rules":
             return textResult(await grist.inspectStyleRules(
-              input.documentId, input.tableId, input.columnId
+              input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies, input.recordIds
             ));
           case "access_rules":
             return textResult(await grist.inspectAccessRules(
@@ -1223,6 +1242,10 @@ export function registerLeanTools(
             condition: dropdownConditionSchema.nullable()
           })
           .strict(),
+        z.object({
+          action:z.literal("patch_style_rules"),documentId:documentIdSchema,tableId:tableIdSchema,
+          columnId:columnIdSchema.optional(),widgetId:positiveIdSchema.optional(),patch:stylePatchSchema
+        }).strict(),
         z
           .object({
             action: z.literal("style_rules"),
@@ -1496,6 +1519,10 @@ export function registerLeanTools(
             return textResult(await grist.updateDropdownCondition(
               input.documentId, input.tableId, input.columnId, input.condition
             ));
+          case "patch_style_rules":
+            return textResult(await grist.patchStyleRules(input.documentId,{
+              tableId:input.tableId,columnId:input.columnId,widgetId:input.widgetId
+            },input.patch));
           case "style_rules":
             return textResult(await grist.changeColumnStyleRule(
               input.documentId, input.tableId, input.columnId, {

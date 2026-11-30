@@ -248,6 +248,29 @@ and read-back, not an atomic compare-and-set against other writers; reconcile
 uncertain effects before retrying. It does not accept arbitrary expressions or
 establish Form visibility/ACL rights.
 
+Prefer `grist_change_structure(action="patch_style_rules", documentId, tableId,
+columnId?, widgetId?, patch)` for differential native conditional-style
+changes. Owner selection matches inspection; a widget field must already use
+native separate settings (Gia does not implicitly change its display or
+reference settings). Fresh native Owner proof and schema-write capability
+are required. The closed patch is one of:
+`{kind:"append",conditionFormula,style}`,
+`{kind:"update",conditionFormula,style}`,
+`{kind:"replace_formula",previousFormula,conditionFormula}`,
+`{kind:"move_before",conditionFormula,beforeFormula}` (null moves to end),
+or `{kind:"remove",conditionFormula,confirmRemoveRule:true}`.
+Style accepts #RRGGBB text/fill colors and boolean fontBold, fontItalic,
+fontUnderline and fontStrikethrough. Update merges only explicit attributes.
+Exact existing formula selectors must be unique. At most eight rules with
+complete native helper linkage and aligned options are writable; opaque
+attributes and untargeted formulas are retained verbatim. Unknown ownership,
+unpaired options or ambiguous selected formulas refuse mutation. Formula
+changes and deletion require exclusive helper ownership across columns,
+sections and fields. Readback verifies the requested owner and paired
+sequence; multi-request native effects are not CAS and may be uncertain.
+Existing actions below preserve their narrower legacy contracts and share
+the same execution path.
+
 `grist_change_structure(action="style_rules")` creates or replaces one native
 column conditional-format rule on a column with zero/one rule. With **multiple**
 existing rules, the same closed action only replaces the colors of a **unique
@@ -640,18 +663,39 @@ access has changed or retry uncertain mutations to accelerate propagation.
 
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
-For reconstructing supported conditional formatting, use
-`grist_inspect(action="style_rules", documentId, tableId, columnId?)`.
-A stable column ID selects its native column styles; omitting it selects the
-native raw-table row styles, not arbitrary widget overrides. Fresh native
-Owner proof and `doc:read` are required before reading private helper metadata.
-The result contains ordered `rules:[{conditionFormula,style}]`, the stable
-target and persisted verification, never private native refs or unrelated
-options. The same bounded native sequence reader used for mutations refuses
-unknown, malformed or truncated metadata. Missing owner metadata, unconfigured
-rules and oversized formulas fail closed; an explicitly empty native sequence
-returns an empty list. This is ordinary Grist Python formula metadata, not ACL
-inspection, a rendering assertion or a new mutation authority.
+For reconstructing conditional formatting, use
+`grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?, recordIds?)`.
+A stable column ID selects its native column styles; omitting both selectors
+selects native raw-table row styles. A widget ID together with a stable column
+ID selects the unique native section field, with its own persisted rule
+sequence and `source:"column"|"field"|"unknown"`. Empty persisted field
+options select common column options; in that case `inherited` contains the
+column observation separately. This does not observe a transient client
+column transform. Fresh native Owner proof and `doc:read` are required.
+The ordered projection contains bounded ordinary Grist Python formulas and
+recognized style attributes, never private native refs or unrelated options.
+Inspection is independent of mutation support: opaque or incomplete individual
+rules retain their position and recognizable parts with `status:"protected"`.
+Unknown whole-list structure or incomplete paired state yields
+`persistedStyleVerified:false` and `status:"incomplete"`; at most twenty
+entries are projected, with total count and truncation indicated when relevant.
+Missing required owner metadata or ambiguous/truncated metadata snapshots
+fail closed. `includeDependencies:true` adds advisory lexical reference
+analysis through the existing formula inspector, not a complete native
+dependency graph or a Python evaluator. Optional `recordIds` (1–8 distinct
+positive IDs within the deployment cap) additionally observes native typed
+REST results for the selected rule helper columns, using the same Owner
+credential and a bounded row filter. For field targets this selects the
+persisted effective source (common column or local field). The
+`calculation` object records channel, credential context, source, requested
+IDs and status. Each returned row has ordered classifications
+`true|false|null|error|censored|non_boolean|unknown`; absent records are
+`not_returned`. No cell values, error details or helper identifiers are
+returned. Unreadable state, unexpected records or metadata drift yields
+unknown/unsupported, and HTTP 403 is distinguished. This observes native
+calculation values, not a simulator, truthiness conversion, applied style
+combination or rendered appearance. No visual qualification or new mutation
+authority is implied.
 
 Expanded column discovery (`grist_discover(columns)` and
 `grist_discover(tables, expandColumns=true)`) reports

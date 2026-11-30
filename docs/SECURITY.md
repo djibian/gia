@@ -259,13 +259,25 @@ identities and complete persisted options on read-back. Detected stale state
 refuses the write; this is not atomic CAS, and uncertain effects must be reconciled.
 Dropdown filtering is not an authorization boundary.
 
-Native conditional-format changes require doc.schema:write and target only one
-verified public column. Formula text is a Grist column formula, not an ACL
-condition. A fixed private `AddEmptyRule` plus paired native formula/style
-updates creates one conditional rule; existing opaque/multiple rule states are
-protected. The operation preserves unrelated widget options and refuses
-malformed helpers or incomplete metadata. Partial or ambiguous writes are
-reported uncertain and must be inspected before replay, never blindly retried.
+The differential conditional-style patch additionally requires fresh native
+Owner proof. It resolves the three fixed native owner types server-side,
+preserves opaque paired entries and refuses incomplete ownership, shared
+helper formula changes and deletion. Local widget patches never implicitly
+switch a field from common to separate settings. Uncertain native effects
+are not replayed. No raw action, helper identifier or arbitrary option JSON
+is exposed through the patch contract. Owner-only calculation observation
+uses the current native credential, at most eight explicit public table
+record IDs, and only internally resolved helper columns. Typed native
+responses are classified; no raw cell values, error details, helper IDs,
+unrelated cells or credentials leave the adapter. Metadata drift produces
+unknown. Calculation does not prove rendered appearance.
+
+Native conditional-format changes require doc.schema:write and a verified
+native owner. Formula text is a Grist column formula, not an ACL condition.
+The shared executor uses fixed private native actions, preserves unrelated
+widget options and refuses malformed helpers or incomplete ownership metadata.
+Partial or ambiguous writes are reported uncertain and must be inspected
+before replay, never blindly retried.
 
 The separate locale operation accepts only two qualified canonical locales,
 preserves unprojected native documentSettings keys and verifies the entire

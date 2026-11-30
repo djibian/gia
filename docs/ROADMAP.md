@@ -14,8 +14,7 @@ when Grist provides a supported, bounded native observation interface. Any
 resumption requires explicit product selection and evidence of safe current-
 credential use; do not introduce a production browser or simulate predicates.
 Existing native regressions and inspection/transformation remain supported.
-Conditional styles use Python formulas, not the native predicate grammar;
-other selection mechanisms require their own demonstrated semantics and selection.
+Other selection mechanisms require their own demonstrated semantics and selection.
 
 [#234](https://github.com/djibian/gia/issues/234) tracks the deferred authenticated
 principal-isolation qualification. Its remaining NOT QUALIFIED cases are recorded

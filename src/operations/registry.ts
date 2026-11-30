@@ -28,6 +28,7 @@ const OPERATION_CAPABILITIES = new Map<string, GristCapability>([
   ["reorder_choice_options", "doc.schema:write"],
   ["set_choice_colors", "doc.schema:write"],
   ["update_dropdown_condition", "doc.schema:write"],
+  ["patch_style_rules", "doc.schema:write"],
   ["style_rules", "doc.schema:write"],
   ["append_style_rule", "doc.schema:write"],
   ["append_row_style_rule", "doc.schema:write"],
