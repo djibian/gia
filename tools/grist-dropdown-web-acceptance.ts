@@ -47,7 +47,10 @@ async function startTrafficTrace(
     "applyUserActions", "applyUserActionsById", "startBundleUserActions", "stopBundleUserActions",
     "updateUserPrefs", "setCursorPos", "updateViewSettings", "forwardPluginRpc",
     "importFiles", "finishImportFiles", "cancelImportFiles", "addAttachments", "fetchURL",
-    "reloadPlugins", "fork", "getHomeUrl"
+    "reloadPlugins", "fork", "getHomeUrl", "waitForInitialization", "listActiveUserProfiles",
+    "getAssistantState", "getUsersForViewAs", "getShare", "getAclResources", "checkAclFormula",
+    "generateImportDiff", "findColFromValues", "reloadDoc", "startTiming", "stopTiming",
+    "applyProposal", "getAssistance", "getConfig", "updateConfig", "showItemInFolder"
   ]);
   const httpMethods = new Set(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]);
   const drain = async () => {
@@ -62,7 +65,10 @@ async function startTrafficTrace(
           const request = params?.request;
           const url = new URL(request.url);
           const method = httpMethods.has(request.method) ? request.method : "OTHER";
-          const path = url.origin !== target.origin ? "other_origin" :
+          // CDP includes non-network schemes and attempted (possibly proxy-rejected) requests.
+          const path = url.protocol === "data:" ? "data_scheme" : url.protocol === "blob:" ? "blob_scheme" :
+            !["http:", "https:"].includes(url.protocol) ? "other_scheme" :
+            url.origin !== target.origin ? "other_http_origin" :
             url.pathname === gridUrl.pathname ? "target_grid" :
             /^(?:\/o\/[^/]+)?\/api\//.test(url.pathname) ? "api_path" :
             url.pathname.startsWith("/v/") ? "versioned_path" : "other_path";
