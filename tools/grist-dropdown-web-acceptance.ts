@@ -353,6 +353,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       const status = !menu ? "UNKNOWN" : matches ? "PASS" : "FAIL";
       console.log(JSON.stringify({version, surface: "web", scope, id, status}));
       if (status !== "PASS") process.exitCode = 1;
+      return status === "PASS";
     };
     try {
       await login(ownerEmail, "Dropdown Owner");
@@ -470,6 +471,71 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       console.log(JSON.stringify({version, surface: "api", scope, id: "bearer-duplicate-native-state",
         status: unchanged ? "PASS" : "FAIL"}));
       if (!unchanged) process.exitCode = 1;
+      // Temporary transport feasibility experiment. The native browser has
+      // no API key; the loopback proxy owns the synthetic editor credential.
+      // No production browser, proxy or generic forwarding is introduced.
+      const worker = await gristApi(baseUrl, editorKey, "/api/worker/" + docId) as
+        {selfPrefix?: unknown; docWorkerUrl?: unknown};
+      assertThat(typeof worker.selfPrefix === "string" && worker.docWorkerUrl === null,
+        "dropdown_transport_worker_unconfirmed");
+      type TransportGate = {
+        local: string; probeHttp: () => Promise<void>; probeRpc: () => Promise<void>;
+        report: () => Record<string, number>; close: () => void;
+      };
+      const moduleUrl = new URL("./grist-dropdown-transport-experiment.mjs", import.meta.url).href;
+      const {startDisposableDropdownGate} = await import(moduleUrl) as {
+        startDisposableDropdownGate: (options: Record<string, string>) => Promise<TransportGate>
+      };
+      for (const columnId of ["Single", "Multiple"]) {
+        const matches = gridFields.filter(row => row.fields.parentId === section.id &&
+          row.fields.colRef === colRef(source, columnId));
+        assertThat(matches.length === 1, "dropdown_transport_field_ambiguous");
+        const gate = await startDisposableDropdownGate({baseUrl, gridUrl: gridUrl.toString(),
+          docId, routeId, workerPrefix: worker.selfPrefix, editorEmail, editorKey,
+          sourceTable: tableId, candidateTable: candidatesId});
+        let browserStarted = false, stage = "http_negative", passed = false;
+        try {
+          await gate.probeHttp();
+          stage = "rpc_negative";
+          await gate.probeRpc();
+          const control = gate.report();
+          assertThat(control.httpDenied === 5 && control.handshakeDenied === 4 &&
+            control.connections === 1 && control.openDoc === 1 && control.fetchTable === 1 &&
+            control.optionalUsersDenied === 1 && control.optionalPresenceDenied === 1 &&
+            control.otherRpcDenied === 7 && control.badReply === 0, "dropdown_transport_negative_unconfirmed");
+          stage = "browser_start";
+          ({driver, driverBase, sessionId} = await startBrowser([
+            "--proxy-server=" + gate.local, "--proxy-bypass-list=<-loopback>",
+            "--disable-background-networking", "--disable-quic",
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+          ]));
+          browserStarted = true;
+          session = "/session/" + sessionId;
+          expectedEmail = editorEmail;
+          stage = "native_grid";
+          const native = await qualify("transport-" + columnId, columnId, contexts[0]!,
+            [duplicate, markers[2]!], false, {
+              fieldId: matches[0]!.id, rowId: 1, columnId, expectedIds: [1, 3]
+            });
+          const actual = gate.report();
+          passed = native && actual.connections === 2 && actual.openDoc === 2 &&
+            actual.fetchTable === 3 && actual.optionalUsersDenied === 2 &&
+            actual.optionalPresenceDenied === 2 && actual.badReply === 0;
+        } catch {
+          passed = false;
+        } finally {
+          console.log(JSON.stringify({version, surface: "web", scope, id: "bounded-transport-" + columnId,
+            stage, status: passed ? "PASS" : "UNKNOWN", counters: gate.report()}));
+          if (!passed) process.exitCode = 1;
+          if (browserStarted) await closeBrowser();
+          gate.close();
+        }
+      }
+      const gateAfter = await snapshot();
+      const gatePreserved = isDeepStrictEqual(after, gateAfter);
+      console.log(JSON.stringify({version, surface: "api", scope, id: "bounded-transport-native-state",
+        status: gatePreserved ? "PASS" : "FAIL"}));
+      if (!gatePreserved) process.exitCode = 1;
       // Native search results are not the complete set of predicate matches.
       // Keep blank-label omission separate from truncation: two eligible rows
       // in the first case, 51 eligible nonblank rows in the second.
