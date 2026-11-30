@@ -3,6 +3,7 @@
 import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { once } from "node:events";
+import { isDeepStrictEqual } from "node:util";
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const id = value => Number.isSafeInteger(value) && value >= 0;
@@ -25,7 +26,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     connections:0, openDoc:0, fetchTable:0, optionalUsersDenied:0, optionalPresenceDenied:0,
     otherRpcDenied:0, badReply:0, badReplyMalformed:0, badReplyOpenDoc:0,
     badReplyUsage:0, badReplyPresence:0, badReplyAction:0, badReplyChatter:0,
-    badReplyShutdown:0, badReplyDocError:0, badReplyOther:0, badReplySameDoc:0,
+    badReplyShutdown:0, badReplyDocError:0, badReplyOther:0, badReplySameDoc:0, duplicateConnect:0,
     fetchTableError:0, upstreamFailure:0, gridRedirectAllowed:0,
     gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0,
     connectDenied:0, connectAccepted:0, upgradeDenied:0, upgradeHostOrUrl:0,
@@ -196,6 +197,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
         maxPayload:16 * 1024 * 1024, perMessageDeflate:false, followRedirects:false, handshakeTimeout:10_000});
       peers.add(client); peers.add(native);
       let connected = false, opening = false, fd, num = 0;
+      let initialConnect, duplicateSeen = false;
       const pending = new Map(), seen = new Set();
       const terminate = () => {
         client.terminate(); native.terminate();
@@ -216,7 +218,16 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
           if (!object(msg)) throw new Error();
           reason = "badReplyOther";
           if (!connected && msg.type === "clientConnect") {
+            if (msg.dup === true) throw new Error();
+            initialConnect = msg;
             connected = true;
+          } else if (connected && msg.type === "clientConnect") {
+            // Grist Client.ts sends one identical clientConnect again after 250 ms.
+            // Admit only that exact duplicate, never a new identity or resume payload.
+            const {dup, ...original} = msg;
+            if (duplicateSeen || dup !== true || !isDeepStrictEqual(original, initialConnect)) throw new Error();
+            duplicateSeen = true;
+            counts.duplicateConnect++;
           } else if (id(msg.reqId) && pending.has(msg.reqId)) {
             const method = pending.get(msg.reqId);
             pending.delete(msg.reqId);
@@ -362,7 +373,8 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     };
     try {
       await once(client,"open");
-      await read(msg => msg.type === "clientConnect");
+      await read(msg => msg.type === "clientConnect" && msg.dup !== true);
+      await read(msg => msg.type === "clientConnect" && msg.dup === true);
       const rpc = async (reqId,method,args) => {
         client.send(JSON.stringify({reqId,method,args}));
         return read(msg => msg.reqId === reqId);
