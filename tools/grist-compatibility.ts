@@ -3308,6 +3308,32 @@ async function run(): Promise<void> {
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", {
       ...conditionRequest, condition: { kind: "choice_id_in_record_reflist", recordColumnId: "Class" }
     });
+    for (const kind of ["all", "any"]) {
+      const composition = { ...conditionRequest, condition: {kind, conditions: [
+        {kind: "choice_field_equals_record_ref", choiceColumnId: "Class", recordColumnId: "Class"},
+        {kind: "not", condition: {kind: "choice_field_equals_literal", choiceColumnId: "Status", value: "actif"}}
+      ]} };
+      const composite = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", composition),
+        "native_dropdown_composition");
+      assert(composite.changed === true && composite.persistedOptionsVerified === true,
+        "native_dropdown_composition_not_verified");
+      const stored = await gristApi(gristBaseUrl, apiKey, columnPath) as typeof nativeColumns;
+      const options = JSON.parse(stored.columns.find(column => column.id === "ActiveMentor")!.fields.widgetOptions);
+      const actual = options.dropdownCondition;
+      await gristApi(gristBaseUrl, apiKey, `${configuredDocPath}/apply`, {
+        method: "POST", body: JSON.stringify([["UpdateRecord", "_grist_Tables_column", oracle.fields.colRef,
+          { widgetOptions: JSON.stringify({ dropdownCondition: { text: actual.text } }) }]])
+      });
+      const parsedNative = await gristApi(gristBaseUrl, apiKey, columnPath) as typeof nativeColumns;
+      const expected = JSON.parse(parsedNative.columns.find(column => column.id === "Oracle")!.fields.widgetOptions)
+        .dropdownCondition.parsed;
+      assert(isDeepStrictEqual(JSON.parse(expected), JSON.parse(actual.parsed)) &&
+        options.question === "Preferred mentor" && options.formRequired === true &&
+        options.formAcceptFromUrl === true, "native_composite_dropdown_parser_or_preservation_mismatch");
+      const replay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", composition),
+        "native_dropdown_composition_replay");
+      assert(replay.changed === false, "native_dropdown_composition_replayed");
+    }
     const clearedDropdown = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       ...conditionRequest, condition: null
     }), "native_dropdown_clear") as { changed: boolean; persistedOptionsVerified: boolean };
