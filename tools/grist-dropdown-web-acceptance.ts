@@ -92,11 +92,13 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     const field = fields[0]!;
     const gridUrl = new URL("/o/" + encodeURIComponent(org.domain || "docs") +
       "/doc/" + encodeURIComponent(docId) + "/p/" + section.fields.parentId, baseUrl);
-    const {driver, driverBase, sessionId} = await startBrowser();
-    const session = "/session/" + sessionId;
+    let {driver, driverBase, sessionId} = await startBrowser();
+    let session = "/session/" + sessionId;
+    let expectedEmail = ownerEmail;
     const execute = (script: string, args: unknown[] = []) =>
       driverRequest(driverBase, "POST", session + "/execute/sync", {script, args});
     const login = async (email: string, name: string) => {
+      expectedEmail = email;
       const url = new URL("/test/login", baseUrl);
       url.searchParams.set("username", email);
       url.searchParams.set("name", name);
@@ -123,6 +125,9 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           if (location.origin !== arguments[0] || !path.includes(arguments[1]) ||
             path.at(-2) !== "p" || path.at(-1) !== arguments[4] ||
             window.gristDocPageModel?.currentDocId.get() !== arguments[5]) return null;
+          const model = window.gristDocPageModel;
+          if (model.user.get()?.Email !== arguments[6] ||
+            model.isReadonly.get() !== arguments[7]) return null;
           const root = document.querySelector(".active_section");
           if (!root) return null;
           const index = name => {
@@ -136,7 +141,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           const row = [...root.querySelectorAll(".gridview_row")].find(row =>
             cells(row)[contextIndex]?.innerText.trim() === arguments[3]);
           return row ? cells(row)[targetIndex] ?? null : null;
-        `, [gridUrl.origin, routeId, column, context, String(section.fields.parentId), docId]).catch(() => undefined) as
+        `, [gridUrl.origin, routeId, column, context, String(section.fields.parentId), docId, expectedEmail, expectedEmail === viewerEmail]).catch(() => undefined) as
           Record<string, unknown> | undefined;
         const id = element?.["element-6066-11e4-a52e-4f735466cecf"];
         if (typeof id === "string") {
@@ -211,8 +216,10 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           pageMatch: path.at(-2) === "p" && path.at(-1) === arguments[2],
           activeSection: !!root, gridRows: !!root?.querySelector(".gridview_row"),
           columnTitles: !!root?.querySelector(".test-column-title-text"),
-          contextVisible: root?.innerText.includes(arguments[3]) === true};
-      `, [gridUrl.origin, routeId, String(section.fields.parentId), context]).catch(() => undefined);
+          contextVisible: root?.innerText.includes(arguments[3]) === true,
+          expectedUser: window.gristDocPageModel?.user.get()?.Email === arguments[4],
+          expectedReadonly: window.gristDocPageModel?.isReadonly.get() === arguments[5]};
+      `, [gridUrl.origin, routeId, String(section.fields.parentId), context, expectedEmail, expectedEmail === viewerEmail]).catch(() => undefined);
       console.log(JSON.stringify({version, surface: "web", scope, stage: "grid_context_unconfirmed", diagnostic}));
       throw new Error("dropdown_grid_context_unconfirmed");
     };
@@ -263,7 +270,8 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       }
       // A nonempty field override replaces column options in the grid, even without a predicate.
       await applyActions(baseUrl, ownerKey, docId, [
-        ["UpdateRecord", "_grist_Views_section_field", field.id, {widgetOptions: '{"alignment":"left"}'}]
+        ["UpdateRecord", "_grist_Views_section_field", field.id, {widgetOptions: '{"alignment":"left"}', visibleCol: labels}],
+        ["SetDisplayFormula", tableId, field.id, null, "$Single.Label"]
       ]);
       await qualify("field-override-without-predicate", "Single", contexts[0]!, markers);
       await applyActions(baseUrl, ownerKey, docId, [
@@ -288,6 +296,11 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       });
       const viewerRows = await gristApi(baseUrl, viewerKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
       assertThat(viewerRows.records.length === 2, "dropdown_readonly_fixture_unconfirmed");
+      // Use a fresh browser session, not a second account on the owner session.
+      await driverRequest(driverBase, "DELETE", session).catch(() => {});
+      driver.kill("SIGTERM");
+      ({driver, driverBase, sessionId} = await startBrowser());
+      session = "/session/" + sessionId;
       await login(viewerEmail, "Dropdown Viewer");
       // A viewer may read the row, but no editable RefList autocomplete should be available.
       const opened = await openEditor("Multiple", contexts[0]!).then(() => true).catch(() => false);

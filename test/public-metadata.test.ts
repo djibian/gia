@@ -335,6 +335,7 @@ test("dropdown structural projection shares bounded redaction and resolves expan
   ] }) as { tables: Array<{ columns: Array<{ fields: Record<string, unknown> }> }> };
   assert.deepEqual(result.tables[0]?.columns[0]?.fields.dropdownCondition, {
     status: "protected",
+    textAstAgreement: "opaque",
     nativePredicate: ["And", ["Eq", ["Attr", ["Name", "choice"], "Status"], ["Const", ["Redacted"]]],
       ["In", ["Attr", ["Name", "choice"], "id"], ["Attr", ["Name", "rec"], "Eligible"]],
       ["Eq", ["Attr", ["Name", "choice"], ["Redacted"]], ["Redacted"]]],
@@ -351,4 +352,39 @@ test("dropdown structural projection shares bounded redaction and resolves expan
   assert(!diagnostic.includes(secret));
   assert(!diagnostic.includes("Status"));
   assert(!diagnostic.includes("Eligible"));
+});
+
+test("dropdown canonical text/AST agreement is bounded and does not expose values", () => {
+  const choice = (id: string) => ["Attr", ["Name", "choice"], id];
+  const rec = (id: string) => ["Attr", ["Name", "rec"], id];
+  const secret = 'private "literal" (and or)';
+  const eq = ["Eq", choice("Status"), ["Const", secret]];
+  const membership = ["In", choice("id"), rec("Eligible")];
+  const comparison = ["Eq", choice("Class"), rec("Class")];
+  const literalText = "choice.Status == " + JSON.stringify(secret);
+  const observe = (text: string, parsed: string) => {
+    const result = projectPublicColumns({columns: [{id: "Stage", fields: {
+      type: "Ref:Structures", widgetOptions: JSON.stringify({dropdownCondition: {text, parsed}})
+    }}]}) as {columns: Array<{fields: {dropdownCondition: {textAstAgreement: string}}}>};
+    const diagnostic = result.columns[0]!.fields.dropdownCondition;
+    assert(!JSON.stringify(diagnostic).includes("private"));
+    return diagnostic.textAstAgreement;
+  };
+  for (const [text, ast] of [
+    [literalText, eq],
+    ["choice.id in $Eligible", membership],
+    ["choice.Class == $Class", comparison],
+    ["not (" + literalText + ")", ["Not", eq]],
+    ["(" + literalText + ") and (not (choice.id in $Eligible))", ["And", eq, ["Not", membership]]],
+    ["(choice.id in $Eligible) or (choice.Class == $Class)", ["Or", membership, comparison]]
+  ] as const) {
+    assert.equal(observe(text, JSON.stringify(ast)), "canonical_match");
+    assert.equal(observe(text, JSON.stringify(["Const", false])), "canonical_mismatch");
+  }
+  assert.equal(observe("choice.Status=='private'", JSON.stringify(eq)), "opaque");
+  assert.equal(observe("(choice.id in $Eligible)", JSON.stringify(membership)), "opaque");
+  assert.equal(observe("choice.id in $Eligible", "{"), "malformed");
+  assert.equal(observe("choice.id in $Eligible", "null"), "malformed");
+  assert.equal(observe("choice.id in $Eligible" + " ".repeat(20), JSON.stringify(membership)), "opaque");
+  assert.equal(observe(Array(9).fill("(choice.id in $Eligible)").join(" and "), JSON.stringify(membership)), "opaque");
 });

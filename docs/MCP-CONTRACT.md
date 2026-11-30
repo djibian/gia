@@ -698,7 +698,13 @@ native row identifier `id`) with `basis:"persisted_ast"`. This is a bounded,
 possibly partial inventory of references observed in the stored AST, not a
 claim that the expression matches the AST, that all dependencies are known,
 or that the predicate is valid or effective. Unknown or malformed trees are
-not evidence of validity or behavior. Missing metadata is not proof of absence. A persisted condition does **not** guarantee filtering in a native
+not evidence of validity or behavior. For Ref/RefList predicates with a stored
+parsed string, `textAstAgreement` compares only Gia's bounded canonical emitted
+syntax against the native AST: `canonical_match`, `canonical_mismatch`, `opaque`
+(noncanonical/unsupported syntax), or `malformed` (unreadable AST metadata).
+A canonical mismatch is a stored-representation disagreement, not a proof of
+native predicate validity or behavior. This check is not a Python parser and
+never evaluates the predicate or returns values. Missing metadata is not proof of absence. A persisted condition does **not** guarantee filtering in a native
 Form, and it is never an authorization boundary. The supported-version native
 Form behavioral limitation is recorded in #295; this read-only diagnostic
 does not qualify Form display or submission.
