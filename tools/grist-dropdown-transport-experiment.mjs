@@ -23,8 +23,15 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   const sockets = new Set(), peers = new Set();
   const counts = {httpAllowed:0, httpDenied:0, assetAllowed:0, assetDenied:0, handshakeDenied:0,
     connections:0, openDoc:0, fetchTable:0, optionalUsersDenied:0, optionalPresenceDenied:0,
-    otherRpcDenied:0, badReply:0, upstreamFailure:0};
+    otherRpcDenied:0, badReply:0, upstreamFailure:0, gridRedirectAllowed:0,
+    gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0};
   const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
+  // Native AppEndpoint canonicalizes the URL of this fixed synthetic document.
+  // Permit only the exact same document and page, including its known fixture slug.
+  const page = grid.pathname.match(/\/p\/([1-9][0-9]*)$/)?.[0];
+  if (!page || grid.pathname !== org + "/doc/" + docId + page) throw new Error("transport_grid_binding_unconfirmed");
+  const gridPaths = new Set([grid.pathname, org + "/doc/" + routeId + page,
+    org + "/" + routeId + "/Native-Dropdown-Qualification" + page]);
   const allowedApi = new Set(["/api/session/access/active", "/api/docs/" + docId,
     "/api/docs/" + routeId, "/api/worker/" + docId]);
   let requests = 0;
@@ -43,7 +50,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
     if (!url || url.search) return null;
     const path = url.pathname;
     const api = path.startsWith(org + "/") ? path.slice(org.length) : path;
-    if (path === grid.pathname || allowedApi.has(api)) return "auth";
+    if (gridPaths.has(path) || allowedApi.has(api)) return "auth";
     // Public build assets only, with no upstream credential. Never allow
     // arbitrary API/document paths under the versioned static prefix.
     if (/^\/v\/[A-Za-z0-9_.-]+\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|json|svg|png|jpg|gif|webp|ico|woff2?|ttf|map)$/.test(path) &&
@@ -60,6 +67,7 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   async function handleHttp(req, res) {
     const url = parse(req);
     const kind = httpClass(url);
+    if (!kind) counts.httpUnclassified++;
     if (closed || ++requests > 512 || req.method !== "GET" || !kind ||
         req.headers["transfer-encoding"] || (req.headers["content-length"] && req.headers["content-length"] !== "0")) {
       return denyHttp(res);
@@ -69,9 +77,21 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
         "application/json" : "*/*"};
       if (kind === "auth") headers.authorization = "Bearer " + editorKey;
       const upstream = await fetch(url, {headers, redirect:"manual", signal:AbortSignal.timeout(15_000)});
+      if (gridPaths.has(url.pathname)) counts.gridHttpStatus = upstream.status;
       if (upstream.status >= 300 && upstream.status < 400) {
-        counts.upstreamFailure++;
+        const location = upstream.headers.get("location");
+        let destination;
+        try { if (location) destination = new URL(location, url); } catch {}
         await upstream.body?.cancel();
+        if ([301,302,303,307,308].includes(upstream.status) && gridPaths.has(url.pathname) &&
+            destination?.origin === target.origin && !destination.username && !destination.password &&
+            !destination.search && !destination.hash && gridPaths.has(destination.pathname) &&
+            destination.pathname !== url.pathname && counts.gridRedirectAllowed === 0) {
+          counts.gridRedirectAllowed++;
+          return res.writeHead(upstream.status, {location:destination.pathname}).end();
+        }
+        if (gridPaths.has(url.pathname)) counts.gridRedirectDenied++;
+        counts.upstreamFailure++;
         return denyHttp(res);
       }
       const chunks = [];
