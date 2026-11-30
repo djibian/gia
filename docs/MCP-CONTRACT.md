@@ -738,6 +738,12 @@ absent. The inventory is limited to 20 grids and 400 visible fields per page;
 no raw options, predicate values or private field IDs are returned. This is
 persisted configuration provenance, not native candidate visibility or transient
 column transformation state; it does not qualify Forms or authorize writes.
+Gia does not expose a model-facing native grid candidate observation. The
+disposable native regressions exercise actual Ref/RefList menus, but native REST
+row visibility and Form reference values are not grid menu membership. A missing
+menu item does not establish predicate rejection (blank labels and native search
+limits can also omit eligible candidates). No local predicate simulation or
+production browser channel substitutes for this unsupported qualification.
 
 For native form widgets, read-only `grist_inspect(action="page_widgets")` adds
 the `form` result. Its bounded `layout` preserves ordered Layout, Section,
