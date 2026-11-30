@@ -24,7 +24,10 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   const counts = {httpAllowed:0, httpDenied:0, assetAllowed:0, assetDenied:0, handshakeDenied:0,
     connections:0, openDoc:0, fetchTable:0, optionalUsersDenied:0, optionalPresenceDenied:0,
     otherRpcDenied:0, badReply:0, upstreamFailure:0, gridRedirectAllowed:0,
-    gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0};
+    gridRedirectDenied:0, httpUnclassified:0, gridHttpStatus:0,
+    connectDenied:0, connectAccepted:0, upgradeDenied:0, upgradeHostOrUrl:0,
+    upgradePath:0, upgradeOrigin:0, upgradeDoc:0, upgradeFresh:0,
+    upgradeUser:0, upgradeQuery:0, upgradeLimit:0, upgradeMethod:0};
   const workerPaths = new Set([workerPrefix + org, workerPrefix + org + "/"]);
   // Native AppEndpoint canonicalizes the URL of this fixed synthetic document.
   // Permit only the exact same document and page, including its known fixture slug.
@@ -135,12 +138,23 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   function handleUpgrade(req, socket, head) {
     const url = parse(req);
     const q = url?.searchParams;
-    if (closed || counts.connections >= 2 || !url || !workerPaths.has(url.pathname) ||
-        req.method !== "GET" || req.headers.origin !== target.origin ||
-        q.get("doc") !== docId || q.get("newClient") !== "1" || q.get("clientId") !== "0" ||
-        !["", editorEmail, null].includes(q.get("user")) ||
-        [...q.keys()].some(key => !["doc","newClient","clientId","counter","browserSettings","user"].includes(key) ||
-          q.getAll(key).length !== 1)) return rejectHandshake(socket);
+    // Fixed-category diagnostics only: never record a raw URL, header, selector or ID.
+    // Preserve the exact existing deny policy while distinguishing browser handshake failures.
+    const reason = closed || counts.connections >= 2 ? "upgradeLimit" :
+      !url ? "upgradeHostOrUrl" :
+      !workerPaths.has(url.pathname) ? "upgradePath" :
+      req.method !== "GET" ? "upgradeMethod" :
+      req.headers.origin !== target.origin ? "upgradeOrigin" :
+      q.get("doc") !== docId ? "upgradeDoc" :
+      q.get("newClient") !== "1" || q.get("clientId") !== "0" ? "upgradeFresh" :
+      !["", editorEmail, null].includes(q.get("user")) ? "upgradeUser" :
+      [...q.keys()].some(key => !["doc","newClient","clientId","counter","browserSettings","user"].includes(key) ||
+        q.getAll(key).length !== 1) ? "upgradeQuery" : null;
+    if (reason) {
+      counts.upgradeDenied++;
+      counts[reason]++;
+      return rejectHandshake(socket);
+    }
     // Construct a fresh native connection from fixed values. Do not forward any
     // browser cookie, credential, user selector, counter, resume ID or options.
     const dest = new URL(url.pathname, target);
@@ -222,7 +236,11 @@ export async function startDisposableDropdownGate({baseUrl, gridUrl, docId, rout
   server.on("upgrade", handleUpgrade);
   tunnel.on("upgrade", handleUpgrade);
   server.on("connect", (req,socket,head) => {
-    if (closed || req.url !== target.host || req.headers.host !== target.host) return rejectHandshake(socket);
+    if (closed || req.url !== target.host || req.headers.host !== target.host) {
+      counts.connectDenied++;
+      return rejectHandshake(socket);
+    }
+    counts.connectAccepted++;
     // Do not open a TCP tunnel to upstream. Parse the subsequent plaintext
     // HTTP WebSocket upgrade locally and apply the same bound checks.
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
