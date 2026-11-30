@@ -470,6 +470,48 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       console.log(JSON.stringify({version, surface: "api", scope, id: "bearer-duplicate-native-state",
         status: unchanged ? "PASS" : "FAIL"}));
       if (!unchanged) process.exitCode = 1;
+      // Native search results are not the complete set of predicate matches.
+      // Keep blank-label omission separate from truncation: two eligible rows
+      // in the first case, 51 eligible nonblank rows in the second.
+      const capped = Array.from({length: 51}, (_, index) => ({
+        id: index + 5, label: "OPTION_CAP_" + String(index + 1).padStart(2, "0")
+      }));
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["AddRecord", candidatesId, 4, {Label: ""}],
+        ...capped.map(({id, label}) => ["AddRecord", candidatesId, id, {Label: label}]),
+        ["UpdateRecord", tableId, 1, {Eligible: ["L", 1, 4]}]
+      ]);
+      ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, editorKey));
+      session = "/session/" + sessionId;
+      expectedEmail = editorEmail;
+      const verifyEligible = async (ids: number[]) => {
+        const rows = await gristApi(baseUrl, editorKey, docPath + "/tables/" + tableId + "/records") as MetaRecords;
+        const eligible = rows.records.find(row => row.id === 1)?.fields.Eligible;
+        const visible = await gristApi(baseUrl, editorKey, docPath + "/tables/" + candidatesId + "/records") as MetaRecords;
+        assertThat(isDeepStrictEqual(eligible, ["L", ...ids]) &&
+          ids.every(id => visible.records.some(row => row.id === id)), "dropdown_omission_fixture_unconfirmed");
+        assertThat(visible.records.find(row => row.id === 4)?.fields.Label === "" &&
+          capped.every(({id, label}) => visible.records.find(row => row.id === id)?.fields.Label === label),
+          "dropdown_omission_labels_unconfirmed");
+      };
+      const verifyOmission = async (id: string, expected: string[], expectedIds: number[]) => {
+        for (const columnId of ["Single", "Multiple"]) {
+          const matches = gridFields.filter(row => row.fields.parentId === section.id &&
+            row.fields.colRef === colRef(source, columnId));
+          assertThat(matches.length === 1, "dropdown_omission_field_ambiguous");
+          await qualify(id + "-" + columnId, columnId, contexts[0]!, expected, false,
+            {fieldId: matches[0]!.id, rowId: 1, columnId, expectedIds});
+        }
+      };
+      await verifyEligible([1, 4]);
+      await verifyOmission("bearer-eligible-blank-omitted", [duplicate], [1]);
+      await applyActions(baseUrl, ownerKey, docId, [
+        ["UpdateRecord", tableId, 1, {Eligible: ["L", ...capped.map(row => row.id)]}]
+      ]);
+      await verifyEligible(capped.map(row => row.id));
+      await verifyOmission("bearer-eligible-search-cap", capped.slice(0, 50).map(row => row.label),
+        capped.slice(0, 50).map(row => row.id));
+      await closeBrowser();
       ({driver, driverBase, sessionId, closeNetwork} = await startBearerBrowser(baseUrl, viewerKey));
       session = "/session/" + sessionId;
       expectedEmail = viewerEmail;
