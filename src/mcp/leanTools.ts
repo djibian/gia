@@ -1,4 +1,4 @@
-import { PUBLIC_FORMULA_COLUMN_ID } from "../grist/columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, TRIGGER_COLUMN_TYPES } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { configuredColumnSchema, dropdownConditionSchema } from "../grist/configuredColumns.js";
@@ -725,6 +725,12 @@ export function registerLeanTools(
   const seedFormula = z.string().min(1).max(4096)
     .refine(value => value.trim().length > 0 && !value.includes("\0"),
       "Nonempty Grist formula without null characters required.");
+  const triggerRecalculationSchema = z.object({
+    mode: z.enum(RECALC_MODES),
+    dependencyColumnIds: z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(100)
+      .refine(ids=>new Set(ids).size===ids.length,"Dependencies must be distinct.")
+  }).strict().refine(policy=>policy.mode==="default"||policy.dependencyColumnIds.length===0,
+    "Only DEFAULT accepts dependencies.");
   const tableSeedSchema=z.object({
     id:tableIdSchema,
     columns:boundedArray(z.object({
@@ -1100,13 +1106,19 @@ export function registerLeanTools(
                   formula: seedFormula
                 }).strict(),
                 z.object({
-                  type: z.enum(["Text", "Choice"]),
+                  type: z.enum(TRIGGER_COLUMN_TYPES),
                   isFormula: z.literal(false),
                   formula: seedFormula,
-                  recalculateOnColumnId: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,99}$/).optional()
-                }).strict()
+                  recalculateOnColumnId: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,99}$/).optional(),
+                  recalculation: triggerRecalculationSchema.optional()
+                }).strict().refine(fields=>fields.recalculateOnColumnId===undefined||fields.recalculation===undefined,
+                  "Choose one trigger dependency syntax.")
               ])
-            }).strict(),limits.maxSchemaItems)
+            }).strict().refine(column=> {
+              const fields = column.fields;
+              return !("recalculation" in fields && fields.recalculation!==undefined) ||
+                (PUBLIC_FORMULA_COLUMN_ID.test(column.id)&&!fields.recalculation.dependencyColumnIds.includes(column.id));
+            },"Creation requires existing dependencies distinct from the target."),limits.maxSchemaItems)
           }).strict(),
         z.object({
             action: z.literal("create_columns"),
@@ -1210,12 +1222,7 @@ export function registerLeanTools(
             formula: z.string().min(1).max(4096)
               .refine(v => Boolean(v.trim()) && !v.includes(String.fromCharCode(0)),
                 "Nonempty bounded Grist formula."),
-            recalculation: z.object({
-              mode: z.enum(["default", "never", "manual_updates"]),
-              dependencyColumnIds: z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(100)
-                .refine(ids => new Set(ids).size === ids.length, "Dependencies must be distinct.")
-            }).strict().refine(policy => policy.mode === "default" || policy.dependencyColumnIds.length === 0,
-              "Only DEFAULT accepts dependencies.").optional()
+            recalculation: triggerRecalculationSchema.optional()
           }).strict().refine(input => input.recalculation === undefined ||
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),

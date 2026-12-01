@@ -6,11 +6,6 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ### Native column calculation logic
 
-- Generalize deterministic trigger-column creation beyond its existing
-  DEFAULT zero/one-dependency seed subset. Investigate the native create
-  transport for multiple dependencies and other modes, reusing the existing
-  replacement and seed mechanisms without unsafe partial retries. Assess
-  other trigger column types only against demonstrated native semantics.
 - Assess a native dependency graph or explicit recalculate operation only if
   a supported bounded native channel is demonstrated; otherwise expose the
   limitation and keep lexical hints advisory. Do not equate stored trigger

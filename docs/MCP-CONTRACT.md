@@ -141,15 +141,21 @@ data seed is `fields:{type,isFormula:false}` and requires native readback of
 bound and no unrelated native fields. Both use the same closed supported types:
 `Any`, `Text`, `Numeric`, `Int`, `Bool`, `Date`, `DateTime:UTC`,
 `DateTime:Europe/Paris`, `Attachments`, `Choice`, `ChoiceList`, `Ref:<table>` and
-`RefList:<table>`. For `Text` and `Choice`, a seed of
+`RefList:<table>`. For `Text`, `Choice`, `Numeric`, `Int`, `Bool`, `Date`,
+`DateTime:UTC` and `DateTime:Europe/Paris`, a seed of
 `fields:{type,isFormula:false,formula:nonemptyGristPython}` creates a writable
 column with an insert-only default. Grist evaluates it for an omitted field
 on insertion, preserving explicitly supplied values and subsequent edits.
-The same seed may include `recalculateOnColumnId` for one distinct existing
-column on the same table. Grist then also evaluates the formula when that
-column is edited. Gia resolves the dependency to a private native column
-reference, verifies exact native trigger metadata and rejects conflicting
-existing dependencies on replay. The reference destination and formula dependencies must
+The same seed may include the complete
+`recalculation:{mode:"default"|"never"|"manual_updates",dependencyColumnIds:[stableColumnIds]}`
+policy used by formula replacement. DEFAULT accepts up to 100 distinct existing
+public same-table dependencies; NEVER and MANUAL_UPDATES accept none.
+Dependencies must already exist and must be distinct from the seed target.
+Create first and use replacement to establish self-dependency, without guessing
+private refs. The legacy `recalculateOnColumnId` remains a mutually exclusive
+alias for DEFAULT with one existing distinct dependency. Gia resolves native
+refs privately, creates in one native request, verifies exact persisted trigger
+metadata and rejects conflicting existing policy on replay. The reference destination and formula dependencies must
 already be valid in native Grist. A matching existing formula is reused without
 rewriting it; for an explicit formula seed a differing formula, an explicit data
 seed targeting a formula column, or a conflicting type
@@ -879,7 +885,7 @@ name or type. The native documentSettings JSON is read in full, updated only
 at the locale key and reread as a complete postcondition, without exposing
 unrelated settings. Unsupported or incomplete native JSON refuses modification.
 
-`grist_change_structure(action="replace_column_formula")` changes the formula on one **existing** calculated column (the default) or, with explicit `formulaKind:"trigger"`, one existing writable Text/Choice trigger formula. Omit `recalculation` to preserve the existing recognized native trigger mode and resolved same-table dependencies; optionally provide a complete `recalculation:{mode:"default"|"never"|"manual_updates",dependencyColumnIds:[stableColumnIds]}` policy. DEFAULT permits up to 100 distinct existing public same-table dependencies including the target itself (native data cleaning). NEVER and MANUAL_UPDATES require an empty list. No raw native refs are accepted or returned. The adapter sends only changed formula/policy fields and preserves type and formula ownership. Plain writable data, unknown modes, unresolved dependency refs, malformed or truncated schema, and uncertain target ownership are refused. The bounded Grist Python string requires `doc.schema:write`, a complete hidden-column snapshot and exact native column identity; arbitrary UserActions and ACL text are not accepted. Identical input is a no-op; changed fields use native column PATCH and exact readback. All untargeted native column fields and identities must be preserved, otherwise the effect is uncertain and must be reconciled before retry. The bridge verifies persisted schema, not every row value. Disposable native tests qualify actual calculated errors, insert defaults, multiple declared dependencies, manual updates, NEVER and self-dependency through authorized record operations and native reads. Exact readable results remain available using `grist_query`; stored policy and a currently observed value do not prove a trigger event.
+`grist_change_structure(action="replace_column_formula")` changes the formula on one **existing** calculated column (the default) or, with explicit `formulaKind:"trigger"`, one existing writable trigger formula of a supported scalar seed type. Omit `recalculation` to preserve the existing recognized native trigger mode and resolved same-table dependencies; optionally provide a complete `recalculation:{mode:"default"|"never"|"manual_updates",dependencyColumnIds:[stableColumnIds]}` policy. DEFAULT permits up to 100 distinct existing public same-table dependencies including the target itself (native data cleaning). NEVER and MANUAL_UPDATES require an empty list. No raw native refs are accepted or returned. The adapter sends only changed formula/policy fields and preserves type and formula ownership. Plain writable data, unknown modes, unresolved dependency refs, malformed or truncated schema, and uncertain target ownership are refused. The bounded Grist Python string requires `doc.schema:write`, a complete hidden-column snapshot and exact native column identity; arbitrary UserActions and ACL text are not accepted. Identical input is a no-op; changed fields use native column PATCH after a fresh metadata comparison and exact readback. Detected stale planning state refuses before writing; this is not atomic CAS. All untargeted native column fields and identities must be preserved, otherwise the effect is uncertain and must be reconciled before retry. The bridge verifies persisted schema, not every row value. Disposable native tests qualify actual calculated errors, insert defaults, multiple declared dependencies, manual updates, NEVER and self-dependency through authorized record operations and native reads. Exact readable results remain available using `grist_query`; stored policy and a currently observed value do not prove a trigger event.
 
 For Ref/RefList columns, `grist_change_structure(action="update_columns")` additionally accepts `visibleColumnId`, always as the stable ID of a column on the referenced table. Numeric `visibleCol`/`displayCol` refs remain bridge-private. Gia resolves the target privately and applies Grist's paired native semantics—updating `visibleCol` and setting the display formula—in one fixed internal action bundle, then verifies the target relation, visible column and generated display formula after re-read. `label` and `visibleColumnId` are intentionally separate mutations because a native label change may also canonicalize the source stable column ID.
 

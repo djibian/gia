@@ -258,7 +258,7 @@ test("ensure_columns refuses missing and malformed formula seeds before native r
     {type:"Numeric",isFormula:true,formula:""},
     {type:"Numeric",isFormula:true,formula:"   "},
     {type:"Numeric",isFormula:true,formula:"a".repeat(4097)},
-    {type:"Numeric",isFormula:false,formula:"$Base"},
+    {type:"Attachments",isFormula:false,formula:"$Base"},
     {type:"Text",isFormula:false,formula:"'a\0b'"},
     {type:"Choice",isFormula:false,formula:"'New'",recalcWhen:1},
     {type:"Choice",isFormula:false,formula:"'New'",recalculateOnColumnId:"Computed"},
@@ -285,7 +285,7 @@ test("ensure_columns resolves a writable trigger dependency to a stable same-tab
       ...(writes ? [native] : [])
     ] }),
     createColumns: async (_doc: string, _table: string, missing: unknown) => {
-      assert.deepEqual(missing, [{ id: seed.id, fields: { ...fields, recalcWhen: 0, recalcDeps: 31 } }]);
+      assert.deepEqual(missing, [{ id: seed.id, fields: { ...fields, recalcWhen: 0, recalcDeps: "[31]" } }]);
       writes++;
       return { columns: [{ id: seed.id }] };
     }
@@ -299,6 +299,41 @@ test("ensure_columns resolves a writable trigger dependency to a stable same-tab
   native.fields.recalcDeps = ["L", 45];
   await assert.rejects(ensure, /conflicts/);
   assert.equal(writes, 1);
+});
+
+test("trigger seeds share complete stable policy, validate conflicts and transport scalar native refs",async()=>{
+  const existing=[{id:"A",fields:{type:"Numeric",colRef:1}},{id:"B",fields:{type:"Numeric",colRef:2}}];
+  const seeds=[{id:"Multi",fields:{type:"Numeric",isFormula:false,formula:"$A+$B",
+    recalculation:{mode:"default",dependencyColumnIds:["A","B"]}}},
+    {id:"Never",fields:{type:"Bool",isFormula:false,formula:"True",
+      recalculation:{mode:"never",dependencyColumnIds:[]}}}];
+  const native=[{id:"Multi",fields:{colRef:3,type:"Numeric",isFormula:false,formula:"$A+$B",
+    recalcWhen:0,recalcDeps:["L",1,2]}},
+    {id:"Never",fields:{colRef:4,type:"Bool",isFormula:false,formula:"True",recalcWhen:1,recalcDeps:null}}];
+  let writes=0,reads=0;
+  const {grist}=service(1000,100,2,20,{
+    listColumns:async()=>{reads++;return {columns:[...existing,...(writes?native:[])]};},
+    createColumns:async(_d:string,_t:string,columns:unknown)=>{
+      assert.deepEqual(columns,[{id:"Multi",fields:{type:"Numeric",isFormula:false,formula:"$A+$B",
+        recalcWhen:0,recalcDeps:"[1,2]"}},
+        {id:"Never",fields:{type:"Bool",isFormula:false,formula:"True",recalcWhen:1}}]);
+      writes++;return {columns:[{id:"Multi"},{id:"Never"}]};
+    }
+  });
+  for (const policy of [{mode:"never",dependencyColumnIds:["A"]},
+    {mode:"default",dependencyColumnIds:["A","A"]},{mode:"default",dependencyColumnIds:["Multi"]},
+    {mode:"default",dependencyColumnIds:["gristHelper_Secret"]}]) {
+    await assert.rejects(()=>grist.ensureColumns("doc","Items",[{...seeds[0]!,fields:{...seeds[0]!.fields,recalculation:policy}}]),/formula intent/);
+  }
+  assert.equal(reads,0);
+  await assert.rejects(()=>grist.ensureColumns("doc","Items",[{...seeds[0]!,fields:{...seeds[0]!.fields,
+    recalculation:{mode:"default",dependencyColumnIds:["Unknown"]}}}]),/same-table/);
+  const first=await grist.ensureColumns("doc","Items",seeds) as {changed:boolean};
+  const replay=await grist.ensureColumns("doc","Items",seeds) as {changed:boolean};
+  assert(first.changed&&!replay.changed);
+  native[0]!.fields.recalcDeps=["L",2];
+  await assert.rejects(()=>grist.ensureColumns("doc","Items",seeds),/conflicts/);
+  assert.equal(writes,1);
 });
 
 test("service forwards richer read options and enforces configured maximum", async () => {

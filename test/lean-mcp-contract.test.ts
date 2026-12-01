@@ -1029,3 +1029,21 @@ test("trigger policy mutation accepts only stable bounded explicit mode and depe
     {...input,recalculation:{mode:"default",dependencyColumnIds:["Code"],recalcDeps:["L",1]}}
   ]) assert.throws(()=>schema.parse(invalid));
 });
+
+test("trigger creation shares policy validation and preserves legacy input",async()=>{
+  const calls:unknown[]=[];
+  const registration=capture({ensureColumns:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_add_structure")!;
+  const schema=registration.options.inputSchema!;
+  const fields={type:"Numeric",isFormula:false,formula:"$A+$B",recalculation:{mode:"default",dependencyColumnIds:["A","B"]}};
+  const input={action:"ensure_columns",documentId:"doc-1",tableId:"Items",columns:[{id:"Total",fields}]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items",input.columns]]);
+  for(const policy of [{mode:"default",dependencyColumnIds:["Total"]},
+    {mode:"never",dependencyColumnIds:["A"]},{mode:"default",dependencyColumnIds:["A","A"]}]) {
+    assert.throws(()=>schema.parse({...input,columns:[{id:"Total",fields:{...fields,recalculation:policy}}]}));
+  }
+  assert.throws(()=>schema.parse({...input,columns:[{id:"Total",fields:{...fields,recalculateOnColumnId:"A"}}]}));
+  const {recalculation:_policy,...legacy}=fields;
+  schema.parse({...input,columns:[{id:"Total",fields:{...legacy,type:"Text",recalculateOnColumnId:"A"}}]});
+});
