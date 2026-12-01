@@ -51,6 +51,8 @@ helpers, explicitly exclude inherited common rules when separating, compose
 independent local rules, or deliberately return to common settings.
 Base cell/header appearance uses the same differential common/local
 presentation machinery, independently of scalar formats and conditional rules.
+Native saved widget date filters support bounded relative period ranges without
+evaluating calendar semantics in Gia.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

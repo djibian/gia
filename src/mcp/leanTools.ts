@@ -50,7 +50,7 @@ import {
 } from "../grist/widgetFields.js";
 import {
   MAX_WIDGET_FILTERS,
-  MAX_WIDGET_FILTER_VALUES
+  MAX_WIDGET_FILTER_VALUES, RELATIVE_DATE_UNITS, MAX_RELATIVE_DATE_QUANTITY
 } from "../grist/widgetFilters.js";
 import {
   columnCreationFieldsSchema,
@@ -383,6 +383,13 @@ const widgetFilterValueSchema = z.union([
   z.null()
 ]);
 
+const relativeDatePeriodSchema=z.object({
+  quantity:z.number().int().min(-MAX_RELATIVE_DATE_QUANTITY).max(MAX_RELATIVE_DATE_QUANTITY),
+  unit:z.enum(RELATIVE_DATE_UNITS),endOf:z.boolean().optional()
+}).strict();
+const widgetFilterBoundSchema=z.union([z.number().finite(),
+  z.array(relativeDatePeriodSchema).min(1).max(2).refine(periods=>periods.length!==2||periods[1]?.unit==="day",
+    "The second native relative-date period must use days.")]);
 const widgetFilterUpdateSchema = z
   .array(
     z.discriminatedUnion("mode", [
@@ -406,15 +413,15 @@ const widgetFilterUpdateSchema = z
         .object({
           columnId: columnIdSchema,
           mode: z.literal("range"),
-          min: z.number().finite().optional(),
-          max: z.number().finite().optional(),
+          min: widgetFilterBoundSchema.optional(),
+          max: widgetFilterBoundSchema.optional(),
           pinned: z.boolean().optional()
         })
         .strict()
         .refine(
           (value) =>
             (value.min !== undefined || value.max !== undefined) &&
-            (value.min === undefined || value.max === undefined || value.min <= value.max),
+            (typeof value.min!=="number"||typeof value.max!=="number"||value.min<=value.max),
           "Range filters require at least one bound and min must not exceed max."
         ),
       z

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { tableColumnMaps } from "./tableColumnMaps.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -6,6 +7,10 @@ export const MAX_WIDGET_FILTERS = 200;
 export const MAX_WIDGET_FILTER_VALUES = 200;
 
 export type WidgetFilterValue = string | number | boolean | null;
+export const RELATIVE_DATE_UNITS=["day","week","month","year"] as const;
+export const MAX_RELATIVE_DATE_QUANTITY=3660;
+export type RelativeDatePeriod={quantity:number;unit:typeof RELATIVE_DATE_UNITS[number];endOf?:boolean|undefined};
+export type WidgetFilterBound=number|readonly RelativeDatePeriod[];
 
 export type NormalizedWidgetFilter =
   | {
@@ -17,8 +22,8 @@ export type NormalizedWidgetFilter =
   | {
       columnId: string;
       mode: "range";
-      min?: number;
-      max?: number;
+      min?: WidgetFilterBound | undefined;
+      max?: WidgetFilterBound | undefined;
       pinned: boolean;
     };
 
@@ -32,8 +37,8 @@ export type WidgetFilterUpdateInput =
   | {
       columnId: string;
       mode: "range";
-      min?: number;
-      max?: number;
+      min?: WidgetFilterBound | undefined;
+      max?: WidgetFilterBound | undefined;
       pinned?: boolean;
     }
   | {
@@ -113,10 +118,32 @@ function assertUniqueValues(values: readonly WidgetFilterValue[]): void {
 }
 
 
+/** Validate the native relative period sequence, without resolving a date or evaluating a filter. */
+function normalizeBound(value:unknown, columnType:unknown):WidgetFilterBound|undefined {
+  if(typeof value==="number"&&Number.isFinite(value))return value;
+  if(typeof columnType!=="string"||!(columnType==="Date"||/^DateTime:[A-Za-z0-9_+/-]+$/.test(columnType)))return undefined;
+  if(!Array.isArray(value)||value.length<1||value.length>2)return undefined;
+  const periods:RelativeDatePeriod[]=[];
+  for(const [index,raw] of value.entries()) {
+    const period=record(raw);
+    if(!period||Object.keys(period).some(key=>!["quantity","unit","endOf"].includes(key))||
+      typeof period.quantity!=="number"||!Number.isInteger(period.quantity)||Math.abs(period.quantity)>MAX_RELATIVE_DATE_QUANTITY||
+      !RELATIVE_DATE_UNITS.some(unit=>unit===period.unit)||(index===1&&period.unit!=="day")||
+      (Object.hasOwn(period,"endOf")&&typeof period.endOf!=="boolean"))return undefined;
+    periods.push({quantity:period.quantity,unit:period.unit as RelativeDatePeriod["unit"],
+      ...(period.endOf!==undefined?{endOf:period.endOf as boolean}:{})});
+  }
+  return periods;
+}
+function orderedBounds(min:WidgetFilterBound|undefined,max:WidgetFilterBound|undefined):boolean {
+  // Relative or mixed bounds depend on Grist's current date and timezone.
+  return typeof min!=="number"||typeof max!=="number"||min<=max;
+}
 function parseNativeFilter(
   columnId: string,
   filterJson: string,
-  pinned: boolean
+  pinned: boolean,
+  columnType:unknown
 ): NormalizedWidgetFilter | null {
   let parsed: unknown;
   try {
@@ -137,12 +164,10 @@ function parseNativeFilter(
 
   if (hasMin || hasMax) {
     if (hasIncluded || hasExcluded) return null;
-    const min = hasMin && typeof spec.min === "number" && Number.isFinite(spec.min)
-      ? spec.min : undefined;
-    const max = hasMax && typeof spec.max === "number" && Number.isFinite(spec.max)
-      ? spec.max : undefined;
+    const min=hasMin?normalizeBound(spec.min,columnType):undefined;
+    const max=hasMax?normalizeBound(spec.max,columnType):undefined;
     if ((hasMin && min === undefined) || (hasMax && max === undefined)) return null;
-    if (min !== undefined && max !== undefined && min > max) return null;
+    if(!orderedBounds(min,max))return null;
     return {
       columnId,
       mode: "range",
@@ -189,7 +214,7 @@ function existingWidgetFilters(
         seenIds.has(filterId) || seenColumns.has(columnId)) {
       return null;
     }
-    const normalized = parseNativeFilter(columnId, filterJson, pinned);
+    const normalized = parseNativeFilter(columnId, filterJson, pinned,maps.fieldsById.get(columnId)?.type);
     if (!normalized) return null;
     seenIds.add(filterId);
     seenColumns.add(columnId);
@@ -204,7 +229,7 @@ function sameFilterState(actual: NormalizedWidgetFilter, expected: NormalizedWid
   if (actual.columnId !== expected.columnId || actual.mode !== expected.mode ||
       actual.pinned !== expected.pinned) return false;
   if (actual.mode === "range" && expected.mode === "range") {
-    return actual.min === expected.min && actual.max === expected.max;
+    return isDeepStrictEqual(actual.min,expected.min)&&isDeepStrictEqual(actual.max,expected.max);
   }
   if (actual.mode !== "range" && expected.mode !== "range") {
     return actual.values.length === expected.values.length &&
@@ -215,19 +240,20 @@ function sameFilterState(actual: NormalizedWidgetFilter, expected: NormalizedWid
 
 function requestedState(
   input: Exclude<WidgetFilterUpdateInput, { mode: "remove" }>,
-  pinned: boolean
+  pinned: boolean,
+  columnType:unknown
 ): { normalized: NormalizedWidgetFilter; filterJson: string } {
   if (input.mode === "range") {
     if (input.min === undefined && input.max === undefined) {
       throw new Error("Range filters require at least one bound.");
     }
-    if (input.min !== undefined && input.max !== undefined && input.min > input.max) {
-      throw new Error("Widget filter range min must not exceed max.");
+    const min=input.min===undefined?undefined:normalizeBound(input.min,columnType);
+    const max=input.max===undefined?undefined:normalizeBound(input.max,columnType);
+    if((input.min!==undefined&&min===undefined)||(input.max!==undefined&&max===undefined)) {
+      throw new Error("Relative filter bounds require a Date/DateTime column and a bounded native period sequence.");
     }
-    const spec = {
-      ...(input.min !== undefined ? { min: input.min } : {}),
-      ...(input.max !== undefined ? { max: input.max } : {})
-    };
+    if(!orderedBounds(min,max))throw new Error("Widget filter range min must not exceed max.");
+    const spec={...(min!==undefined?{min}:{}),...(max!==undefined?{max}:{})};
     return {
       normalized: { columnId: input.columnId, mode: "range", ...spec, pinned },
       filterJson: JSON.stringify(spec)
@@ -315,7 +341,7 @@ export function resolveWidgetFiltersUpdate(
       WidgetFilterUpdateInput,
       { mode: "remove" }
     >;
-    const next = requestedState(requestedForColumn, pinned);
+    const next = requestedState(requestedForColumn, pinned,maps.fieldsById.get(columnId)?.type);
     expectedByColumn.set(columnId, next.normalized);
 
     if (!existing) {

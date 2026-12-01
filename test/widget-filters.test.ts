@@ -215,3 +215,31 @@ test("supports idempotent removal and preserves existing pinning when omitted", 
     }
   );
 });
+
+
+test("relative date bounds are native typed sequences, preserved on read and replay",()=>{
+  const dateTables={tables:[{id:"People",fields:{tableRef:1},columns:[
+    ...tables.tables[0]!.columns,{id:"Day",fields:{colRef:14,type:"Date"}},
+    {id:"Moment",fields:{colRef:15,type:"DateTime:Europe/Paris"}}
+  ]}]};
+  const min=[{quantity:-7,unit:"day" as const}],max=[{quantity:0,unit:"day" as const}];
+  const period=[{quantity:-1,unit:"month" as const,endOf:true},{quantity:1,unit:"day" as const}];
+  const records={records:[...nativeFilters.records,{id:103,fields:{viewSectionRef:7,colRef:14,
+    filter:JSON.stringify({min,max}),pinned:false}}]};
+  const read=normalizeWidgetFilters(widget,dateTables,records);
+  assert("filters" in read);
+  assert.deepEqual(read.filters.find(filter=>filter.columnId==="Day"),{columnId:"Day",mode:"range",min,max,pinned:false});
+  const replay=resolveWidgetFiltersUpdate(widget,dateTables,records,[{columnId:"Day",mode:"range",min,max}]);
+  assert.deepEqual(replay.update,[]);
+  const plan=resolveWidgetFiltersUpdate(widget,dateTables,records,[{columnId:"Moment",mode:"range",min:period,max:1796083200}]);
+  assert.deepEqual(plan.add,[{columnRef:15,filterJson:JSON.stringify({min:period,max:1796083200}),pinned:true}]);
+  assert.deepEqual(plan.expected.find(filter=>filter.columnId==="Day"),read.filters.find(filter=>filter.columnId==="Day"));
+  for(const bad of [[],[{quantity:0.5,unit:"day"}],[{quantity:3661,unit:"day"}],
+    [{quantity:0,unit:"hour"}],[{quantity:0,unit:"month"},{quantity:0,unit:"week"}],
+    [{quantity:0,unit:"day",raw:"private"}]]) {
+    assert.throws(()=>resolveWidgetFiltersUpdate(widget,dateTables,records,[{columnId:"Day",mode:"range",min:bad as never}]),/Relative/);
+  }
+  assert.throws(()=>resolveWidgetFiltersUpdate(widget,dateTables,records,[{columnId:"Age",mode:"range",min}]),/Date/);
+  assert.deepEqual(normalizeWidgetFilters(widget,dateTables,{records:[{id:104,fields:{viewSectionRef:7,colRef:12,
+    filter:JSON.stringify({min}),pinned:true}}]}),{filtersNormalizationIncomplete:true});
+});
