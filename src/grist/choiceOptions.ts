@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { readFormColumnOptions } from "./formColumnOptions.js";
+import { resolveFieldPresentation, type StyleMetadata } from "./styleRules.js";
 
 type JsonRecord = Record<string, unknown>;
 export const MAX_NATIVE_CHOICE_OPTIONS = 64;
@@ -193,4 +194,23 @@ export function planRemoveChoiceOption(
   const widgetOptions = JSON.stringify(options);
   if (widgetOptions.length > 16_384) throw new Error("Updated native choice options exceed the metadata bound.");
   return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions,choices};
+}
+
+/** Use the same verified native column/section/field identities as conditional styles. */
+export function inspectChoiceField(metadata: StyleMetadata, tableId: string, columnId: string,
+  widgetId: number, limit: number) {
+  const {owner,column,source}=resolveFieldPresentation(metadata,tableId,columnId,widgetId,limit);
+  if (source==="unknown") return {source,status:"incomplete" as const};
+  const fields={...column.fields,widgetOptions:source==="column"?column.fields.widgetOptions:owner.fields.widgetOptions};
+  return {source,...inspectChoiceColumn({columns:[{id:columnId,fields}]},columnId,limit)};
+}
+export function readChoiceFieldState(metadata:StyleMetadata,tableId:string,columnId:string,
+  widgetId:number,limit:number): ReturnType<typeof readChoiceColumnState> & {fieldRef:number} {
+  const {owner,column,source}=resolveFieldPresentation(metadata,tableId,columnId,widgetId,limit);
+  if (source!=="field") throw new Error("Choice field requires existing separate field settings.");
+  const state=readChoiceColumnState({columns:[{id:columnId,fields:{
+    ...column.fields,widgetOptions:owner.fields.widgetOptions}}]},columnId,limit);
+  const {widgetOptions:_options,...field}=owner.fields;
+  return {...state,fieldRef:owner.ref,metadata:{columnRef:column.ref,tableRef:column.tableRef,
+    column:column.fields,field}};
 }

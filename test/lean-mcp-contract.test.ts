@@ -1062,6 +1062,10 @@ test("common choice inspection and confirmed retirement are closed MCP actions",
   await inspect.callback(inspect.options.inputSchema!.parse(readInput));
   await write.callback(write.options.inputSchema!.parse(writeInput));
   assert.deepEqual(calls,[["doc-1","Items","Status"],["doc-1","Items","Status","Old",true]]);
+  await inspect.callback(inspect.options.inputSchema!.parse({...readInput,widgetId:7}));
+  await write.callback(write.options.inputSchema!.parse({...writeInput,widgetId:7}));
+  assert.deepEqual(calls.slice(2),[["doc-1","Items","Status",7],["doc-1","Items","Status","Old",true,7]]);
+  assert.throws(()=>inspect.options.inputSchema!.parse({...readInput,widgetId:0}));
   for(const columnId of ["id","gristHelper_Private","_grist_Secret"]) {
     assert.throws(()=>inspect.options.inputSchema!.parse({...readInput,columnId}));
     assert.throws(()=>write.options.inputSchema!.parse({...writeInput,columnId}));

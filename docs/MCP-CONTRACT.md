@@ -235,24 +235,27 @@ It preserves the choice list, other label colors, Form settings and all sibling
 native options; a repeated identical request is a verified no-op. Unknown labels,
 non-choice columns, incomplete formula metadata, malformed existing color state, excessive metadata
 and invalid color values are refused before any write. It uses `doc.schema:write`
-and complete native readback, never updates row values or grants. All three choice
+and complete native readback, never updates row values or grants. Choice
 presentation operations verify unchanged formula ownership, expression and other
 native column metadata as well as the requested options.
 Uncertain effects must be reconciled without blind retries.
 
-`grist_inspect(action="choice_options",documentId,tableId,columnId)` observes
+`grist_inspect(action="choice_options",documentId,tableId,columnId,widgetId?)` observes
 one ordinary visible Choice/ChoiceList column's **common** configured domain
 under fresh native Owner proof and `doc:read`. It returns bounded ordered
 `choices:[{label,colorsStatus,colors?}]` when the domain is observed, with
 closed supported fill/text colors. Unknown style attributes are protected;
 malformed styles are incomplete without hiding otherwise intelligible labels.
 Missing/malformed/ambiguous options are incomplete, other types unsupported.
-No raw options or private refs, field-local configuration, actual menu
-membership, validation or visual-rendering claim.
+No raw options or private refs, actual menu membership, validation or
+visual-rendering claim. With a stable widget ID, it resolves the unique native
+section field using the same ownership checks as conditional styles, returning
+`source:"column"|"field"|"unknown"`. Empty native field options inherit common
+choices; existing separate field options are observed independently.
 
 `grist_change_structure(action="remove_choice_option")` with
 `{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
-configured common label from an ordinary Choice/ChoiceList column. It edits
+configured label from an ordinary Choice/ChoiceList column. It edits
 only the choices array, preserves all styles (including the removed label),
 other options and formula metadata; it never migrates cells or saved filters.
 An absent label is a verified no-op; re-adding it can retain its original
@@ -261,6 +264,17 @@ operations is used, under existing schema-write authority. Native regression
 tests distinguish configured choices from persisted values, including values
 outside the configured domain. Compose bounded `grist_query` observations
 to verify actual readable rows. This is not a data-validation or ACL feature.
+All four choice presentation mutations accept optional `widgetId`. Local edits
+require fresh native Owner proof in addition to the existing schema-write
+capability, and existing separate field settings. They never activate local
+settings or mutate common choices. Exact field identity, common column state
+and unrelated target field metadata are checked before and after the write.
+Native `RenameChoices` scans and rewrites matching rows and saved filters
+without an explicit bounded row selection; preflight counting cannot ensure
+an atomic write limit. Gia does not expose it. Compose explicitly bounded
+record mutations, configured label edits and separately authorized saved-filter
+updates; inspect dependent formulas, ACLs and predicates before changing their
+literals. No automatic migration or global rewrite is implied.
 
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
