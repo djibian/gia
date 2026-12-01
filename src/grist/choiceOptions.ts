@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { readFormColumnOptions } from "./formColumnOptions.js";
-import { type StyleMetadata } from "./styleRules.js";
-import { readColumnPresentation, inspectFieldPresentation, readFieldPresentation, type PresentationPlan } from "./presentationOptions.js";
+import { readColumnPresentation } from "./presentationOptions.js";
 
 type JsonRecord = Record<string, unknown>;
 export const MAX_NATIVE_CHOICE_OPTIONS = 64;
@@ -82,7 +81,6 @@ export function planReorderChoiceOptions(
 }
 
 export type ChoiceColors = { fillColor?: string | undefined; textColor?: string | undefined };
-export type ChoicePresentationPlan = PresentationPlan & {choices?:string[]};
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /** Change colors for one existing native Choice label; never create a label or drop sibling options. */
@@ -172,11 +170,4 @@ export function planRemoveChoiceOption(
   const widgetOptions = JSON.stringify(options);
   if (widgetOptions.length > 16_384) throw new Error("Updated native choice options exceed the metadata bound.");
   return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions,choices};
-}
-
-export function inspectChoiceField(metadata:StyleMetadata,tableId:string,columnId:string,widgetId:number,limit:number) {
-  return inspectFieldPresentation(metadata,tableId,columnId,widgetId,limit,inspectChoiceColumn);
-}
-export function readChoiceFieldState(metadata:StyleMetadata,tableId:string,columnId:string,widgetId:number,limit:number) {
-  return readFieldPresentation(metadata,tableId,columnId,widgetId,limit,readChoiceColumnState);
 }

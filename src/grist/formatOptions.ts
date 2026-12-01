@@ -60,8 +60,8 @@ export function readFormatColumnState(response:unknown,columnId:string,limit:num
   return readColumnPresentation(response,columnId,limit,supportedType,"Scalar format options");
 }
 export function planFormatUpdate(before:PresentationState,update:FormatUpdate) {
-  const keys=Object.keys(update);
   const requested=record(update);
+  const keys=Object.keys(requested??{});
   if(!requested||!keys.length||keys.some(key=>!keysFor(before.type).includes(key)||!supportedValue(key,requested[key]))) {
     throw new Error("Provide only supported format fields for the native column type.");
   }

@@ -8,7 +8,7 @@ function record(value:unknown):JsonRecord|undefined {
   return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:undefined;
 }
 
-/** A complete typed native schema read must precede every choice mutation. */
+/** A complete typed native schema read must precede every presentation mutation. */
 export function readColumnPresentation<T extends string>(
   response: unknown, columnId: string, limit: number, accepts: (type: unknown) => type is T, description: string
 ): PresentationState & {type:T} {
