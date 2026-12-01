@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { tableColumnMaps } from "./tableColumnMaps.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -216,11 +217,13 @@ function existingWidgetFilters(
     const filterJson = typeof fields?.filter === "string" ? fields.filter : undefined;
     const pinned = booleanValue(fields?.pinned);
     if (!filterId || !columnRef || !columnId || filterJson === undefined || pinned === undefined ||
-        !/^[A-Za-z][A-Za-z0-9_]*$/.test(columnId)||columnId.startsWith("gristHelper_")||
         seenIds.has(filterId) || seenColumns.has(columnId)) {
       return null;
     }
     const normalized = parseNativeFilter(columnId, filterJson, pinned,maps.fieldsById.get(columnId)?.type);
+    // Do not change the existing supported stable-ID contract. The new
+    // protected projection must not disclose a private helper identity.
+    if(!normalized&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))return null;
     seenIds.add(filterId);
     seenColumns.add(columnId);
     result.push({ filterId, columnId, columnRef, normalized,fields:structuredClone(fields) });
