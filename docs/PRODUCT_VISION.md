@@ -33,8 +33,8 @@ Ordinary formula inspection observes visible calculated and trigger columns,
 persisted recalculation mode and stable dependency IDs, advisory lexical
 references and bounded native result classifications through the same
 observation mechanism as conditional styles. Differential formula replacement
-can also change the recognized native trigger policy on supported scalar
-columns, resolving explicit stable dependencies including self-dependency.
+can also change the recognized native trigger policy on supported
+ordinary columns, resolving explicit stable dependencies including self-dependency.
 Deterministic trigger-column seeds support the same policy for already existing
 distinct dependencies, with exact native readback and replay reconciliation.
 It does not infer a trigger event or simulate calculations.

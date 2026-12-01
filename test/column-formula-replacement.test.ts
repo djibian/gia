@@ -143,8 +143,8 @@ test("differential trigger policy resolves stable multiple/self dependencies and
     "Trigger","$Code",10,"trigger",policy));
 });
 
-test("replacement supports the same scalar trigger types as creation",()=>{
-  for (const type of ["Numeric","Int","Bool","Date","DateTime:UTC","DateTime:Europe/Paris"]) {
+test("replacement supports the same trigger types as creation",()=>{
+  for (const type of ["Numeric","Int","Bool","Date","DateTime:UTC","DateTime:Europe/Paris","Any","ChoiceList","Ref:Targets","RefList:Targets"]) {
     assert.deepEqual(planColumnFormulaReplacement(trigger(null,{type}),"Trigger","1",10,"trigger"),
       {changed:true,fields:{formula:"1"}});
   }

@@ -7,10 +7,11 @@ export type ColumnFormulaKind = "calculated" | "trigger";
 
 // Native RecalcWhen enum, Grist app/common/gristTypes.ts.
 export const RECALC_MODES = ["default", "never", "manual_updates"] as const;
-export const TRIGGER_COLUMN_TYPES = ["Text", "Choice", "Numeric", "Int", "Bool", "Date",
-  "DateTime:UTC", "DateTime:Europe/Paris"] as const;
+const TRIGGER_COLUMN_TYPES = ["Any", "Text", "Choice", "ChoiceList", "Numeric", "Int", "Bool", "Date",
+  "DateTime:UTC", "DateTime:Europe/Paris"];
 export function isTriggerColumnType(type: unknown): boolean {
-  return typeof type === "string" && (TRIGGER_COLUMN_TYPES as readonly string[]).includes(type);
+  return typeof type === "string" && (TRIGGER_COLUMN_TYPES.includes(type) ||
+    /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(type));
 }
 export type TriggerRecalculation = {
   mode: typeof RECALC_MODES[number];

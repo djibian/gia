@@ -1,4 +1,4 @@
-import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, TRIGGER_COLUMN_TYPES } from "../grist/columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { configuredColumnSchema, dropdownConditionSchema } from "../grist/configuredColumns.js";
@@ -1106,7 +1106,7 @@ export function registerLeanTools(
                   formula: seedFormula
                 }).strict(),
                 z.object({
-                  type: z.enum(TRIGGER_COLUMN_TYPES),
+                  type: seedColumnType.refine(isTriggerColumnType,"Supported trigger formula type required."),
                   isFormula: z.literal(false),
                   formula: seedFormula,
                   recalculateOnColumnId: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,99}$/).optional(),
