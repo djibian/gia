@@ -3165,7 +3165,7 @@ async function run(): Promise<void> {
     await setPolicy("never",[]);
     assert(await updatePolicy(policyRow.id,{Base:"NeverChange"})==="ModeBase:B","native_never_update_wrong");
     assert((await insertPolicy("ModeNever","D")).fields.Policy==="","native_never_insert_wrong");
-    await setPolicy("default",["Policy"],"$Policy.strip().upper()");
+    await setPolicy("default",["Policy"],"value.strip().upper()");
     assert(await updatePolicy(policyRow.id,{Policy:" trim "})==="TRIM","native_self_dependency_wrong");
     const policyQuery=resultJson(await callTool(bridgeBaseUrl,"grist_query",{
       documentId:emptyDocumentId,tableId:"CompatFormula",filter:{id:[policyRow.id]},limit:1,cellFormat:"typed"
