@@ -3,7 +3,8 @@ import test from "node:test";
 
 import {
   normalizeWidgetFilters,
-  resolveWidgetFiltersUpdate
+  resolveWidgetFiltersUpdate,
+  verifyWidgetFiltersUpdate
 } from "../src/grist/widgetFilters.js";
 
 const tables = {
@@ -149,7 +150,7 @@ test("fails closed on unsupported native state, duplicates and unknown columns",
         }
       ]
     }),
-    { filtersNormalizationIncomplete: true }
+    { filters: [], protectedFilterColumnIds:["Name"], filtersNormalizationIncomplete: true }
   );
 
   assert.throws(
@@ -241,5 +242,29 @@ test("relative date bounds are native typed sequences, preserved on read and rep
   }
   assert.throws(()=>resolveWidgetFiltersUpdate(widget,dateTables,records,[{columnId:"Age",mode:"range",min}]),/Date/);
   assert.deepEqual(normalizeWidgetFilters(widget,dateTables,{records:[{id:104,fields:{viewSectionRef:7,colRef:12,
-    filter:JSON.stringify({min}),pinned:true}}]}),{filtersNormalizationIncomplete:true});
+    filter:JSON.stringify({min}),pinned:true}}]}),{filters:[],protectedFilterColumnIds:["Age"],filtersNormalizationIncomplete:true});
+});
+
+
+test("protected native neighbors retain stable identities and exact private snapshots without exposing values",()=>{
+  const protectedRow={id:103,fields:{viewSectionRef:7,colRef:13,filter:'{"futureOption":"PRIVATE_MARKER"}',pinned:false}};
+  const records={records:[...nativeFilters.records,protectedRow]};
+  const projection=normalizeWidgetFilters(widget,tables,records);
+  assert("filters" in projection);
+  assert.equal(projection.filters.length,2);
+  assert.deepEqual(projection.protectedFilterColumnIds,["City"]);
+  assert.equal(projection.filtersNormalizationIncomplete,true);
+  assert(!JSON.stringify(projection).includes("PRIVATE_MARKER"));
+  const plan=resolveWidgetFiltersUpdate(widget,tables,records,[{columnId:"Name",mode:"remove"}]);
+  assert.deepEqual(plan.removeFilterIds,[101]);
+  const after={records:records.records.filter(row=>row.id!==101)};
+  assert(verifyWidgetFiltersUpdate(widget,tables,after,plan));
+  assert(!verifyWidgetFiltersUpdate(widget,tables,{records:after.records.map(row=>row.id===103?{...row,id:104}:row)},plan));
+  protectedRow.fields.filter='{"futureOption":"CHANGED"}';
+  assert(!verifyWidgetFiltersUpdate(widget,tables,after,plan));
+  for(const request of [{columnId:"City",mode:"remove" as const},{columnId:"City",mode:"include" as const,values:["x"]}])
+    assert.throws(()=>resolveWidgetFiltersUpdate(widget,tables,records,[request]),/protected/);
+  const ambiguous={records:[...records.records,{...protectedRow,id:104}]};
+  assert.deepEqual(normalizeWidgetFilters(widget,tables,ambiguous),{filtersNormalizationIncomplete:true});
+  assert.throws(()=>resolveWidgetFiltersUpdate(widget,tables,ambiguous,[{columnId:"Age",mode:"remove"}]),/incomplete/);
 });

@@ -85,6 +85,7 @@ export interface GristPageWidget {
   cardLayout?: NormalizedCardLayout;
   cardLayoutNormalizationIncomplete?: true;
   filters?: NormalizedWidgetFilter[];
+  protectedFilterColumnIds?: string[];
   filtersNormalizationIncomplete?: true;
 }
 

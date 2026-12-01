@@ -135,6 +135,7 @@ import {
 } from "./widgetFields.js";
 import {
   resolveWidgetFiltersUpdate,
+  verifyWidgetFiltersUpdate,
   type WidgetFilterUpdateInput
 } from "./widgetFilters.js";
 
@@ -2110,8 +2111,7 @@ export class AuthorizedGristService {
         }
         if (
           expectedFilters !== undefined &&
-          (widget.filtersNormalizationIncomplete ||
-            !sameJsonValue(widget.filters, expectedFilters.expected))
+          !verifyWidgetFiltersUpdate(widget,afterTableResponse,after[FILTERS_METADATA],expectedFilters)
         ) {
           throw new Error(
             `Updated widget ${widgetId} did not match the requested persistent filters on re-read.`

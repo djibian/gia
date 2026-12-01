@@ -399,7 +399,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     ],
     constraints: [
       "Reordering needs the exact eligible navigationPageIds from fresh page inspection; preserve page hierarchy.",
-      "filters: [{columnId,mode:'range',min?,max?,pinned?}|{columnId,mode:'include'|'exclude',values,pinned?}|{columnId,mode:'remove'}]. Bounds are finite numbers or on Date/DateTime a native array of 1–2 {quantity:integer -3660..3660,unit:'day'|'week'|'month'|'year',endOf?:boolean} periods; second period day only. Grist resolves relative dates, not Gia.",
+      "filters: [{columnId,mode:'range',min?,max?,pinned?}|{columnId,mode:'include'|'exclude',values,pinned?}|{columnId,mode:'remove'}]. Bounds are finite numbers or on Date/DateTime a native array of 1–2 {quantity:integer -3660..3660,unit:'day'|'week'|'month'|'year',endOf?:boolean} periods; second period day only. Grist resolves relative dates, not Gia. Protected neighboring filters remain unchanged; targeting them is refused. filtersNormalizationIncomplete with protectedFilterColumnIds means only supported filters are projected.",
       "A page layout accounts for each current widget exactly once in root or collapsedWidgetIds. A Card/Card List layout places every current visible field exactly once. Update visibleFields and cardLayout separately (visible fields first). Hidden fields/filters are UI, not ACLs.",
       "calendarConfig applies to a calendar widget and uses stable IDs on its table: Date/DateTime start/end, Bool all-day, Text/Any title, Choice/ChoiceList/Any type.",
       "calendarConfig replaces the mapping set. Omitting endDateColumnId, allDayColumnId or typeColumnId clears that mapping. Carry forward each optional mapping you want to keep. Other widget settings are preserved.",

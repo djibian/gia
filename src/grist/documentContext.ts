@@ -118,6 +118,7 @@ function compactWidget(widget: GristPageWidget) {
       ? { cardLayoutNormalizationIncomplete: true as const }
       : {}),
     ...(widget.filters !== undefined ? { filters: widget.filters } : {}),
+    ...(widget.protectedFilterColumnIds !== undefined ? { protectedFilterColumnIds: widget.protectedFilterColumnIds } : {}),
     ...(widget.filtersNormalizationIncomplete
       ? { filtersNormalizationIncomplete: true as const }
       : {})

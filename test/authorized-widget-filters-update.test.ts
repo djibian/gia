@@ -9,7 +9,7 @@ import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import type { WidgetFilterMutationPlan } from "../src/grist/widgetFilters.js";
 
-function harness(applyWrite = true) {
+function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=false) {
   let nextFilterId = 200;
   let filters = [
     {
@@ -31,6 +31,7 @@ function harness(applyWrite = true) {
       }
     }
   ];
+  if(protectedNeighbor)filters[1]!.fields.filter='{"futureOption":"PRIVATE_MARKER"}';
   const writes: unknown[] = [];
 
   const inner = {
@@ -127,6 +128,7 @@ function harness(applyWrite = true) {
         if (change.filterJson !== undefined) filter.fields.filter = change.filterJson;
         if (change.pinned !== undefined) filter.fields.pinned = change.pinned;
       }
+      if(corruptNeighbor)filters.find(filter=>filter.id===102)!.fields.filter='{"futureOption":"CHANGED"}';
       for (const change of plan.add) {
         filters.push({
           id: nextFilterId++,
@@ -212,4 +214,24 @@ test("authorized widget-filter update fails closed when the write cannot be veri
   );
 
   assert.equal(writes.length, 1);
+});
+
+
+test("authorized differential update preserves and redacts protected native filters",async()=>{
+  const {service,currentFilters,writes}=harness(true,true);
+  const before=structuredClone(currentFilters().find(row=>row.id===102));
+  const result=await service.updatePageWidget("doc-1",7,21,{filters:[{columnId:"Name",mode:"remove"}]}) as
+    {widget:{filters:unknown[];protectedFilterColumnIds:string[];filtersNormalizationIncomplete:boolean}};
+  assert.deepEqual(result.widget.filters,[]);
+  assert.deepEqual(result.widget.protectedFilterColumnIds,["Age"]);
+  assert.equal(result.widget.filtersNormalizationIncomplete,true);
+  assert(!JSON.stringify(result).includes("PRIVATE_MARKER"));
+  assert.deepEqual(currentFilters().find(row=>row.id===102),before);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{filters:[{columnId:"Age",mode:"remove"}]}),/protected/);
+  assert.equal(writes.length,1);
+});
+test("protected neighbor readback detects collateral native changes",async()=>{
+  const {service}=harness(true,true,true);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{filters:[{columnId:"Name",mode:"remove"}]}),
+    /did not match the requested persistent filters/);
 });

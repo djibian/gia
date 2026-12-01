@@ -5815,6 +5815,30 @@ async function run(): Promise<void> {
       await patchFilters([{columnId:"Day",mode:"remove"}]);
       assert(isDeepStrictEqual(await markers(),["Future","Near","Past"])&&isDeepStrictEqual(await readValues(),before),
         "native_relative_filter_removed_or_values_wrong");
+      // A valid native relative range outside Gia's finite quantity bound
+      // remains protected, not silently deleted or rewritten by other patches.
+      await patchFilters([{columnId:"Moment",mode:"range",min,max}]);
+      const nativeFilters=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Filters/records?hidden=true") as MetaRecords;
+      const momentFilter=(await nativeFilters()).records.find(row=>row.fields.viewSectionRef===widget.widget.id);
+      assert(momentFilter,"native_protected_filter_missing");
+      await gristApi(gristBaseUrl,apiKey,docPath+"/apply",{method:"POST",body:JSON.stringify([
+        ["UpdateRecord","_grist_Filters",momentFilter.id,{filter:JSON.stringify({min:[{quantity:-4000,unit:"day"}],max})}]
+      ])});
+      const protectedBefore=(await nativeFilters()).records.find(row=>row.id===momentFilter.id);
+      assert(protectedBefore&&isDeepStrictEqual(await markers(),["Near","Past"]),"native_protected_filter_fixture_wrong");
+      const protectedProjection=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
+        ...pageTarget,action:"update_widget",update:{filters:[request]}}),"native_protected_neighbor_update") as
+        {widget:{filters:unknown[];protectedFilterColumnIds:string[];filtersNormalizationIncomplete:boolean}};
+      assert(protectedProjection.widget.filtersNormalizationIncomplete===true&&
+        isDeepStrictEqual(protectedProjection.widget.protectedFilterColumnIds,["Moment"])&&
+        !JSON.stringify(protectedProjection).includes("-4000"),"native_protected_filter_projection_wrong");
+      assert(isDeepStrictEqual(await markers(),["Near"]),"native_protected_filter_neighbor_effect_wrong");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...pageTarget,action:"update_widget",
+        update:{filters:[{columnId:"Moment",mode:"remove"}]}});
+      await patchFilters([{columnId:"Day",mode:"remove"}]);
+      assert(isDeepStrictEqual((await nativeFilters()).records.find(row=>row.id===momentFilter.id),protectedBefore)&&
+        isDeepStrictEqual(await markers(),["Near","Past"])&&isDeepStrictEqual(await readValues(),before),
+        "native_protected_filter_not_preserved");
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
