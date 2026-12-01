@@ -2988,12 +2988,16 @@ export class AuthorizedGristService {
   }
 
 
-  private async loadPresentationMetadata(id:string,limit:number,section=true,field=true) {
+  private async loadPresentationMetadata(id:string,limit:number,section=true,field=true,fieldWidgetId?:number) {
+    if(fieldWidgetId!==undefined&&(!Number.isSafeInteger(fieldWidgetId)||fieldWidgetId<1)) {
+      throw new Error("Provide a positive native widget ID.");
+    }
     const [tables,columns,sections,fields]=await Promise.all([
       this.inner.queryRecords(id,"_grist_Tables",{hidden:true,limit}),
       this.inner.queryRecords(id,"_grist_Tables_column",{hidden:true,limit}),
       section?this.inner.queryRecords(id,"_grist_Views_section",{hidden:true,limit}):undefined,
-      field?this.inner.queryRecords(id,"_grist_Views_section_field",{hidden:true,limit}):undefined
+      field?this.inner.queryRecords(id,"_grist_Views_section_field",{hidden:true,limit,
+        ...(fieldWidgetId===undefined?{}:{filter:{parentId:[fieldWidgetId]}})}):undefined
     ]);
     return {tables,columns,sections,fields};
   }
@@ -3005,7 +3009,7 @@ export class AuthorizedGristService {
       await this.inner.assertDocumentOwner(id);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       if(widgetId!==undefined) {
-        const metadata=await this.loadPresentationMetadata(id,limit);
+        const metadata=await this.loadPresentationMetadata(id,limit,true,true,widgetId);
         return {documentId:id,tableId,columnId,widgetId,...inspectChoiceField(metadata,tableId,columnId,widgetId,limit)};
       }
       const snapshot = await this.inner.listColumns(id,tableId,{hidden:false});
@@ -3031,7 +3035,7 @@ export class AuthorizedGristService {
       const read = async ():Promise<ReturnType<typeof readChoiceColumnState>&{fieldRef?:number}> =>
         widgetId===undefined
           ?readChoiceColumnState(await this.inner.listColumns(id,tableId,{hidden:true}),columnId,limit)
-          :readChoiceFieldState(await this.loadPresentationMetadata(id,limit),tableId,columnId,widgetId,limit);
+          :readChoiceFieldState(await this.loadPresentationMetadata(id,limit,true,true,widgetId),tableId,columnId,widgetId,limit);
       const before = await read();
       const plan = makePlan(before);
       const result = {documentId:id,tableId,columnId,

@@ -207,11 +207,14 @@ test("common choice inspection is Owner-gated, and retirement uses the shared ex
 });
 
 test("local choice mutation checks Owner, exact field identity and common option preservation",async()=>{
-  let raw='{"choices":["Local"],"opaque":true}',writes=0,owner=true;
+  let raw='{"choices":["Local"],"opaque":true}',writes=0,owner=true,expectedWidget=11;
   const col={parentId:1,colId:"Status",type:"Choice",isFormula:false,formula:"",
     widgetOptions:'{"choices":["Common"]}'};
   const inner={maxReadRecords:100,assertDocumentOwner:async()=>{if(!owner)throw Error("Owner required");},
-    queryRecords:async(_id:string,table:string)=>{
+    queryRecords:async(_id:string,table:string,options:{filter?:unknown})=>{
+      if(table==="_grist_Views_section_field") {
+        assert.deepEqual(options.filter,{parentId:[expectedWidget]});
+      }
       const rows:Record<string,unknown[]>={_grist_Tables:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}],
         _grist_Tables_column:[{id:2,fields:col}],
         _grist_Views_section:[{id:11,fields:{tableRef:1,parentId:3}}],
@@ -226,7 +229,9 @@ test("local choice mutation checks Owner, exact field identity and common option
   const principal={id:"synthetic",transport:"mcp",grants:[{documentIds:["doc"],workspaceIds:[],capabilities:["doc.schema:write"]}]} as Principal;
   const service=new AuthorizedGristService(inner,auth,audit,principal,ui);
   owner=false;await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],11),/Owner/);
-  owner=true;await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],99),/identity/);
+  owner=true;expectedWidget=99;
+  await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],99),/identity/);
+  expectedWidget=11;
   const first=await service.appendChoiceOptions("doc","Items","Status",["New"],11) as {changed:boolean};
   const replay=await service.appendChoiceOptions("doc","Items","Status",["New"],11) as {changed:boolean};
   assert(first.changed&&!replay.changed);assert.equal(writes,1);
