@@ -347,7 +347,12 @@ schema-write grant. Local mutations require separate settings; no implicit
 activation. Inspection omits protected values and does not infer defaults,
 computed CSS, widget-specific applicability or conditional precedence.
 Exact native readback and replay use the shared presentation boundary;
-persisted options do not establish rendered appearance.
+persisted options do not establish rendered appearance. The retained
+disposable browser regression checks representative actual computed grid CSS,
+including conditional precedence and restored inheritance. Grist's current
+REST record and metadata interfaces do not provide a bounded computed-CSS
+observation for a rendered widget field. No model-facing rendering
+qualification, production browser or local CSS simulator is exposed.
 
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList

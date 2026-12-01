@@ -356,6 +356,80 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     };
     try {
       await login(ownerEmail, "Dropdown Owner");
+
+      // Reuse the same disposable grid, authenticated browser and bridge for a
+      // separate native base-presentation oracle. Only two synthetic cells and
+      // their header are observed; no production browser channel is introduced.
+      const appearanceTarget={documentId:docId,tableId,columnId:"Context"};
+      const fieldTarget={...appearanceTarget,widgetId:section.id};
+      const patchAppearance=(target:typeof appearanceTarget,update:Record<string,unknown>)=>
+        callTool(bridge.baseUrl,"grist_change_structure",{...target,action:"patch_appearance_options",update});
+      const setSource=(change:Record<string,unknown>)=>callTool(bridge.baseUrl,"grist_change_structure",{
+        ...fieldTarget,action:"set_field_presentation_source",change});
+      const rule=(patch:Record<string,unknown>)=>callTool(bridge.baseUrl,"grist_change_structure",{
+        ...appearanceTarget,action:"patch_style_rules",patch});
+      const readAppearanceRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+tableId+"/records");
+      const appearanceRowsBefore=await readAppearanceRows();
+      const baseAppearance={textColor:"#123456",fillColor:"#ABCDEF",fontBold:true,headerTextColor:"#102030",
+        headerFillColor:"#304050",headerFontItalic:true,alignment:"center",wrap:true};
+      const cssExpected={color:"rgb(18, 52, 86)",background:"rgb(171, 205, 239)",bold:true,align:"center",wrap:true};
+      const headerExpected={color:"rgb(16, 32, 48)",background:"rgb(48, 64, 80)",italic:true};
+      const observeAppearance=async(id:string,expected:unknown)=>{
+        await navigate(driverBase,sessionId,gridUrl.toString());
+        let last:unknown;
+        for(let attempt=0;attempt<50;attempt++){
+          last=await execute(`
+            const path=location.pathname.split("/").map(decodeURIComponent);
+            const model=window.gristDocPageModel;
+            if(location.origin!==arguments[0]||!path.includes(arguments[1])||
+              path.at(-2)!=="p"||path.at(-1)!==arguments[2]||
+              model?.currentDocId.get()!==arguments[3]||model.user.get()?.Email!==arguments[4]||
+              model.isReadonly.get())return null;
+            const root=document.querySelector(".active_section");
+            if(!root)return null;
+            const header=[...root.querySelectorAll(".column_name")].find(el=>
+              el.querySelector(".test-column-title-text")?.textContent?.trim()==="Context"||el.innerText.trim()==="Context");
+            if(!header||!header.getClientRects().length)return null;
+            const index=[...header.parentElement.children].indexOf(header);
+            const headerCss=getComputedStyle(header);
+            const rows=arguments[5].map(marker=>{
+              const cells=row=>[...row.querySelectorAll(".record:not(.column_names) .field")];
+              const row=[...root.querySelectorAll(".gridview_row")].find(row=>cells(row)[index]?.innerText.trim()===marker);
+              const cell=row&&cells(row)[index],clip=cell?.querySelector(".field_clip");
+              if(!clip||!clip.getClientRects().length)return null;
+              const css=getComputedStyle(clip),cellCss=getComputedStyle(cell);
+              return {color:css.color,background:cellCss.backgroundColor,bold:Number(css.fontWeight)>=600,
+                align:css.textAlign,wrap:css.whiteSpace==="pre-wrap"};
+            });
+            if(rows.some(row=>!row))return null;
+            return {header:{color:headerCss.color,background:headerCss.backgroundColor,italic:headerCss.fontStyle==="italic"},rows};
+          `,[gridUrl.origin,routeId,String(section.fields.parentId),docId,ownerEmail,contexts]).catch(()=>undefined);
+          if(isDeepStrictEqual(last,expected)){
+            console.log(JSON.stringify({version,surface:"web",scope:"native_base_appearance",id,status:"PASS"}));
+            return;
+          }
+          await delay(250);
+        }
+        console.log(JSON.stringify({version,surface:"web",scope:"native_base_appearance",id,
+          status:last?"FAIL":"UNKNOWN",observed:last}));
+        throw new Error("native_base_appearance_css_mismatch");
+      };
+      await patchAppearance(appearanceTarget,baseAppearance);
+      await observeAppearance("common",{header:headerExpected,rows:[cssExpected,cssExpected]});
+      const conditionFormula='$Context == "CONTEXT_ONE"';
+      await rule({kind:"append",conditionFormula,style:{textColor:"#654321",fillColor:"#FEDCBA",fontBold:false}});
+      const conditionalCss={...cssExpected,color:"rgb(101, 67, 33)",background:"rgb(254, 220, 186)",bold:false};
+      await observeAppearance("conditional_precedence",{header:headerExpected,rows:[conditionalCss,cssExpected]});
+      await setSource({source:"field",confirmExcludeInheritedRules:true});
+      await patchAppearance(fieldTarget,{textColor:"#203040",fillColor:"#DDEEFF",fontBold:false,alignment:"right",wrap:false});
+      const localCss={color:"rgb(32, 48, 64)",background:"rgb(221, 238, 255)",bold:false,align:"right",wrap:false};
+      await observeAppearance("independent_local",{header:headerExpected,rows:[localCss,localCss]});
+      await setSource({source:"column",confirmDiscardLocal:true});
+      await observeAppearance("restored_common",{header:headerExpected,rows:[conditionalCss,cssExpected]});
+      await rule({kind:"remove",conditionFormula,confirmRemoveRule:true});
+      await patchAppearance(appearanceTarget,Object.fromEntries(Object.keys(baseAppearance).map(key=>[key,null])));
+      assertThat(isDeepStrictEqual(await readAppearanceRows(),appearanceRowsBefore),"native_appearance_changed_records");
+
       for (const column of ["Single", "Multiple"]) {
         await qualify(column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
         await qualify(column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);

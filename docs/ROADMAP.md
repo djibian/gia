@@ -4,15 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native base presentation
-
-- Add bounded cell/header appearance, alignment and wrapping projections and
-  differential common/local edits; preserve unrelated options and existing
-  conditional rule ownership using the shared presentation executor.
-- Qualify actual native rendering where the retained disposable browser
-  infrastructure can provide a bounded oracle. Assess a model-facing native
-  observation channel; do not introduce a production browser or simulate CSS.
-- Absorb durable constraints and remove the selection on convergence.
+No selected unfinished work.
 
 ## Deferred work
 
