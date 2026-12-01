@@ -135,6 +135,10 @@ test("common choice inspection is independent of formula ownership and omits opa
   assert.deepEqual(inspectChoiceColumn(snapshot("Choice",'{"choices":["A"],"choiceOptions":[]}'),"Status",10),
     {status:"observed",type:"Choice",choices:[{label:"A",colorsStatus:"incomplete"}]});
   assert.deepEqual(inspectChoiceColumn(snapshot("Text"),"Status",10),{status:"unsupported"});
+  assert.deepEqual(inspectChoiceColumn({columns:[{id:"Status",fields:{widgetOptions:""}}]},"Status",10),
+    {status:"incomplete"});
+  assert.throws(()=>readChoiceColumnState({columns:[{id:"Status",fields:{type:"Choice",isFormula:false}}]},
+    "Status",10),/incomplete/);
   assert.deepEqual(inspectChoiceColumn(snapshot("Choice",'{"choices":["A","A"]}'),"Status",10),{status:"incomplete"});
   assert.deepEqual(inspectChoiceColumn(snapshot(),"Status",2),{status:"incomplete"});
 });

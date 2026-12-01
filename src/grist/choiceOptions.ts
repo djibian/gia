@@ -39,6 +39,9 @@ export function readChoiceColumnState(
       (fields.isFormula && (typeof fields.formula !== "string" || !fields.formula.trim()))) {
     throw new Error("Choice options require an existing Choice or ChoiceList column with complete formula metadata.");
   }
+  if (typeof fields.widgetOptions !== "string") {
+    throw new Error("Native choice options are incomplete.");
+  }
   const choices = configuredLabels(options);
   // Presentation edits must not change formula ownership, expression or other schema metadata.
   const { widgetOptions: _options, ...metadata } = fields;
@@ -150,17 +153,18 @@ export function inspectChoiceColumn(response: unknown, columnId: string, limit: 
     const columns = record(response)?.columns;
     const column = Array.isArray(columns) ? columns.find(item => record(item)?.id === columnId) : undefined;
     const fields = record(record(column)?.fields);
-    if (!fields || (fields.type !== "Choice" && fields.type !== "ChoiceList")) {
+    if (!fields || typeof fields.type !== "string" || !fields.type) return {status:"incomplete" as const};
+    if (fields.type !== "Choice" && fields.type !== "ChoiceList") {
       return { status: "unsupported" as const };
     }
     const type = fields.type;
     if (typeof fields.widgetOptions !== "string") return { status: "incomplete" as const, type };
     const labels = configuredLabels(options);
     const original = options.choiceOptions;
-    const map = original === undefined || original === null ? {} : record(original);
+    const map: JsonRecord | undefined = original === undefined || original === null ? {} : record(original);
     return { status: "observed" as const, type, choices: labels.map(label => {
       if (!map) return { label, colorsStatus: "incomplete" as const };
-      const entry = Object.hasOwn(map,label) ? record(map[label]) : {};
+      const entry: JsonRecord | undefined = Object.hasOwn(map,label) ? record(map[label]) : {};
       if (!entry) return { label, colorsStatus: "incomplete" as const };
       const colors: ChoiceColors = {};
       let incomplete = false;
