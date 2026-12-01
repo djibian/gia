@@ -240,6 +240,28 @@ presentation operations verify unchanged formula ownership, expression and other
 native column metadata as well as the requested options.
 Uncertain effects must be reconciled without blind retries.
 
+`grist_inspect(action="choice_options",documentId,tableId,columnId)` observes
+one ordinary visible Choice/ChoiceList column's **common** configured domain
+under fresh native Owner proof and `doc:read`. It returns bounded ordered
+`choices:[{label,colorsStatus,colors?}]` when the domain is observed, with
+closed supported fill/text colors. Unknown style attributes are protected;
+malformed styles are incomplete without hiding otherwise intelligible labels.
+Missing/malformed/ambiguous options are incomplete, other types unsupported.
+No raw options or private refs, field-local configuration, actual menu
+membership, validation or visual-rendering claim.
+
+`grist_change_structure(action="remove_choice_option")` with
+`{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
+configured common label from an ordinary Choice/ChoiceList column. It edits
+only the choices array, preserves all styles (including the removed label),
+other options and formula metadata; it never migrates cells or saved filters.
+An absent label is a verified no-op; re-adding it can retain its original
+color. The same preflight/readback executor as the other common choice
+operations is used, under existing schema-write authority. Native regression
+tests distinguish configured choices from persisted values, including values
+outside the configured domain. Compose bounded `grist_query` observations
+to verify actual readable rows. This is not a data-validation or ACL feature.
+
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
 column, reusing the same closed leaves and Boolean composition supported by configured-column

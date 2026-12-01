@@ -1047,3 +1047,26 @@ test("trigger creation shares policy validation and preserves legacy input",asyn
   const {recalculation:_policy,...legacy}=fields;
   schema.parse({...input,columns:[{id:"Total",fields:{...legacy,type:"Text",recalculateOnColumnId:"A"}}]});
 });
+
+
+test("common choice inspection and confirmed retirement are closed MCP actions",async()=>{
+  const calls:unknown[]=[];
+  const registrations=capture({
+    inspectChoiceOptions:async(...args:unknown[])=>{calls.push(args);return {};},
+    removeChoiceOption:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const inspect=registrations.find(entry=>entry.name==="grist_inspect")!;
+  const write=registrations.find(entry=>entry.name==="grist_change_structure")!;
+  const readInput={action:"choice_options",documentId:"doc-1",tableId:"Items",columnId:"Status"};
+  const writeInput={...readInput,action:"remove_choice_option",label:"Old",confirmRemoveChoice:true};
+  await inspect.callback(inspect.options.inputSchema!.parse(readInput));
+  await write.callback(write.options.inputSchema!.parse(writeInput));
+  assert.deepEqual(calls,[["doc-1","Items","Status"],["doc-1","Items","Status","Old",true]]);
+  for(const columnId of ["id","gristHelper_Private","_grist_Secret"]) {
+    assert.throws(()=>inspect.options.inputSchema!.parse({...readInput,columnId}));
+    assert.throws(()=>write.options.inputSchema!.parse({...writeInput,columnId}));
+  }
+  assert.throws(()=>write.options.inputSchema!.parse({...writeInput,confirmRemoveChoice:false}));
+  assert.throws(()=>write.options.inputSchema!.parse({...writeInput,label:" Old"}));
+  assert.throws(()=>write.options.inputSchema!.parse({...writeInput,renameTo:"New"}));
+});

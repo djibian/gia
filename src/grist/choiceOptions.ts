@@ -16,6 +16,15 @@ function validChoice(value: unknown): value is string {
     !/[\u0000-\u001f\u007f]/.test(value);
 }
 
+function configuredLabels(options: JsonRecord): string[] {
+  const raw = options.choices;
+  if (raw !== undefined && (!Array.isArray(raw) || raw.length > MAX_NATIVE_CHOICE_OPTIONS ||
+      raw.some(value => !validChoice(value)) || new Set(raw).size !== raw.length)) {
+    throw new Error("Existing native choices are malformed or ambiguous.");
+  }
+  return raw === undefined ? [] : [...raw as string[]];
+}
+
 /** A complete typed native schema read must precede every choice mutation. */
 export function readChoiceColumnState(
   response: unknown, columnId: string, limit: number
@@ -30,18 +39,17 @@ export function readChoiceColumnState(
       (fields.isFormula && (typeof fields.formula !== "string" || !fields.formula.trim()))) {
     throw new Error("Choice options require an existing Choice or ChoiceList column with complete formula metadata.");
   }
-  const raw = options.choices;
-  if (raw !== undefined && (!Array.isArray(raw) || raw.length > MAX_NATIVE_CHOICE_OPTIONS ||
-      raw.some(value => !validChoice(value)) || new Set(raw).size !== raw.length)) {
-    throw new Error("Existing native choices are malformed or ambiguous.");
+  if (typeof fields.widgetOptions !== "string") {
+    throw new Error("Native choice options are incomplete.");
   }
+  const choices = configuredLabels(options);
   // Presentation edits must not change formula ownership, expression or other schema metadata.
   const { widgetOptions: _options, ...metadata } = fields;
   return {
     type: fields.type,
     metadata,
     options,
-    choices: raw === undefined ? [] : [...raw as string[]]
+    choices
   };
 }
 
@@ -93,6 +101,9 @@ export function planReorderChoiceOptions(
 }
 
 export type ChoiceColors = { fillColor?: string | undefined; textColor?: string | undefined };
+export type ChoicePresentationPlan = {
+  changed: boolean; options: JsonRecord; widgetOptions: string; choices?: string[];
+};
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /** Change colors for one existing native Choice label; never create a label or drop sibling options. */
@@ -132,4 +143,54 @@ export function planSetChoiceColors(
     throw new Error("Updated native choice color options exceed the metadata bound.");
   }
   return { changed: !isDeepStrictEqual(options, before.options), options, widgetOptions };
+}
+
+
+/** Inspect the common choice domain independently of formula mutability or opaque sibling settings. */
+export function inspectChoiceColumn(response: unknown, columnId: string, limit: number) {
+  try {
+    const options = readFormColumnOptions(response, columnId, limit);
+    const columns = record(response)?.columns;
+    const column = Array.isArray(columns) ? columns.find(item => record(item)?.id === columnId) : undefined;
+    const fields = record(record(column)?.fields);
+    if (!fields || typeof fields.type !== "string" || !fields.type) return {status:"incomplete" as const};
+    if (fields.type !== "Choice" && fields.type !== "ChoiceList") {
+      return { status: "unsupported" as const };
+    }
+    const type = fields.type;
+    if (typeof fields.widgetOptions !== "string") return { status: "incomplete" as const, type };
+    const labels = configuredLabels(options);
+    const original = options.choiceOptions;
+    const map: JsonRecord | undefined = original === undefined || original === null ? {} : record(original);
+    return { status: "observed" as const, type, choices: labels.map(label => {
+      if (!map) return { label, colorsStatus: "incomplete" as const };
+      const entry: JsonRecord | undefined = Object.hasOwn(map,label) ? record(map[label]) : {};
+      if (!entry) return { label, colorsStatus: "incomplete" as const };
+      const colors: ChoiceColors = {};
+      let incomplete = false;
+      for (const key of ["fillColor","textColor"] as const) {
+        const value = entry[key];
+        if (value === undefined) continue;
+        if (typeof value === "string" && HEX_COLOR.test(value)) colors[key] = value;
+        else incomplete = true;
+      }
+      const colorsStatus = incomplete ? "incomplete" as const :
+        Object.keys(entry).some(key => key !== "fillColor" && key !== "textColor") ? "protected" as const : "observed" as const;
+      return { label, colorsStatus, colors };
+    }) };
+  } catch {
+    return { status: "incomplete" as const };
+  }
+}
+
+/** Retire a configured label only; stored values, filters and even its style entry remain untouched. */
+export function planRemoveChoiceOption(
+  before: ReturnType<typeof readChoiceColumnState>, label: string
+): {changed:boolean;options:JsonRecord;widgetOptions:string;choices:string[]} {
+  if (!validChoice(label)) throw new Error("Provide a bounded plain choice label.");
+  const choices = before.choices.filter(value => value !== label);
+  const options = choices.length === before.choices.length ? before.options : {...before.options,choices};
+  const widgetOptions = JSON.stringify(options);
+  if (widgetOptions.length > 16_384) throw new Error("Updated native choice options exceed the metadata bound.");
+  return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions,choices};
 }

@@ -834,6 +834,12 @@ export function registerLeanTools(
           })
           .strict(),
         z.object({
+          action: z.literal("choice_options"),
+          documentId: documentIdSchema,
+          tableId: tableIdSchema,
+          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID)
+        }).strict(),
+        z.object({
           action: z.literal("column_formula"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
@@ -875,6 +881,8 @@ export function registerLeanTools(
             return textResult(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
+          case "choice_options":
+            return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId));
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
@@ -1227,6 +1235,15 @@ export function registerLeanTools(
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
+            action: z.literal("remove_choice_option"),
+            documentId: documentIdSchema,
+            tableId: tableIdSchema,
+            columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            label: z.string().min(1).max(120).refine(value => value.trim() === value &&
+              !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded label only."),
+            confirmRemoveChoice: z.literal(true)
+          }).strict(),
+        z.object({
             action: z.literal("append_choice_options"),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
@@ -1531,6 +1548,10 @@ export function registerLeanTools(
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
+            ));
+          case "remove_choice_option":
+            return textResult(await grist.removeChoiceOption(
+              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice
             ));
           case "append_choice_options":
             return textResult(await grist.appendChoiceOptions(

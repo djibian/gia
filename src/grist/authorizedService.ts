@@ -83,10 +83,10 @@ import {
   type ColumnSelectByInput
 } from "./selectBy.js";
 import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUpdateInput } from "./formColumnOptions.js";
-import { readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, type ChoiceColors } from "./choiceOptions.js";
+import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors, type ChoicePresentationPlan } from "./choiceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, observeNativeCalculation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
@@ -2998,120 +2998,83 @@ export class AuthorizedGristService {
   }
 
 
-  /** Preserve every native sibling setting while appending only explicitly requested choices. */
-  async appendChoiceOptions(
-    documentIdOrUrl: string, tableId: string, columnId: string, values: readonly string[]
+  async inspectChoiceOptions(documentIdOrUrl: string, tableId: string, columnId: string): Promise<unknown> {
+    return this.execute("inspect_choice_options", documentIdOrUrl, undefined, async id => {
+      assertPublicTableId(tableId);
+      if (!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public choice column ID.");
+      await this.inner.assertDocumentOwner(id);
+      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
+      const snapshot = await this.inner.listColumns(id,tableId,{hidden:false});
+      return {documentId:id,tableId,columnId,...inspectChoiceColumn(snapshot,columnId,limit)};
+    });
+  }
+
+  /** All common choice presentation intentions share the same exact pre/post-read boundary. */
+  private async mutateChoiceOptions(
+    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option",
+    documentIdOrUrl: string, tableId: string, columnId: string,
+    makePlan: (before: ReturnType<typeof readChoiceColumnState>) => ChoicePresentationPlan,
+    label?: string
   ): Promise<unknown> {
-    return this.execute("append_choice_options", documentIdOrUrl, 1, async id => {
+    return this.execute(operation, documentIdOrUrl, 1, async id => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Choice update requires a stable column ID.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       const read = async () => readChoiceColumnState(
-        await this.inner.listColumns(id, tableId, { hidden: true }), columnId, limit
+        await this.inner.listColumns(id, tableId, {hidden:true}),columnId,limit
       );
       const before = await read();
-      const plan = planAppendChoiceOptions(before, values);
-      const base = { documentId: id, tableId, columnId };
-      if (!plan.changed) return { ...base, changed: false,
-        choices: plan.choices, persistedOptionsVerified: true };
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native choices changed before update; reconcile before retry.");
+      const plan = makePlan(before);
+      const result = {documentId:id,tableId,columnId,
+        ...(label !== undefined ? {label} : {choices:plan.choices})};
+      if (!plan.changed) return {...result,changed:false,persistedOptionsVerified:true};
+      if (!isDeepStrictEqual(await read(),before)) {
+        throw new Error("Native choices changed before update; reconcile first.");
       }
       try {
-        await this.inner.updateColumns(id, tableId, [{
-          id: columnId, fields: { widgetOptions: plan.widgetOptions }
-        }]);
+        await this.inner.updateColumns(id,tableId,[{id:columnId,fields:{widgetOptions:plan.widgetOptions}}]);
         const after = await read();
-        if (!isDeepStrictEqual(after.metadata, before.metadata) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Native choices did not persist without loss of sibling options.");
+        if (!isDeepStrictEqual(after.metadata,before.metadata) || !isDeepStrictEqual(after.options,plan.options)) {
+          throw new Error("Native choice presentation or preserved metadata differs after write.");
         }
-        return { ...base, changed: true, choices: plan.choices,
-          persistedOptionsVerified: true };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("append_choice_options",
-          "Native choice append may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+        return {...result,changed:true,persistedOptionsVerified:true};
+      } catch(error) {
+        throw new SchemaWriteVerificationError(operation,
+          "Native choice update may be uncertain; inspect before retry: " +
+          (error instanceof Error ? error.message : "unknown effect"));
       }
     });
   }
 
+  async appendChoiceOptions(
+    documentIdOrUrl: string, tableId: string, columnId: string, values: readonly string[]
+  ): Promise<unknown> {
+    return this.mutateChoiceOptions("append_choice_options",documentIdOrUrl,tableId,columnId,
+      before => planAppendChoiceOptions(before,values));
+  }
 
-  /** Set only the complete Choice/ChoiceList ordering, preserving all sibling options. */
   async reorderChoiceOptions(
-    documentIdOrUrl: string, tableId: string, columnId: string,
-    orderedLabels: readonly string[]
+    documentIdOrUrl: string, tableId: string, columnId: string, orderedLabels: readonly string[]
   ): Promise<unknown> {
-    return this.execute("reorder_choice_options", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      if (!columnId.trim()) throw new Error("Choice reorder requires a stable column ID.");
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => readChoiceColumnState(
-        await this.inner.listColumns(id, tableId, { hidden: true }), columnId, limit
-      );
-      const before = await read();
-      const plan = planReorderChoiceOptions(before, orderedLabels);
-      const base = { documentId: id, tableId, columnId };
-      if (!plan.changed) return { ...base, changed: false,
-        choices: plan.choices, persistedOptionsVerified: true };
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native choice order changed before update; reconcile first.");
-      }
-      try {
-        await this.inner.updateColumns(id, tableId, [{
-          id: columnId, fields: { widgetOptions: plan.widgetOptions }
-        }]);
-        const after = await read();
-        if (!isDeepStrictEqual(after.metadata, before.metadata) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Native choice order or sibling options changed after write.");
-        }
-        return { ...base, changed: true, choices: plan.choices,
-          persistedOptionsVerified: true };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("reorder_choice_options",
-          "Native choice reorder may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown effect"));
-      }
-    });
+    return this.mutateChoiceOptions("reorder_choice_options",documentIdOrUrl,tableId,columnId,
+      before => planReorderChoiceOptions(before,orderedLabels));
   }
 
-  /** Set bounded colors of one existing choice, preserving labels and every sibling setting. */
   async setChoiceColors(
-    documentIdOrUrl: string, tableId: string, columnId: string,
-    label: string, colors: ChoiceColors
+    documentIdOrUrl: string, tableId: string, columnId: string, label: string, colors: ChoiceColors
   ): Promise<unknown> {
-    return this.execute("set_choice_colors", documentIdOrUrl, 1, async id => {
-      assertPublicTableId(tableId);
-      if (!columnId.trim()) throw new Error("Choice colors require a stable column ID.");
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const read = async () => readChoiceColumnState(
-        await this.inner.listColumns(id, tableId, { hidden: true }), columnId, limit
-      );
-      const before = await read();
-      const plan = planSetChoiceColors(before, label, colors);
-      const result = { documentId: id, tableId, columnId, label };
-      if (!plan.changed) return { ...result, changed: false, persistedOptionsVerified: true };
-      if (!isDeepStrictEqual(await read(), before)) {
-        throw new Error("Native choice colors changed before update; reconcile first.");
-      }
-      try {
-        await this.inner.updateColumns(id, tableId, [{
-          id: columnId, fields: { widgetOptions: plan.widgetOptions }
-        }]);
-        const after = await read();
-        if (!isDeepStrictEqual(after.metadata, before.metadata) ||
-            !isDeepStrictEqual(after.choices, before.choices) ||
-            !isDeepStrictEqual(after.options, plan.options)) {
-          throw new Error("Native choice colors or preserved choices differ after write.");
-        }
-        return { ...result, changed: true, persistedOptionsVerified: true };
-      } catch (error) {
-        throw new SchemaWriteVerificationError("set_choice_colors",
-          "Native choice color update may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown effect"));
-      }
-    });
+    return this.mutateChoiceOptions("set_choice_colors",documentIdOrUrl,tableId,columnId,
+      before => planSetChoiceColors(before,label,colors),label);
+  }
+
+  async removeChoiceOption(
+    documentIdOrUrl: string, tableId: string, columnId: string, label: string, confirmRemoveChoice: true
+  ): Promise<unknown> {
+    if (confirmRemoveChoice !== true || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
+      throw new Error("Confirm retirement of one public choice column label.");
+    }
+    return this.mutateChoiceOptions("remove_choice_option",documentIdOrUrl,tableId,columnId,
+      before => planRemoveChoiceOption(before,label));
   }
 
   async updateDropdownCondition(
