@@ -5646,8 +5646,19 @@ async function run(): Promise<void> {
       const fields=await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true") as MetaRecords;
       const field=fields.records.find(r=>r.fields.parentId===widget.widget.id&&r.fields.colRef===ref);
       assert(field,"native_format_field_missing");
-      await gristApi(gristBaseUrl,apiKey,docPath+"/apply",{method:"POST",
-        body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:'{"alignment":"left"}'}]])});
+      const sourceRequest={...target,action:"set_field_presentation_source",change:{source:"field"}};
+      const inheritedSource=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...target,action:"field_presentation_source"}),"native_field_source_before");
+      assert(inheritedSource.source==="column"&&inheritedSource.transitionSupported===true,"native_field_source_before_wrong");
+      const separate=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",sourceRequest),"native_separate_field");
+      const separateReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",sourceRequest),"native_separate_field_replay");
+      assert(separate.changed===true&&separate.persistedOptionsVerified===true&&separateReplay.changed===false,
+        "native_field_source_not_reconciled");
+      const separateObservation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...target,action:"format_options"}),"native_separate_format");
+      assert(separateObservation.source==="field"&&isDeepStrictEqual(separateObservation.format,
+        {numMode:"percent",decimals:1,maxDecimals:1}),"native_separate_format_copy_wrong");
+      assert(isDeepStrictEqual(await exportCsv("viewSection="+widget.widget.id),commonCsv),"native_separate_changed_format");
       const localPatch={...target,action:"patch_format_options",update:{numMode:"decimal",decimals:2,maxDecimals:2}};
       const local=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localPatch),"native_format_local");
       const repeated=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localPatch),"native_format_local_replay");
@@ -5657,6 +5668,14 @@ async function run(): Promise<void> {
         "native_local_format_csv_wrong_"+JSON.stringify(localCsv));
       assert(isDeepStrictEqual(await exportCsv("tableId=Formats"),commonCsv)&&
         isDeepStrictEqual((await readValues()).records,before.records),"native_local_format_changed_common_or_values");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...sourceRequest,change:{source:"column"}});
+      const revertRequest={...sourceRequest,change:{source:"column",confirmDiscardLocal:true}};
+      const reverted=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",revertRequest),"native_revert_field");
+      const revertReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",revertRequest),"native_revert_field_replay");
+      assert(reverted.changed===true&&reverted.source==="column"&&revertReplay.changed===false,
+        "native_field_revert_not_reconciled");
+      assert(isDeepStrictEqual(await exportCsv("viewSection="+widget.widget.id),commonCsv)&&
+        isDeepStrictEqual((await readValues()).records,before.records),"native_revert_changed_common_or_values");
       const scientific={...formatTarget,action:"patch_format_options",columnId:"Balance",
         update:{numMode:"scientific",currency:null,numSign:null,decimals:2,maxDecimals:2}};
       const scientificChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",scientific),"native_scientific_format");
@@ -5670,6 +5689,12 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(scientificObserved.format,{numMode:"scientific",decimals:2,maxDecimals:2}),
         "native_numeric_overrides_not_cleared");
       assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
+      await callTool(bridgeBaseUrl,"grist_change_structure",{...formatTarget,action:"patch_style_rules",columnId:"Rate",
+        patch:{kind:"append",conditionFormula:"$Rate > 0",style:{fontBold:true}}});
+      const blocked=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...target,action:"field_presentation_source"}),"native_field_source_blocked");
+      assert(blocked.source==="column"&&blocked.transitionSupported===false,"native_field_rule_transition_not_blocked");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",sourceRequest);
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
