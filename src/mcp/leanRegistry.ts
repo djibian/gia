@@ -51,7 +51,7 @@ export const LEAN_TOOL_REGISTRY: readonly LeanToolDefinition[] = [
     destructive: false,
     title: "Inspect a Grist application",
     description:
-      "Inspect compact document metadata (including normalized normal/template/tutorial type), page, widget, ordered native conditional styles or bounded persisted access-rule structure without loading user-table rows. Supported ACL structure may include a bounded LinkKey name but never a LinkKey value or secret-bearing URL. ACL inspection additionally requires a fresh native Grist document-owner proof, redacts unsupported/sensitive formulas and never presents persisted definitions as proof of effective enforcement or confidentiality; native defaults, schema-edit/structure authority and formulas remain relevant. Incomplete private metadata is reported rather than guessed."
+      "Inspect compact document metadata (including normalized normal/template/tutorial type), page, widget, ordered native conditional styles, ordinary column formulas or bounded persisted access-rule structure; optional explicitly bounded native calculation observations. Supported ACL structure may include a bounded LinkKey name but never a LinkKey value or secret-bearing URL. ACL inspection additionally requires a fresh native Grist document-owner proof, redacts unsupported/sensitive formulas and never presents persisted definitions as proof of effective enforcement or confidentiality; native defaults, schema-edit/structure authority and formulas remain relevant. Incomplete private metadata is reported rather than guessed."
   },
   {
     name: "grist_query",
@@ -185,15 +185,17 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
+      "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
       "access_rules: {action,documentId,schemaImpact?:{kind:'table',tableId}|{kind:'column',tableId,columnId},policyCoverage?:{target:{kind:'table',tableId}|{kind:'column',tableId,columnId},operation:'read'|'create'|'update'|'delete'}}"
     ],
     constraints: [
       "Document inspection reports persisted locale and timezone when available, with explicit settings completeness.",
       "Style inspection requires native Owner proof and complete bounded native metadata. It does not establish browser rendering.",
+      "Column formula inspection requires native Owner proof and a visible stable column ID. Native result classifications do not establish trigger events or a complete dependency graph.",
       "Page widget inspection projects native form fields using stable table and column IDs. Persisted section publication intent does not establish public access.",
       "ACL inspection requires native Owner proof; optional schemaImpact identifies references, not effective security. Share context reports only whether a native share metadata row was observed, not dynamic rules or public access.",
       "Policy coverage classifies persisted components only. For native evidence, compose current-credential observation and explicitly authorized operations; never infer permissions from structural coverage."

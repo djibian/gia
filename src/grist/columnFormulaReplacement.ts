@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { FormulaInspector } from "./formulaInspector.js";
 
 type Json = Record<string, unknown>;
 type Column = { ref: number; fields: Json };
@@ -84,4 +85,47 @@ export function verifyColumnFormulaReplacement(
       throw new Error("Native formula replacement did not preserve unrelated schema.");
     }
   }
+}
+
+export const PUBLIC_FORMULA_COLUMN_ID = /^(?!_grist_|gristHelper_|manualSort$|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+function inspectRecalculation(column: Column, columns: ReadonlyMap<string, Column>) {
+  // Native RecalcWhen values (Grist gristTypes.ts): DEFAULT, NEVER, MANUAL_UPDATES.
+  const mode = column.fields.recalcWhen === 0 ? "default" :
+    column.fields.recalcWhen === 1 ? "never" :
+    column.fields.recalcWhen === 2 ? "manual_updates" : undefined;
+  const raw = column.fields.recalcDeps;
+  const refs = raw === null ? [] : Array.isArray(raw) && raw[0] === "L" ? raw.slice(1) : undefined;
+  if (!mode || !refs || new Set(refs).size !== refs.length || refs.length > 100) {
+    return { status: "incomplete" as const, ...(mode ? {mode} : {}) };
+  }
+  const ids = new Map([...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id))
+    .map(([id, value]) => [value.ref, id] as const));
+  const dependencies = refs.map(ref => typeof ref === "number" && ref !== column.ref ? ids.get(ref) : undefined);
+  if (dependencies.some(id => id === undefined)) return {status: "incomplete" as const, mode};
+  return {status: "observed" as const, mode, dependencyColumnIds: dependencies};
+}
+
+/** Observe only an ordinary public column; lexical hints are not a native dependency graph. */
+export function inspectColumnFormula(raw: unknown, columnId: string, limit: number, includeDependencies = false) {
+  if (!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public formula column ID.");
+  const columns = snapshot(raw, limit);
+  const target = columns.get(columnId);
+  if (!target) throw new Error("Target column is not present in the visible native schema.");
+  const {isFormula, formula, type} = target.fields;
+  if (typeof isFormula !== "boolean" || typeof formula !== "string" ||
+      typeof type !== "string" || !type) return {status: "incomplete" as const, formulaKind: "unknown" as const};
+  const formulaKind = isFormula ? "calculated" as const : formula.trim() ? "trigger" as const : "data" as const;
+  const recalculation = formulaKind === "trigger" ? inspectRecalculation(target, columns) : undefined;
+  const context = {formulaKind, ...(recalculation ? {recalculation} : {})};
+  if (formula.length > 4096 || formula.includes("\0")) return {...context, status: "protected" as const};
+  const visible = [...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id));
+  const schema = visible.flatMap(([id, column]) => typeof column.fields.type === "string" && column.fields.type
+    ? [{id, type: column.fields.type}] : []);
+  const analysis = includeDependencies && formulaKind !== "data" && formula.trim()
+    ? schema.length === visible.length
+      ? {dependencyAnalysis: new FormulaInspector().inspect(formula, schema)}
+      : {dependencyAnalysisIncomplete: true as const}
+    : {};
+  return {...context, status: "observed" as const, formula, ...analysis};
 }

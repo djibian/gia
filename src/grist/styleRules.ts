@@ -502,27 +502,6 @@ export function styleCalculationTargets(metadata:StyleMetadata,target:StyleTarge
   return {source,helperIds};
 }
 
-export function classifyStyleCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
-  const rows=object(response)?.records;
-  if (!Array.isArray(rows) || rows.some(row=>!ids.includes(object(row)?.id as number)) ||
-      new Set(rows.map(row=>object(row)?.id)).size!==rows.length) return undefined;
-  return ids.map(recordId=>{
-    const row=rows.find(row=>object(row)?.id===recordId);
-    if (!row) return {recordId,observation:"not_returned" as const};
-    const fields=object(object(row)?.fields);
-    return {recordId,observation:"returned" as const,results:helperIds.map(id=>{
-      if (!id || !fields || !Object.hasOwn(fields,id)) return "unknown";
-      const value=fields[id];
-      if (value===true) return "true";
-      if (value===false) return "false";
-      if (value===null) return "null";
-      if (Array.isArray(value) && value[0]==="C") return value.length===1?"censored":"unknown";
-      if (Array.isArray(value) && value[0]==="E") return "error";
-      return value===undefined?"unknown":"non_boolean";
-    })};
-  });
-}
-
 /** Reorder existing raw-table styles only; formula is an exact stable selector.
  * Pair helper refs with colors so priority changes cannot silently swap styling. */
 export function planReorderRowStyleRules(

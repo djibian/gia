@@ -1,3 +1,4 @@
+import { PUBLIC_FORMULA_COLUMN_ID } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { configuredColumnSchema, dropdownConditionSchema } from "../grist/configuredColumns.js";
@@ -826,6 +827,15 @@ export function registerLeanTools(
             pageId: positiveIdSchema
           })
           .strict(),
+        z.object({
+          action: z.literal("column_formula"),
+          documentId: documentIdSchema,
+          tableId: tableIdSchema,
+          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          includeDependencies: z.boolean().optional(),
+          recordIds: z.array(positiveIdSchema).min(1).max(8)
+            .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
+        }).strict(),
         z
           .object({
             action: z.literal("style_rules"),
@@ -859,6 +869,10 @@ export function registerLeanTools(
             return textResult(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
+          case "column_formula":
+            return textResult(await grist.inspectColumnFormula(
+              input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
+            ));
           case "style_rules":
             return textResult(await grist.inspectStyleRules(
               input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies, input.recordIds
