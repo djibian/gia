@@ -298,6 +298,11 @@ fields, formula metadata, values and unrelated options are preserved. The
 shared differential executor verifies the native post-state, with no-op replay
 and uncertain effect reporting; it does not claim atomic CAS or rendered output.
 Native disposable CSV tests use Grist's formatter, not a local simulator.
+Native table and section CSV export fetch the full table before applying
+section filters or linking filters. Gia does not expose a model-facing
+formatted-value observation over that unbounded channel. Existing bounded
+record reads observe native stored/calculated values, not rendered strings.
+No browser renderer or local formatting engine is used for runtime qualification.
 
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList

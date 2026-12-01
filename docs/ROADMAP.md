@@ -4,19 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native scalar presentation formats
-
-- Generalize persisted numeric and date/time format inspection and differential
-  updates to common and existing local field settings. Reuse choice/style
-  presentation ownership, typed options planning and exact reconciliation.
-  Preserve stored values, formula ownership and opaque sibling options.
-- Qualify actual native formatting on disposable documents with the supported
-  native export channel; assess whether bounded current-credential result
-  observation can be exposed without full-table reads or browser infrastructure.
-  Keep native export distinct from browser rendering. No local formatter,
-  implicit activation of separate settings or arbitrary metadata patches.
-- On convergence absorb durable constraints into the current contract and
-  remove the completed selection; reassess the next vertical evolution.
+No selected unfinished work.
 
 ## Deferred work
 

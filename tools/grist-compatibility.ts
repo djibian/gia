@@ -5597,18 +5597,20 @@ async function run(): Promise<void> {
       await callTool(bridgeBaseUrl,"grist_add_structure",{
         action:"ensure_tables",documentId:formatDoc,tables:[{id:"Formats",columns:[
           {id:"Rate",fields:{type:"Numeric",isFormula:false}},{id:"Year",fields:{type:"Date",isFormula:false}},
-          {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}},{id:"Count",fields:{type:"Int",isFormula:false}}
+          {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}},{id:"Count",fields:{type:"Int",isFormula:false}},
+          {id:"Balance",fields:{type:"Numeric",isFormula:false}}
         ]}]
       });
       await callTool(bridgeBaseUrl,"grist_change_structure",{action:"update_document",documentId:formatDoc,update:{locale:"en-US"}});
       await callTool(bridgeBaseUrl,"grist_add_records",{...formatTarget,records:[{fields:{
-        Rate:0.25,Year:1735689600,Moment:1735689600,Count:7}}]});
+        Rate:0.25,Year:1735689600,Moment:1735689600,Count:7,Balance:-12.5}}]});
       const docPath="/api/docs/"+encodeURIComponent(formatDoc);
       const readValues=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/Formats/records") as Promise<MetaRecords>;
       const before=await readValues();
       const specs=[{columnId:"Rate",update:{numMode:"percent",decimals:1,maxDecimals:1}},
         {columnId:"Year",update:{dateFormat:"YYYY"}},{columnId:"Moment",update:{dateFormat:"YYYY-MM-DD",timeFormat:"HH:mm"}},
-        {columnId:"Count",update:{numMode:"decimal",decimals:0,maxDecimals:0}}];
+        {columnId:"Count",update:{numMode:"decimal",decimals:0,maxDecimals:0}},
+        {columnId:"Balance",update:{numMode:"currency",currency:"EUR",numSign:"parens",decimals:2,maxDecimals:2}}];
       for(const spec of specs) {
         const request={...formatTarget,action:"patch_format_options",...spec};
         const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_format_change");
@@ -5628,7 +5630,7 @@ async function run(): Promise<void> {
         return (await response.text()).replace(/^\uFEFF/,"").trim().split(/\r?\n/);
       };
       const commonCsv=await exportCsv("tableId=Formats");
-      assert(commonCsv.length===2&&commonCsv[1]==="25.0%,2025,2025-01-01 01:00,7",
+      assert(commonCsv.length===2&&commonCsv[1]==="25.0%,2025,2025-01-01 01:00,7,(€12.50)",
         "native_common_format_csv_wrong_"+JSON.stringify(commonCsv));
       const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
         action:"create_page",...formatTarget,name:"Local format"}),"native_format_page") as {page:{id:number}};
@@ -5651,10 +5653,23 @@ async function run(): Promise<void> {
       const repeated=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localPatch),"native_format_local_replay");
       assert(local.changed===true&&local.source==="field"&&repeated.changed===false,"native_format_local_not_verified");
       const localCsv=await exportCsv("viewSection="+widget.widget.id);
-      assert(localCsv.length===2&&localCsv[1]==="0.25,2025,2025-01-01 01:00,7",
+      assert(localCsv.length===2&&localCsv[1]==="0.25,2025,2025-01-01 01:00,7,(€12.50)",
         "native_local_format_csv_wrong_"+JSON.stringify(localCsv));
       assert(isDeepStrictEqual(await exportCsv("tableId=Formats"),commonCsv)&&
         isDeepStrictEqual((await readValues()).records,before.records),"native_local_format_changed_common_or_values");
+      const scientific={...formatTarget,action:"patch_format_options",columnId:"Balance",
+        update:{numMode:"scientific",currency:null,numSign:null,decimals:2,maxDecimals:2}};
+      const scientificChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",scientific),"native_scientific_format");
+      assert(scientificChanged.changed===true&&scientificChanged.persistedOptionsVerified===true,
+        "native_scientific_format_not_verified");
+      const scientificCsv=await exportCsv("tableId=Formats");
+      assert(scientificCsv[1]==="25.0%,2025,2025-01-01 01:00,7,-1.25E1",
+        "native_scientific_format_csv_wrong_"+JSON.stringify(scientificCsv));
+      const scientificObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...formatTarget,columnId:"Balance",action:"format_options"}),"native_scientific_format_inspected");
+      assert(isDeepStrictEqual(scientificObserved.format,{numMode:"scientific",decimals:2,maxDecimals:2}),
+        "native_numeric_overrides_not_cleared");
+      assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
