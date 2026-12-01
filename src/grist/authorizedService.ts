@@ -86,7 +86,7 @@ import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUp
 import { readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, type ChoiceColors } from "./choiceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind } from "./columnFormulaReplacement.js";
+import { inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, observeNativeCalculation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
@@ -2935,23 +2935,23 @@ export class AuthorizedGristService {
   /** Idempotent, exact native schema replacement for one existing Grist formula. */
   async replaceColumnFormula(
     documentIdOrUrl: string, tableId: string, columnId: string, formula: string,
-    formulaKind: ColumnFormulaKind = "calculated"
+    formulaKind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation
   ): Promise<unknown> {
     return this.execute("replace_column_formula", documentIdOrUrl, 1, async id => {
       assertPublicTableId(tableId);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       const read = () => this.inner.listColumns(id, tableId, { hidden: true });
       const before = await read();
-      const planned = planColumnFormulaReplacement(before, columnId, formula, limit, formulaKind);
+      const planned = planColumnFormulaReplacement(before, columnId, formula, limit, formulaKind, recalculation);
       const base = { documentId: id, tableId, columnId };
       if (!planned.changed) {
         return { ...base, changed: false, persistedFormulaVerified: true };
       }
       try {
         await this.inner.updateColumns(id, tableId, [
-          { id: columnId, fields: { formula } }
+          { id: columnId, fields: planned.fields }
         ]);
-        verifyColumnFormulaReplacement(before, await read(), columnId, formula, limit, formulaKind);
+        verifyColumnFormulaReplacement(before, await read(), columnId, formula, limit, formulaKind, recalculation);
       } catch (error) {
         throw new SchemaWriteVerificationError("replace_column_formula",
           "Native formula effect may be uncertain; inspect before retry: " +

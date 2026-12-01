@@ -3108,6 +3108,71 @@ async function run(): Promise<void> {
         {status:"observed",mode:"default",dependencyColumnIds:["Base"]}),"native_trigger_mode_observation_wrong");
     }
 
+    // Native errors are qualified through the ordinary formula observation, not a simulator.
+    const echoFormula = {action:"replace_column_formula",documentId:emptyDocumentId,
+      tableId:"CompatFormula",columnId:"Echo"};
+    await callTool(bridgeBaseUrl,"grist_change_structure",{...echoFormula,formula:"1/0"});
+    const errorResult = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Echo",
+      recordIds:[defaulted!.id]
+    }),"native_calculated_error_observation") as {calculation?:{status:string;rows?:unknown}};
+    assert(errorResult.calculation?.status==="observed"&&isDeepStrictEqual(errorResult.calculation.rows,
+      [{recordId:defaulted!.id,observation:"returned",results:["error"]}]),"native_calculated_error_not_observed");
+    await callTool(bridgeBaseUrl,"grist_change_structure",{...echoFormula,formula:"$Base"});
+
+    // Compose native MCP changes with actual inserts and manual updates on a disposable document.
+    await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_columns",documentId:emptyDocumentId,
+      tableId:"CompatFormula",columns:[{id:"Policy",fields:{type:"Text",isFormula:false,formula:"$Base"}}]});
+    const policyFormula = "$Base + ':' + str($Extra)";
+    const setPolicy = async (mode:string,dependencyColumnIds:string[],formula=policyFormula) => {
+      const before = await readFormulaRows();
+      const request={action:"replace_column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",
+        columnId:"Policy",formulaKind:"trigger",formula,recalculation:{mode,dependencyColumnIds}};
+      const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_policy_patch");
+      const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_policy_replay");
+      assert(changed.changed===true&&changed.persistedFormulaVerified===true&&replay.changed===false&&
+        replay.persistedFormulaVerified===true,"native_policy_patch_not_verified");
+      assert(isDeepStrictEqual((await readFormulaRows()).records,before.records),"native_policy_patch_changed_existing_rows");
+      const observed=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"column_formula",
+        documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Policy"}),"native_policy_observed");
+      assert(isDeepStrictEqual(observed.recalculation,{status:"observed",mode,dependencyColumnIds}),
+        "native_policy_metadata_wrong");
+    };
+    const insertPolicy = async (base:string,extra:string) => {
+      await callTool(bridgeBaseUrl,"grist_add_records",{documentId:emptyDocumentId,tableId:"CompatFormula",
+        records:[{fields:{Base:base,Extra:extra}}]});
+      const row=(await readFormulaRows()).records.find(r=>r.fields.Base===base);
+      assert(row,"native_policy_insert_missing");
+      return row;
+    };
+    const updatePolicy = async (id:number,fields:Record<string,unknown>) => {
+      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:emptyDocumentId,
+        tableId:"CompatFormula",records:[{id,fields}]});
+      const row=(await readFormulaRows()).records.find(r=>r.id===id);
+      assert(row,"native_policy_update_missing");
+      return row.fields.Policy;
+    };
+    await setPolicy("default",["Base","Extra"]);
+    const policyRow=await insertPolicy("ModeTest","A");
+    assert(policyRow.fields.Policy==="ModeTest:A","native_multi_trigger_insert_wrong");
+    assert(await updatePolicy(policyRow.id,{Base:"ModeBase"})==="ModeBase:A","native_first_dependency_wrong");
+    assert(await updatePolicy(policyRow.id,{Extra:"B"})==="ModeBase:B","native_second_dependency_wrong");
+    assert(await updatePolicy(policyRow.id,{Policy:"manual"})==="manual","native_explicit_trigger_edit_wrong");
+    assert(await updatePolicy(policyRow.id,{InitialStatus:"Unrelated"})==="manual","native_unrelated_trigger_wrong");
+    await setPolicy("manual_updates",[]);
+    assert(await updatePolicy(policyRow.id,{InitialStatus:"Manual event"})==="ModeBase:B","native_manual_updates_trigger_wrong");
+    assert((await insertPolicy("ModeManual","C")).fields.Policy==="ModeManual:C","native_manual_insert_wrong");
+    await setPolicy("never",[]);
+    assert(await updatePolicy(policyRow.id,{Base:"NeverChange"})==="ModeBase:B","native_never_update_wrong");
+    assert((await insertPolicy("ModeNever","D")).fields.Policy==="","native_never_insert_wrong");
+    await setPolicy("default",["Policy"],"$Policy.strip().upper()");
+    assert(await updatePolicy(policyRow.id,{Policy:" trim "})==="TRIM","native_self_dependency_wrong");
+    const policyQuery=resultJson(await callTool(bridgeBaseUrl,"grist_query",{
+      documentId:emptyDocumentId,tableId:"CompatFormula",filter:{id:[policyRow.id]},limit:1,cellFormat:"typed"
+    }),"native_policy_query") as {records?:Array<{id:number;fields:Record<string,unknown>}>};
+    assert(policyQuery.records?.length===1&&policyQuery.records[0]?.id===policyRow.id&&
+      policyQuery.records[0]?.fields.Policy==="TRIM","native_policy_model_visible_result_wrong");
+
     const configuredRequest = {
       action: "create_columns", documentId: emptyDocumentId, tableId: "Placements", columns: [
         { ...columnOf("ActiveMentor", "Ref:Mentors"), configuration: {

@@ -1009,3 +1009,23 @@ test("ordinary formula inspection dispatch is bounded and excludes private ident
   assert.throws(()=>schema.parse({...input,recordIds:[1,2,3,4,5,6,7,8,9]}));
   assert.throws(()=>schema.parse({...input,formula:"1"}));
 });
+
+test("trigger policy mutation accepts only stable bounded explicit mode and dependency inputs", async () => {
+  const calls: unknown[] = [];
+  const registration = capture({
+    replaceColumnFormula: async (...args: unknown[]) => {calls.push(args);return {};}
+  }).find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema!;
+  const input={action:"replace_column_formula",documentId:"doc-1",tableId:"Items",columnId:"Trigger",
+    formula:"$Code",formulaKind:"trigger",recalculation:{mode:"default",dependencyColumnIds:["Code","Trigger"]}};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items","Trigger","$Code","trigger",input.recalculation]]);
+  for (const invalid of [
+    {...input,formulaKind:"calculated"},
+    {...input,columnId:"gristHelper_Private"},
+    {...input,recalculation:{mode:"never",dependencyColumnIds:["Code"]}},
+    {...input,recalculation:{mode:"default",dependencyColumnIds:["Code","Code"]}},
+    {...input,recalculation:{mode:"default",dependencyColumnIds:["id"]}},
+    {...input,recalculation:{mode:"default",dependencyColumnIds:["Code"],recalcDeps:["L",1]}}
+  ]) assert.throws(()=>schema.parse(invalid));
+});

@@ -23,12 +23,12 @@ const changed = {
 
 test("replacement verifies existing formula, exact persisted value and untouched columns", () => {
   assert.deepEqual(planColumnFormulaReplacement(before, "Calculated", "$Code", 10),
-    { changed: false });
+    { changed: false, fields: {} });
   assert.deepEqual(planColumnFormulaReplacement(before, "Calculated", '$Code + "!"', 10),
-    { changed: true });
+    { changed: true, fields: {formula: '$Code + "!"'} });
   verifyColumnFormulaReplacement(before, changed, "Calculated", '$Code + "!"', 10);
   assert.deepEqual(planColumnFormulaReplacement(changed, "Calculated", '$Code + "!"', 10),
-    { changed: false });
+    { changed: false, fields: {} });
 });
 
 test("formula replacement rejects unsafe targets, incomplete reads and invalid formulas", () => {
@@ -67,19 +67,19 @@ test("explicit trigger formula replacement preserves supported DEFAULT ownership
     const source = trigger(deps);
     const dest = trigger(deps, {formula: '$Code + "!"'});
     assert.deepEqual(planColumnFormulaReplacement(source, "Trigger", '$Code + "!"', 10, "trigger"),
-      {changed: true});
+      {changed: true, fields: {formula: '$Code + "!"'}});
     verifyColumnFormulaReplacement(source, dest, "Trigger", '$Code + "!"', 10, "trigger");
     assert.deepEqual(planColumnFormulaReplacement(dest, "Trigger", '$Code + "!"', 10, "trigger"),
-      {changed: false});
+      {changed: false, fields: {}});
     assert.throws(() => planColumnFormulaReplacement(source, "Trigger", "1", 10));
   }
   assert.deepEqual(planColumnFormulaReplacement(trigger(null, {type: "Choice"}), "Trigger",
-    "'New'", 10, "trigger"), {changed: true});
+    "'New'", 10, "trigger"), {changed: true, fields: {formula: "'New'"}});
 });
 
 test("trigger replacement fails closed on ordinary data, calculated columns and unsupported native dependencies", () => {
-  for (const raw of [trigger(["L", 99]), trigger(["L", 4]), trigger(["L", 1, 2]),
-    trigger(undefined, {recalcDeps: undefined}), trigger(null, {recalcWhen: 1}),
+  for (const raw of [trigger(["L", 99]), trigger(["L", 1, 1]),
+    trigger(undefined, {recalcDeps: undefined}), trigger(null, {recalcWhen: 99}),
     trigger(null, {type: "Numeric"}), trigger(null, {formula: ""})]) {
     assert.throws(() => planColumnFormulaReplacement(raw, "Trigger", "1", 10, "trigger"));
   }
@@ -96,7 +96,10 @@ test("formula inspection separates lexical hints, persisted trigger modes and un
       recalculation:{status:"observed",mode:name,dependencyColumnIds:["Code","Calculated"]},
       dependencyAnalysis:{references:[{reference:"Code",status:"ok",resolved:{columnId:"Code",type:"Text"}}],truncated:false}});
   }
-  for (const deps of [["L",99],["L",4],["L",1,1],["C"]]) {
+  assert.deepEqual(inspectColumnFormula(trigger(["L",4]),"Trigger",10),
+    {status:"observed",formulaKind:"trigger",formula:"$Code",
+      recalculation:{status:"observed",mode:"default",dependencyColumnIds:["Trigger"]}});
+  for (const deps of [["L",99],["L",1,1],["C"]]) {
     assert.deepEqual(inspectColumnFormula(trigger(deps),"Trigger",10),
       {status:"observed",formulaKind:"trigger",formula:"$Code",recalculation:{status:"incomplete",mode:"default"}});
   }
@@ -106,4 +109,36 @@ test("formula inspection separates lexical hints, persisted trigger modes and un
     {status:"observed",formulaKind:"calculated",formula:"$Code"});
   assert.throws(()=>inspectColumnFormula(before,"gristHelper_Secret",10),/public/);
   assert.throws(()=>inspectColumnFormula(before,"Calculated",3),/incomplete/);
+});
+
+test("differential trigger policy resolves stable multiple/self dependencies and verifies exact native fields", () => {
+  const source = trigger();
+  const policy = {mode:"default",dependencyColumnIds:["Code","Calculated","Trigger"]} as const;
+  const destination = trigger(["L",1,2,4]);
+  assert.deepEqual(planColumnFormulaReplacement(source,"Trigger","$Code",10,"trigger",policy),
+    {changed:true,fields:{recalcDeps:["L",1,2,4]}});
+  verifyColumnFormulaReplacement(source,destination,"Trigger","$Code",10,"trigger",policy);
+  assert.deepEqual(planColumnFormulaReplacement(destination,"Trigger","$Code",10,"trigger",policy),
+    {changed:false,fields:{}});
+  for (const [mode, value] of [["never",1],["manual_updates",2]] as const) {
+    const next = {mode,dependencyColumnIds:[]} as const;
+    const after = trigger(null,{recalcWhen:value});
+    assert.deepEqual(planColumnFormulaReplacement(destination,"Trigger","$Code",10,"trigger",next),
+      {changed:true,fields:{recalcWhen:value,recalcDeps:null}});
+    verifyColumnFormulaReplacement(destination,after,"Trigger","$Code",10,"trigger",next);
+    assert.deepEqual(planColumnFormulaReplacement(after,"Trigger","1",10,"trigger"),
+      {changed:true,fields:{formula:"1"}});
+    assert.throws(()=>verifyColumnFormulaReplacement(destination,after,"Trigger","$Code",10,"trigger",policy));
+  }
+  for (const dependencyColumnIds of [["Missing"],["Code","Code"],["gristHelper_Private"],["id"]]) {
+    assert.throws(()=>planColumnFormulaReplacement(source,"Trigger","$Code",10,"trigger",
+      {mode:"default",dependencyColumnIds}));
+  }
+  assert.throws(()=>planColumnFormulaReplacement(source,"Trigger","$Code",10,"trigger",
+    {mode:"never",dependencyColumnIds:["Code"]}));
+  assert.throws(()=>planColumnFormulaReplacement(before,"Calculated","1",10,"calculated",
+    {mode:"never",dependencyColumnIds:[]}));
+  assert.throws(()=>verifyColumnFormulaReplacement(source,
+    {columns:destination.columns.map(c=>c.id==="Code"?{...c,fields:{...c.fields,label:"changed"}}:c)},
+    "Trigger","$Code",10,"trigger",policy));
 });
