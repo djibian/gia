@@ -253,7 +253,7 @@ membership, validation or visual-rendering claim.
 `grist_change_structure(action="remove_choice_option")` with
 `{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
 configured common label from an ordinary Choice/ChoiceList column. It edits
-only the choices array, preserves all styles (including the retired label),
+only the choices array, preserves all styles (including the removed label),
 other options and formula metadata; it never migrates cells or saved filters.
 An absent label is a verified no-op; re-adding it can retain its original
 color. The same preflight/readback executor as the other common choice

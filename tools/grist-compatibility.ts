@@ -3393,9 +3393,9 @@ async function run(): Promise<void> {
     const readChoices=()=>gristApi(gristBaseUrl,apiKey,
       `${configuredDocPath}/tables/CompatChoices/records`) as Promise<MetaRecords>;
     const beforeRetire=await readChoices();
-    const inspected=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+    const inspectedChoiceDomain=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
       ...choiceDoc,action:"choice_options",columnId:"Status"}),"native_choice_inspected");
-    assert(inspected.status==="observed"&&isDeepStrictEqual(inspected.choices,[
+    assert(inspectedChoiceDomain.status==="observed"&&isDeepStrictEqual(inspectedChoiceDomain.choices,[
       {label:"refusé",colorsStatus:"observed",colors:{}},
       {label:"en attente",colorsStatus:"observed",colors:colorRequest.colors},
       {label:"validé",colorsStatus:"observed",colors:{}}
