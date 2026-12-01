@@ -5764,6 +5764,59 @@ async function run(): Promise<void> {
         "native_detach_changed_common_rules_or_values");
     }
 
+    // Native saved relative-date filter oracle on a disposable bounded fixture.
+    {
+      const filterDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Relative Dates"}),"native_relative_filter_doc"),"create_document");
+      const dateTarget={documentId:filterDoc,tableId:"Dates"};
+      await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"ensure_tables",documentId:filterDoc,tables:[{id:"Dates",columns:[
+          {id:"Marker",fields:{type:"Text",isFormula:false}},{id:"Day",fields:{type:"Date",isFormula:false}},
+          {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}}
+        ]}]
+      });
+      const today=Math.floor(Date.now()/86400000)*86400;
+      await callTool(bridgeBaseUrl,"grist_add_records",{...dateTarget,records:[
+        {fields:{Marker:"Past",Day:today-10*86400,Moment:today-10*86400+43200}},
+        {fields:{Marker:"Near",Day:today,Moment:today+43200}},
+        {fields:{Marker:"Future",Day:today+10*86400,Moment:today+10*86400+43200}}
+      ]});
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"create_page",...dateTarget,name:"Relative dates"}),"native_relative_filter_page") as {page:{id:number}};
+      const widget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",...dateTarget,pageId:page.page.id,type:"record"}),"native_relative_filter_widget") as {widget:{id:number}};
+      const pageTarget={documentId:filterDoc,pageId:page.page.id,widgetId:widget.widget.id};
+      const patchFilters=(filters:unknown[])=>callTool(bridgeBaseUrl,"grist_change_ui",{
+        ...pageTarget,action:"update_widget",update:{filters}});
+      const docPath="/api/docs/"+encodeURIComponent(filterDoc);
+      const readValues=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/Dates/records");
+      const before=await readValues();
+      const markers=async()=>{
+        const response=await fetch(new URL(docPath+"/download/csv?viewSection="+widget.widget.id,gristBaseUrl),{
+          headers:{Authorization:"Bearer "+apiKey},signal:AbortSignal.timeout(20_000)});
+        assert(response.ok,"native_relative_filter_export_failed_"+response.status);
+        return (await response.text()).replace(/^\uFEFF/,"").trim().split(/\r?\n/).slice(1).map(line=>line.split(",")[0]).sort();
+      };
+      const min=[{quantity:-2,unit:"day"}],max=[{quantity:2,unit:"day"}];
+      const request={columnId:"Day",mode:"range",min,max,pinned:false};
+      await patchFilters([request]);
+      const nativeBefore=await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Filters/records?hidden=true");
+      await patchFilters([request]);
+      assert(isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Filters/records?hidden=true"),nativeBefore),
+        "native_relative_filter_replay_changed_record");
+      assert(isDeepStrictEqual(await markers(),["Near"]),"native_relative_date_selection_wrong");
+      await patchFilters([{columnId:"Day",mode:"remove"},{columnId:"Moment",mode:"range",min,max}]);
+      assert(isDeepStrictEqual(await markers(),["Near"]),"native_relative_datetime_selection_wrong");
+      await patchFilters([{columnId:"Moment",mode:"remove"},{columnId:"Day",mode:"range",
+        min:[{quantity:-1,unit:"year"},{quantity:1,unit:"day"}],max}]);
+      assert(isDeepStrictEqual(await markers(),["Near","Past"]),"native_relative_two_period_selection_wrong");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...pageTarget,action:"update_widget",
+        update:{filters:[{columnId:"Marker",mode:"range",min}]}});
+      await patchFilters([{columnId:"Day",mode:"remove"}]);
+      assert(isDeepStrictEqual(await markers(),["Future","Near","Past"])&&isDeepStrictEqual(await readValues(),before),
+        "native_relative_filter_removed_or_values_wrong");
+    }
+
     // An actual anonymous submission through a link assembled only from stable native IDs.
     {
       const publicDoc = createdDocumentId(resultJson(await callTool(bridgeBaseUrl, "grist_add_structure", {

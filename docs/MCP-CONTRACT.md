@@ -1437,9 +1437,18 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   optional widths are integers from 1–2000 pixels. Retained field-owned metadata
   is preserved. Hiding a field never deletes its table column.
 - `filters` patches at most 200 columns using include/exclude sets of at most 200
-  scalar values, finite ordered numeric ranges, or removal. Omitted pinning is
+  scalar values, finite ordered numeric ranges, or removal. Date and DateTime
+  range bounds also accept native relative-date arrays of one or two
+  `{quantity,unit,endOf?}` periods: integer quantity −3660..3660, unit day/week/
+  month/year, optional Boolean endOf, second period day only. Numeric and
+  relative bounds may be mixed. Grist resolves relative dates and timezone/day
+  boundaries; Gia neither resolves them to timestamps nor compares mixed or
+  relative ordering. Persisted inspection returns the supported sequence via
+  the existing stable-column filter projection. Exact replay compares the
+  normalized periods, retaining pinning and other filters. Omitted pinning is
   preserved; new filters default to pinned. Final persisted state is also bounded
   to 200 filters. Unsupported native encodings or incomplete state refuse writes.
+  Filters remain presentation, not authorization.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
 - Card/Card List layout is a complete tree over current visible fields, bounded

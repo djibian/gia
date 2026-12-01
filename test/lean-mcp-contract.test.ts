@@ -1135,3 +1135,16 @@ test("base appearance actions expose only closed differential fields",async()=>{
     assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
   }
 });
+
+
+test("saved date filters accept bounded native relative periods without accepting arbitrary filters",()=>{
+  const registrations=capture({});
+  const write=registrations.find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{filters:[{columnId:"Day",mode:"range",min:[{quantity:-7,unit:"day"}],max:[{quantity:0,unit:"day"}]}]}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  for(const min of [[],[{quantity:0,unit:"hour"}],[{quantity:3661,unit:"day"}],
+    [{quantity:0,unit:"week"},{quantity:1,unit:"week"}],[{quantity:0,unit:"day",raw:"private"}]]) {
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update:{filters:[{columnId:"Day",mode:"range",min}]}}));
+  }
+});
