@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
 import { AccessPolicy } from "./accessPolicy.js";
@@ -330,9 +331,6 @@ type ColumnSeedState = {
   recalcWhen?: unknown; recalcDeps?: unknown;
 };
 
-// Native Grist RecalcWhen.DEFAULT runs on insert and on changes to declared dependencies.
-const DEFAULT_TRIGGER_MODE = 0;
-
 /** Complete native column identities and, when present, formula ownership/text. */
 function typedColumnSeedSnapshot(raw: unknown): Map<string,ColumnSeedState> {
   const values=jsonRecord(raw)?.columns;
@@ -373,7 +371,7 @@ function columnMatchesSeed(
   if (fields.formula === undefined) return true;
   return stored.formula === fields.formula &&
     (fields.isFormula === true ||
-      (stored.recalcWhen === DEFAULT_TRIGGER_MODE &&
+      (stored.recalcWhen === fields.recalcWhen &&
         isDeepStrictEqual(stored.recalcDeps, fields.recalcDeps ?? null)));
 }
 
@@ -830,20 +828,24 @@ export class GristService {
       const formula = typeof fields?.formula === "string" &&
         fields.formula.length <= 4096 && fields.formula.trim().length > 0 &&
         !fields.formula.includes("\0");
-      const formulaMode = fields?.isFormula === true ||
-        (fields?.isFormula === false && (fields.type === "Text" || fields.type === "Choice"));
+      const trigger = fields?.isFormula === false && isTriggerColumnType(fields.type);
+      const formulaMode = fields?.isFormula === true || trigger;
       const dependency = fields?.recalculateOnColumnId;
-      const triggerWithDependency = fields?.isFormula === false && typeof dependency === "string" &&
+      const explicitPolicy = fields?.recalculation;
+      const triggerWithDependency = trigger && typeof dependency === "string" &&
         /^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(dependency) && dependency !== column.id;
+      const triggerWithPolicy = trigger && PUBLIC_FORMULA_COLUMN_ID.test(column.id) &&
+        isTriggerRecalculation(explicitPolicy) && !explicitPolicy.dependencyColumnIds.includes(column.id);
       const formulaKeys = triggerWithDependency
-        ? ["type", "isFormula", "formula", "recalculateOnColumnId"] : ["type", "isFormula", "formula"];
+        ? ["type", "isFormula", "formula", "recalculateOnColumnId"] : triggerWithPolicy
+          ? ["type", "isFormula", "formula", "recalculation"] : ["type", "isFormula", "formula"];
       const keys=fields?Object.keys(fields):[];
       if(!fields||typeof fields.type!=="string"||!allowed.test(fields.type)||
         !(keys.length===1&&keys[0]==="type"||
           (keys.length===2&&keys.includes("type")&&fields.isFormula===false)||
           (keys.length === formulaKeys.length && formula && formulaMode &&
             keys.every(key => formulaKeys.includes(key))))) {
-        throw new Error("Column seeds require a supported type and explicit formula intent. Insert trigger formulas require Text or Choice.");
+        throw new Error("Column seeds require a supported type and explicit formula intent with a valid trigger policy.");
       }
     }
     const read=()=>this.client.listColumns(documentId,tableId,{hidden:true});
@@ -851,14 +853,18 @@ export class GristService {
     const nativeColumns = columns.map(column => {
       const fields = column.fields!;
       if (fields.isFormula !== false || fields.formula === undefined) return column;
-      const { recalculateOnColumnId, ...nativeFields } = fields;
+      const { recalculateOnColumnId, recalculation, ...nativeFields } = fields;
+      if (isTriggerRecalculation(recalculation)) {
+        return {...column,fields:{...nativeFields,...resolveTriggerRecalculation(recalculation,before)}};
+      }
+      // Preserve the established singular alias, including its legacy ID syntax.
       const dependency = typeof recalculateOnColumnId === "string"
         ? before.get(recalculateOnColumnId) : undefined;
       if (recalculateOnColumnId !== undefined && !dependency) {
         throw new Error("Trigger dependency must be an existing column on the same table.");
       }
-      return { ...column, fields: { ...nativeFields, recalcWhen: DEFAULT_TRIGGER_MODE,
-        ...(dependency ? { recalcDeps: ["L", dependency.ref] } : {}) } };
+      return {...column,fields:{...nativeFields,recalcWhen:0,
+        recalcDeps:dependency?["L",dependency.ref]:null}};
     });
     const missing=nativeColumns.filter(column=>{
       const stored=before.get(column.id);
@@ -875,11 +881,12 @@ export class GristService {
       const created=projectCreatedItems(
         await this.client.createColumns(documentId, tableId, missing.map(column => {
           const fields = column.fields!;
-          // AddVisibleColumn interprets arrays as multiple metadata rows.
-          // The native RefList converter promotes one numeric ref to a one-item list.
-          return Array.isArray(fields.recalcDeps)
-            ? { ...column, fields: { ...fields, recalcDeps: fields.recalcDeps[1] } }
-            : column;
+          if (fields.isFormula !== false || fields.formula === undefined) return column;
+          const {recalcDeps,...rest} = fields;
+          // Native AddVisibleColumn passes lists to docmodel.insert as row batches.
+          // A scalar JSON array of positive IDs is decoded by Grist's RefList converter.
+          return {...column,fields:{...rest,...(Array.isArray(recalcDeps)
+            ? {recalcDeps:JSON.stringify(recalcDeps.slice(1))} : {})}};
         })),
         "columns",missing.length,"string"
       ) as {columns:{id:string}[];resultNormalizationIncomplete?:boolean};

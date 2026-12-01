@@ -52,3 +52,19 @@ test("ordinary calculation inspection is Owner-gated, bounded and redacted", asy
   const result=await stale.service.inspectColumnFormula("doc-1","Items","Total",false,[1,2]);
   assert.equal((result as {calculation:{status:string}}).calculation.status,"unknown");
 });
+
+test("formula replacement detects stale metadata before any mutation",async()=>{
+  let reads=0,writes=0;
+  const principal:Principal={id:"formula-write",transport:"mcp",
+    grants:[{documentIds:["doc-1"],workspaceIds:[],capabilities:["doc.schema:write"]}]};
+  const inner={maxReadRecords:20,listColumns:async()=>{
+    reads++;return {columns:[{id:"Total",fields:{colRef:reads===1?1:2,type:"Numeric",isFormula:true,formula:"1"}}]};
+  },updateColumns:async()=>{writes++;}} as unknown as GristService;
+  const auth={assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
+    assert.equal(capability,"doc.schema:write");return id;
+  }} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
+  await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","Total","2"),/changed before replacement/);
+  assert.equal(writes,0);
+});

@@ -3173,6 +3173,78 @@ async function run(): Promise<void> {
     assert(policyQuery.records?.length===1&&policyQuery.records[0]?.id===policyRow.id&&
       policyQuery.records[0]?.fields.Policy==="TRIM","native_policy_model_visible_result_wrong");
 
+    // Native typed trigger creation with complete policies and related records.
+    await createFixtureTable("CompatFormulaTargets",[columnOf("Label","Text")]);
+    await callTool(bridgeBaseUrl,"grist_add_records",{documentId:emptyDocumentId,tableId:"CompatFormulaTargets",
+      records:[{fields:{Label:"SeedTypes"}},{fields:{Label:"SeedChanged"}}]});
+    const targetRows=await gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(emptyDocumentId)}/tables/CompatFormulaTargets/records`) as MetaRecords;
+    const targetFirst=targetRows.records.find(row=>row.fields.Label==="SeedTypes");
+    const targetSecond=targetRows.records.find(row=>row.fields.Label==="SeedChanged");
+    assert(targetFirst&&targetSecond,"native_formula_target_records_missing");
+    const seedPolicies = {action:"ensure_columns",documentId:emptyDocumentId,tableId:"CompatFormula",columns:[
+      {id:"SeedMulti",fields:{type:"Text",isFormula:false,formula:policyFormula,
+        recalculation:{mode:"default",dependencyColumnIds:["Base","Extra"]}}},
+      {id:"SeedNever",fields:{type:"Choice",isFormula:false,formula:"'New'",
+        recalculation:{mode:"never",dependencyColumnIds:[]}}},
+      {id:"SeedManual",fields:{type:"Text",isFormula:false,formula:"$Base",
+        recalculation:{mode:"manual_updates",dependencyColumnIds:[]}}},
+      {id:"SeedNumeric",fields:{type:"Numeric",isFormula:false,formula:"1/float($Extra)",
+        recalculation:{mode:"default",dependencyColumnIds:["Extra"]}}},
+      {id:"SeedInt",fields:{type:"Int",isFormula:false,formula:"len($Base)"}},
+      {id:"SeedBool",fields:{type:"Bool",isFormula:false,formula:"True"}},
+      {id:"SeedDate",fields:{type:"Date",isFormula:false,formula:"DATE(2025,1,1)"}},
+      {id:"SeedUTC",fields:{type:"DateTime:UTC",isFormula:false,formula:"DATE(2025,1,1)"}},
+      {id:"SeedParis",fields:{type:"DateTime:Europe/Paris",isFormula:false,formula:"DATE(2025,1,1)"}},
+      {id:"SeedAny",fields:{type:"Any",isFormula:false,formula:"42"}},
+      {id:"SeedChoices",fields:{type:"ChoiceList",isFormula:false,formula:"['A','B']"}},
+      {id:"SeedRef",fields:{type:"Ref:CompatFormulaTargets",isFormula:false,
+        formula:"CompatFormulaTargets.lookupOne(Label=$Base)",
+        recalculation:{mode:"default",dependencyColumnIds:["Base"]}}},
+      {id:"SeedRefs",fields:{type:"RefList:CompatFormulaTargets",isFormula:false,
+        formula:"CompatFormulaTargets.lookupRecords()"}}
+    ]};
+    const createdPolicies=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",seedPolicies),"native_policy_seed");
+    const repeatedPolicies=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",seedPolicies),"native_policy_seed_replay");
+    assert(createdPolicies.changed===true&&createdPolicies.persistedSchemaVerified===true&&repeatedPolicies.changed===false,
+      "native_policy_seed_not_verified");
+    const seedObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"SeedMulti"}),"native_seed_policy_observed");
+    assert(isDeepStrictEqual(seedObserved.recalculation,{status:"observed",mode:"default",dependencyColumnIds:["Base","Extra"]}),
+      "native_seed_policy_observation_wrong");
+    const seedRow=await insertPolicy("SeedTypes","2");
+    const values=seedRow.fields;
+    assert(values.SeedMulti==="SeedTypes:2"&&values.SeedNever===""&&values.SeedManual==="SeedTypes"&&
+      values.SeedNumeric===0.5&&values.SeedInt===9&&values.SeedBool===true&&
+      values.SeedDate===1735689600&&values.SeedUTC===1735689600&&values.SeedParis===1735686000,
+      "native_scalar_trigger_seed_values_wrong");
+    assert(values.SeedAny===42&&isDeepStrictEqual(values.SeedChoices,["L","A","B"])&&
+      values.SeedRef===targetFirst.id&&isDeepStrictEqual(values.SeedRefs,["L",targetFirst.id,targetSecond.id]),
+      "native_relational_trigger_seed_values_wrong");
+    await updatePolicy(seedRow.id,{Base:"SeedChanged",Extra:"4"});
+    const changedSeed=(await readFormulaRows()).records.find(r=>r.id===seedRow.id)!;
+    assert(changedSeed.fields.SeedMulti==="SeedChanged:4"&&changedSeed.fields.SeedManual==="SeedChanged"&&
+      changedSeed.fields.SeedNumeric===0.25&&changedSeed.fields.SeedInt===9&&changedSeed.fields.SeedNever===""&&
+      changedSeed.fields.SeedRef===targetSecond.id,
+      "native_seed_recalculation_wrong");
+    await updatePolicy(seedRow.id,{Extra:"0"});
+    const numericError=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"SeedNumeric",
+      recordIds:[seedRow.id]}),"native_numeric_trigger_error") as {calculation?:{status:string;rows?:unknown}};
+    assert(numericError.calculation?.status==="observed"&&isDeepStrictEqual(numericError.calculation.rows,
+      [{recordId:seedRow.id,observation:"returned",results:["error"]}]),"native_numeric_trigger_error_wrong");
+    await updatePolicy(seedRow.id,{Extra:"5"});
+    assert((await readFormulaRows()).records.find(r=>r.id===seedRow.id)?.fields.SeedNumeric===0.2,
+      "native_numeric_trigger_recovery_wrong");
+    const numericReplacement={action:"replace_column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",
+      columnId:"SeedNumeric",formulaKind:"trigger",formula:"2/float($Extra)"};
+    await callTool(bridgeBaseUrl,"grist_change_structure",numericReplacement);
+    assert((await readFormulaRows()).records.find(r=>r.id===seedRow.id)?.fields.SeedNumeric===0.2,
+      "native_numeric_replacement_changed_existing_row");
+    await updatePolicy(seedRow.id,{Extra:"4"});
+    assert((await readFormulaRows()).records.find(r=>r.id===seedRow.id)?.fields.SeedNumeric===0.5,
+      "native_numeric_replacement_recalculation_wrong");
+
     const configuredRequest = {
       action: "create_columns", documentId: emptyDocumentId, tableId: "Placements", columns: [
         { ...columnOf("ActiveMentor", "Ref:Mentors"), configuration: {

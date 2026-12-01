@@ -280,6 +280,10 @@ The optional calculation read uses the same bounded typed REST classification
 as styles without requesting hidden cells. Unknown metadata, drift and
 unreadable results never become positive qualification. No raw cells,
 native error details, identity override or trigger event execution is added.
+Trigger seed and replacement policies accept bounded stable dependency IDs,
+resolve native refs privately and retain schema-write authority. Replacement
+refuses detected stale metadata before mutation, without claiming atomic CAS.
+Creation does not guess newly assigned native refs for self-dependencies.
 
 Native conditional-format changes require doc.schema:write and a verified
 native owner. Formula text is a Grist column formula, not an ACL condition.

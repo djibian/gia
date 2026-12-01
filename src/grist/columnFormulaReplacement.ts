@@ -6,7 +6,13 @@ type Column = { ref: number; fields: Json };
 export type ColumnFormulaKind = "calculated" | "trigger";
 
 // Native RecalcWhen enum, Grist app/common/gristTypes.ts.
-const RECALC_MODES = ["default", "never", "manual_updates"] as const;
+export const RECALC_MODES = ["default", "never", "manual_updates"] as const;
+const TRIGGER_COLUMN_TYPES = ["Any", "Text", "Choice", "ChoiceList", "Numeric", "Int", "Bool", "Date",
+  "DateTime:UTC", "DateTime:Europe/Paris"];
+export function isTriggerColumnType(type: unknown): boolean {
+  return typeof type === "string" && (TRIGGER_COLUMN_TYPES.includes(type) ||
+    /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(type));
+}
 export type TriggerRecalculation = {
   mode: typeof RECALC_MODES[number];
   dependencyColumnIds: readonly string[];
@@ -61,10 +67,33 @@ function target(
   }
   if (kind === "calculated" && found.fields.isFormula === true) return found;
   if (kind === "trigger" && found.fields.isFormula === false &&
-      ["Text", "Choice"].includes(found.fields.type) && found.fields.formula.trim() &&
+      isTriggerColumnType(found.fields.type) && found.fields.formula.trim() &&
       recalcMode(found.fields.recalcWhen) !== undefined &&
       dependencyRefs(found.fields.recalcDeps, columns) !== undefined) return found;
   throw new Error("Target formula kind or native trigger metadata is outside the supported subset.");
+}
+
+/** The same public policy is used by creation and differential replacement. */
+export function isTriggerRecalculation(raw: unknown): raw is TriggerRecalculation {
+  const policy = object(raw);
+  if (!policy || Object.keys(policy).length !== 2 ||
+      typeof policy.mode !== "string" || !(RECALC_MODES as readonly string[]).includes(policy.mode) ||
+      !Array.isArray(policy.dependencyColumnIds) || policy.dependencyColumnIds.length > 100 ||
+      new Set(policy.dependencyColumnIds).size !== policy.dependencyColumnIds.length ||
+      (policy.mode !== "default" && policy.dependencyColumnIds.length !== 0)) return false;
+  return policy.dependencyColumnIds.every(id => typeof id === "string" && PUBLIC_FORMULA_COLUMN_ID.test(id));
+}
+
+export function resolveTriggerRecalculation(
+  policy: TriggerRecalculation, columns: ReadonlyMap<string, {ref:number}>
+): {recalcWhen:number; recalcDeps: ("L"|number)[]|null} {
+  if (!isTriggerRecalculation(policy)) throw new Error("Provide an explicit supported trigger recalculation policy.");
+  const refs = policy.dependencyColumnIds.map(id => {
+    const column = columns.get(id);
+    if (!column) throw new Error("Trigger dependencies must be stable public same-table column IDs.");
+    return column.ref;
+  });
+  return {recalcWhen:RECALC_MODES.indexOf(policy.mode),recalcDeps:refs.length?["L",...refs]:null};
 }
 
 /** A formula is ordinary Grist Python, never an ACL expression or raw UserAction. */
@@ -80,21 +109,10 @@ export function planColumnFormulaReplacement(
   const previous = target(before, columnId, kind);
   const desired: Json = { formula };
   if (recalculation !== undefined) {
-    const { mode, dependencyColumnIds } = recalculation;
-    const nativeMode = RECALC_MODES.indexOf(mode);
-    if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId) || nativeMode < 0 ||
-        !Array.isArray(dependencyColumnIds) || dependencyColumnIds.length > 100 ||
-        new Set(dependencyColumnIds).size !== dependencyColumnIds.length ||
-        (mode !== "default" && dependencyColumnIds.length !== 0)) {
+    if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
       throw new Error("Provide an explicit supported trigger recalculation policy.");
     }
-    const refs = dependencyColumnIds.map(id => {
-      const column = typeof id === "string" && PUBLIC_FORMULA_COLUMN_ID.test(id) ? before.get(id) : undefined;
-      if (!column) throw new Error("Trigger dependencies must be stable public same-table column IDs.");
-      return column.ref;
-    });
-    desired.recalcWhen = nativeMode;
-    desired.recalcDeps = refs.length ? ["L", ...refs] : null;
+    Object.assign(desired, resolveTriggerRecalculation(recalculation,before));
   }
   const fields = Object.fromEntries(Object.entries(desired)
     .filter(([key, value]) => !isDeepStrictEqual(previous.fields[key], value)));

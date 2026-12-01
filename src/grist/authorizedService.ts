@@ -2947,6 +2947,10 @@ export class AuthorizedGristService {
       if (!planned.changed) {
         return { ...base, changed: false, persistedFormulaVerified: true };
       }
+      // Detect stale planning state before the write; this is not atomic CAS.
+      if (!isDeepStrictEqual(before, await read())) {
+        throw new Error("Native formula metadata changed before replacement; reconcile first.");
+      }
       try {
         await this.inner.updateColumns(id, tableId, [
           { id: columnId, fields: planned.fields }

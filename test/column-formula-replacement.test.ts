@@ -80,7 +80,7 @@ test("explicit trigger formula replacement preserves supported DEFAULT ownership
 test("trigger replacement fails closed on ordinary data, calculated columns and unsupported native dependencies", () => {
   for (const raw of [trigger(["L", 99]), trigger(["L", 1, 1]),
     trigger(undefined, {recalcDeps: undefined}), trigger(null, {recalcWhen: 99}),
-    trigger(null, {type: "Numeric"}), trigger(null, {formula: ""})]) {
+    trigger(null, {type: "Attachments"}), trigger(null, {formula: ""})]) {
     assert.throws(() => planColumnFormulaReplacement(raw, "Trigger", "1", 10, "trigger"));
   }
   assert.throws(() => planColumnFormulaReplacement(before, "Code", "1", 10, "trigger"));
@@ -141,4 +141,11 @@ test("differential trigger policy resolves stable multiple/self dependencies and
   assert.throws(()=>verifyColumnFormulaReplacement(source,
     {columns:destination.columns.map(c=>c.id==="Code"?{...c,fields:{...c.fields,label:"changed"}}:c)},
     "Trigger","$Code",10,"trigger",policy));
+});
+
+test("replacement supports the same trigger types as creation",()=>{
+  for (const type of ["Numeric","Int","Bool","Date","DateTime:UTC","DateTime:Europe/Paris","Any","ChoiceList","Ref:Targets","RefList:Targets"]) {
+    assert.deepEqual(planColumnFormulaReplacement(trigger(null,{type}),"Trigger","1",10,"trigger"),
+      {changed:true,fields:{formula:"1"}});
+  }
 });
