@@ -205,3 +205,38 @@ test("common choice inspection is Owner-gated, and retirement uses the shared ex
   await assert.rejects(corrupt.service.removeChoiceOption("doc","Stages","Status","validé",true),/may be uncertain/);
   assert.equal(corrupt.current().writes,1);
 });
+
+test("local choice mutation checks Owner, exact field identity and common option preservation",async()=>{
+  let raw='{"choices":["Local"],"opaque":true}',writes=0,owner=true,expectedWidget=11;
+  const col={parentId:1,colId:"Status",type:"Choice",isFormula:false,formula:"",
+    widgetOptions:'{"choices":["Common"]}'};
+  const inner={maxReadRecords:100,assertDocumentOwner:async()=>{if(!owner)throw Error("Owner required");},
+    queryRecords:async(_id:string,table:string,options:{filter?:unknown})=>{
+      if(table==="_grist_Views_section_field") {
+        assert.deepEqual(options.filter,{parentId:[expectedWidget]});
+      }
+      const rows:Record<string,unknown[]>={_grist_Tables:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}],
+        _grist_Tables_column:[{id:2,fields:col}],
+        _grist_Views_section:[{id:11,fields:{tableRef:1,parentId:3}}],
+        _grist_Views_section_field:[{id:12,fields:{parentId:11,colRef:2,widgetOptions:raw}}]};
+      return {records:rows[table]};
+    },updateColumns:async()=>{throw Error("must not update common");}} as unknown as GristService;
+  const ui={updateFormFieldOptions:async(_id:string,ref:number,options:string)=>{
+    assert.equal(ref,12);writes++;raw=options;
+  }} as unknown as GristUiActionsAdapter;
+  const auth={assertDocumentAllowed:async(_p:Principal,id:string)=>id} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
+  const principal={id:"synthetic",transport:"mcp",grants:[{documentIds:["doc"],workspaceIds:[],capabilities:["doc.schema:write"]}]} as Principal;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,ui);
+  owner=false;await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],11),/Owner/);
+  owner=true;expectedWidget=99;
+  await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],99),/identity/);
+  expectedWidget=11;
+  const first=await service.appendChoiceOptions("doc","Items","Status",["New"],11) as {changed:boolean};
+  const replay=await service.appendChoiceOptions("doc","Items","Status",["New"],11) as {changed:boolean};
+  assert(first.changed&&!replay.changed);assert.equal(writes,1);
+  assert.deepEqual(JSON.parse(raw),{choices:["Local","New"],opaque:true});
+  assert.equal(col.widgetOptions,'{"choices":["Common"]}');
+  raw="";await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],11),/separate/);
+  assert.equal(writes,1);
+});

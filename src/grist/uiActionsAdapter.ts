@@ -725,6 +725,7 @@ export class GristUiActionsAdapter {
     await this.client.applyUserActions(documentId,actions);
   }
 
+  /** Fixed native section-field options write; callers own typed Form or choice planning and verification. */
   async updateFormFieldOptions(
     documentId: string, fieldId: number, widgetOptions: string
   ): Promise<void> {

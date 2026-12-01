@@ -164,6 +164,18 @@ function resolveStyleOwners(
   return {owner: makeOwner(section, "options", ROW_HELPER), tables};
 }
 
+/** Shared stable native section-field ownership and persisted presentation source. */
+export function resolveFieldPresentation(metadata: StyleMetadata, tableId: string, columnId: string,
+  widgetId: number, limit: number) {
+  const {owner,column}=resolveStyleOwners(metadata.tables,metadata.columns,metadata.sections,
+    metadata.fields,tableId,columnId,widgetId,limit);
+  if (!column) throw new Error("Native presentation field identity unavailable.");
+  return {owner,column,source:fieldPresentationSource(owner.fields.widgetOptions)};
+}
+function fieldPresentationSource(raw: unknown) {
+  return raw===""||raw===null?"column" as const:typeof raw==="string"?"field" as const:"unknown" as const;
+}
+
 function requireStyleOwnerMetadata(owner: StyleOwner): void {
   if (!Object.hasOwn(owner.fields, "rules") || !Object.hasOwn(owner.fields, owner.optionsKey)) {
     throw new Error("Native style owner metadata incomplete.");
@@ -468,8 +480,7 @@ export function inspectNativeStyleRules(
   // Grist uses the column options when the field's persisted options are empty.
   // This is a persisted source, not a claim about a transient client transform.
   const raw = owner.fields.widgetOptions;
-  const source = raw === "" || raw === null ? "column" :
-    typeof raw === "string" ? "field" : "unknown";
+  const source = fieldPresentationSource(raw);
   return {...observation, source,
     ...(source === "column" ? {inherited: observeStyleOwner(column, analyze)} : {})};
 }
@@ -484,8 +495,9 @@ export function styleCalculationTargets(metadata:StyleMetadata,target:StyleTarge
   requireStyleOwnerMetadata(owner);
   if (resolved.column) {
     const raw=owner.fields.widgetOptions;
-    if (raw===""||raw===null) {owner=resolved.column;source="column";}
-    else if (typeof raw!=="string") return undefined;
+    const persistedSource=fieldPresentationSource(raw);
+    if (persistedSource==="column") {owner=resolved.column;source="column";}
+    else if (persistedSource==="unknown") return undefined;
   }
   requireStyleOwnerMetadata(owner);
   const rules=owner.fields.rules;

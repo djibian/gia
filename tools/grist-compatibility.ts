@@ -3429,6 +3429,54 @@ async function run(): Promise<void> {
       {label:"en attente",colorsStatus:"observed",colors:colorRequest.colors}
     ]),"native_retired_choice_color_not_preserved");
 
+    // Native section-field choice options remain independent of common column presentation and cells.
+    const choicePage=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"create_page",documentId:emptyDocumentId,tableId:"CompatChoices",name:"Choice presentation"
+    }),"native_choice_page");
+    const choicePageId=positiveResultId((choicePage.page as {id:number}).id,"native_choice_page_id");
+    const choiceWidget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"add_widget",documentId:emptyDocumentId,pageId:choicePageId,tableId:"CompatChoices",type:"record"
+    }),"native_choice_widget");
+    const choiceWidgetId=positiveResultId((choiceWidget.widget as {id:number}).id,"native_choice_widget_id");
+    const choiceColumnMeta=()=>gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/tables/CompatChoices/columns`) as
+      Promise<{columns:Array<{id:string;fields:{colRef:number;widgetOptions:string}}> }>;
+    const commonBefore=await choiceColumnMeta();
+    const statusRef=commonBefore.columns.find(c=>c.id==="Status")!.fields.colRef;
+    const tagsRef=commonBefore.columns.find(c=>c.id==="Tags")!.fields.colRef;
+    const readChoiceFields=()=>gristApi(gristBaseUrl,apiKey,
+      `${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`) as Promise<MetaRecords>;
+    const choiceFields=await readChoiceFields();
+    for(const [columnId,colRef] of [["Status",statusRef],["Tags",tagsRef]] as const) {
+      const field=choiceFields.records.find(row=>row.fields.parentId===choiceWidgetId&&row.fields.colRef===colRef);
+      assert(field,"native_choice_field_missing");
+      const target={...choiceDoc,columnId,widgetId:choiceWidgetId};
+      const inherited=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"choice_options"}),"native_choice_inherited");
+      assert(inherited.source==="column"&&inherited.status==="observed","native_choice_inheritance_wrong");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...target,action:"append_choice_options",values:["Local"]});
+      const localOptions={choices:["LocalA","LocalB"],choiceOptions:{LocalA:{fillColor:"#ABCDEF"}},alignment:"left"};
+      await gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/apply`,{method:"POST",
+        body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:JSON.stringify(localOptions)}]])});
+      const edits=[{action:"append_choice_options",values:["LocalC"]},
+        {action:"reorder_choice_options",orderedLabels:["LocalC","LocalB","LocalA"]},
+        {action:"set_choice_colors",label:"LocalC",colors:{textColor:"#123456"}},
+        {action:"remove_choice_option",label:"LocalB",confirmRemoveChoice:true}];
+      for(const edit of edits) {
+        const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit}),"native_local_choice_change");
+        const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit}),"native_local_choice_replay");
+        assert(changed.changed===true&&changed.persistedOptionsVerified===true&&changed.source==="field"&&replay.changed===false,
+          "native_local_choice_write_not_verified");
+      }
+      const local=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"choice_options"}),"native_local_choice_observed");
+      assert(local.source==="field"&&isDeepStrictEqual(local.choices,[
+        {label:"LocalC",colorsStatus:"observed",colors:{textColor:"#123456"}},
+        {label:"LocalA",colorsStatus:"observed",colors:{fillColor:"#ABCDEF"}}]),"native_local_choice_observation_wrong");
+      const after=(await readChoiceFields()).records.find(row=>row.id===field.id)!;
+      assert(isDeepStrictEqual(JSON.parse(String(after.fields.widgetOptions)),{...localOptions,choices:["LocalC","LocalA"],
+        choiceOptions:{...localOptions.choiceOptions,LocalC:{textColor:"#123456"}}}),"native_local_choice_siblings_lost");
+    }
+    assert(isDeepStrictEqual(await choiceColumnMeta(),commonBefore),"native_local_choice_changed_common");
+    assert(isDeepStrictEqual((await readChoices()).records,currentRows.records),"native_local_choice_changed_values");
+
     const columnPath = `${configuredDocPath}/tables/Placements/columns`;
     const nativeColumns = await gristApi(gristBaseUrl, apiKey, columnPath) as {
       columns: Array<{ id: string; fields: { colRef: number; widgetOptions: string } }>;

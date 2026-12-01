@@ -38,9 +38,10 @@ ordinary columns, resolving explicit stable dependencies including self-dependen
 Deterministic trigger-column seeds support the same policy for already existing
 distinct dependencies, with exact native readback and replay reconciliation.
 It does not infer a trigger event or simulate calculations.
-Common Choice/ChoiceList domains expose bounded ordered label and supported
-color inspection, with shared differential presentation edits including
-retirement of a configured label without migrating stored data or filters.
+Common and existing field-local Choice/ChoiceList domains expose bounded
+ordered label and supported color inspection, with shared differential
+presentation edits preserving independent ownership, historical values and
+filters. Native data migration remains separately bounded by record operations.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

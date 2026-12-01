@@ -288,7 +288,7 @@ const accessRuleSchema = z
       })
       .strict()
   })
-  .strict();
+  .strict().meta({ id: "GiaAccessRule" });
 
 const widgetSortSchema = z
   .array(
@@ -837,7 +837,8 @@ export function registerLeanTools(
           action: z.literal("choice_options"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
-          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID)
+          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          widgetId: positiveIdSchema.optional()
         }).strict(),
         z.object({
           action: z.literal("column_formula"),
@@ -882,7 +883,7 @@ export function registerLeanTools(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
           case "choice_options":
-            return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId));
+            return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
@@ -1239,6 +1240,7 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            widgetId: positiveIdSchema.optional(),
             label: z.string().min(1).max(120).refine(value => value.trim() === value &&
               !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded label only."),
             confirmRemoveChoice: z.literal(true)
@@ -1248,6 +1250,7 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
+            widgetId: positiveIdSchema.optional(),
             values: z.array(z.string().min(1).max(120)
               .refine(value => value.trim() === value &&
                 !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
@@ -1260,6 +1263,7 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
+            widgetId: positiveIdSchema.optional(),
             orderedLabels: z.array(z.string().min(1).max(120)
               .refine(value => value.trim() === value &&
                 !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
@@ -1273,6 +1277,7 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
+            widgetId: positiveIdSchema.optional(),
             label: z.string().min(1).max(120),
             colors: z.object({
               fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
@@ -1551,19 +1556,19 @@ export function registerLeanTools(
             ));
           case "remove_choice_option":
             return textResult(await grist.removeChoiceOption(
-              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice
+              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
             ));
           case "append_choice_options":
             return textResult(await grist.appendChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.values
+              input.documentId, input.tableId, input.columnId, input.values, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
             ));
           case "reorder_choice_options":
             return textResult(await grist.reorderChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.orderedLabels
+              input.documentId, input.tableId, input.columnId, input.orderedLabels, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
             ));
           case "set_choice_colors":
             return textResult(await grist.setChoiceColors(
-              input.documentId, input.tableId, input.columnId, input.label, input.colors
+              input.documentId, input.tableId, input.columnId, input.label, input.colors, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
             ));
           case "update_dropdown_condition":
             return textResult(await grist.updateDropdownCondition(
