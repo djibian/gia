@@ -418,7 +418,9 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await observeAppearance("common",{header:headerExpected,rows:[cssExpected,cssExpected]});
       const conditionFormula='$Context == "CONTEXT_ONE"';
       await rule({kind:"append",conditionFormula,style:{textColor:"#654321",fillColor:"#FEDCBA",fontBold:false}});
-      const conditionalCss={...cssExpected,color:"rgb(101, 67, 33)",background:"rgb(254, 220, 186)",bold:false};
+      // Native FieldBuilder.buildFontOptions uses logical OR with the base
+      // flag: a false conditional flag does not cancel an already-bold base.
+      const conditionalCss={...cssExpected,color:"rgb(101, 67, 33)",background:"rgb(254, 220, 186)"};
       await observeAppearance("conditional_precedence",{header:headerExpected,rows:[conditionalCss,cssExpected]});
       await setSource({source:"field",confirmExcludeInheritedRules:true});
       await patchAppearance(fieldTarget,{textColor:"#203040",fillColor:"#DDEEFF",fontBold:false,alignment:"right",wrap:false});
