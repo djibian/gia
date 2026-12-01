@@ -308,17 +308,30 @@ No browser renderer or local formatting engine is used for runtime qualification
 observes the persisted common/local owner and whether a bounded ownership
 transition is supported, under fresh native Owner proof and `doc:read`.
 `grist_change_structure(action="set_field_presentation_source")` uses the same
-stable target with `change:{source:"field"}` or
-`change:{source:"column",confirmDiscardLocal:true}`. It requires native Owner
-and `doc.schema:write`. On ordinary non-reference fields of grid/Card/Card List
-widgets with complete metadata and no display or conditional-rule helper
-dependencies, separation copies the complete common widget options (empty
-options become an explicit empty object); returning to common explicitly
-discards the local options, restoring the current common presentation.
-Already matching source is a verified no-op; no implicit activation or
-promotion of local settings to common. Exact preflight and native readback
-verify the field, common metadata and stable identity; no atomic CAS or
-rendering claim. Protected helper-dependent transitions are not guessed.
+stable target with `change:{source:"field",confirmExcludeInheritedRules?:true}`
+or `change:{source:"column",confirmDiscardLocal:true}`. It requires native
+Owner and `doc.schema:write`. On ordinary non-reference fields of
+grid/Card/Card List widgets with complete metadata, no display dependencies
+and no local rule helpers, separation copies common widget options (empty
+options become an explicit empty object). If the common ordered rule/helper
+sequence is verified and nonempty, inspection includes `commonRuleCount`
+and `separationRequiresExcludeInheritedRules`; separation requires explicit
+`confirmExcludeInheritedRules:true` and excludes only common `rulesOptions`
+from the copied options. Common rules and their helpers remain unchanged;
+the field starts with no local rules. Compose existing local style patches
+to create independent rules, never alias helper refs. Remove local rules
+through the existing exclusive style operation before returning to common.
+Returning to common explicitly discards local options and restores current
+common presentation, including its rules. Already matching supported source
+is a verified no-op. Exact preflight and native readback verify the field,
+common metadata, verified common rule sequence and stable identity; no atomic
+CAS or rendering claim. Native `SetDisplayFormula` can reuse existing display
+helpers with matching formulas and auto-remove unused helpers; Gia does not
+expose helper-dependent reference ownership transitions without qualified
+ownership and preservation. Promotion of arbitrary local options to common
+is not exposed: it can affect all inheriting fields and downstream consumers.
+Compose supported explicit common option edits and return to common instead.
+No implicit activation, promotion, raw helper assignment or unbounded rewrite.
 
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList

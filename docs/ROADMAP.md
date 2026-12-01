@@ -4,18 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native presentation ownership
-
-- Generalize explicit common/local ownership transitions using verified stable
-  section-field identities and native effects. Begin with ordinary fields
-  without display or rule helpers, preserving common settings and stored
-  values; local discard requires explicit confirmation.
-- Assess reference-display and conditional-style helper-dependent transitions
-  against native ownership, helper exclusivity and bounded writes. No shared
-  helper aliases or guessed private IDs; expose only safely qualified effects.
-  Assess promotion to common settings only where the wider impact can be
-  bounded and explicitly represented.
-- Absorb durable constraints and remove the selection on convergence.
+No selected unfinished work.
 
 ## Deferred work
 

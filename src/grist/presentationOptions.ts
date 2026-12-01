@@ -1,5 +1,5 @@
 import { readFormColumnOptions } from "./formColumnOptions.js";
-import { resolveFieldPresentation, type StyleMetadata } from "./styleRules.js";
+import { resolveFieldPresentation, readStyleMutationState, type NativeStyleSequence, type StyleMetadata } from "./styleRules.js";
 
 type JsonRecord = Record<string,unknown>;
 export type PresentationState = {type:string;metadata:JsonRecord;options:JsonRecord;fieldRef?:number};
@@ -53,21 +53,27 @@ export function readFieldPresentation<T extends PresentationState>(metadata:Styl
 
 
 export type FieldPresentationSource="column"|"field";
-export type FieldPresentationChange={source:"field"}|{source:"column";confirmDiscardLocal:true};
+export type FieldPresentationChange={source:"field";confirmExcludeInheritedRules?:true|undefined}|{source:"column";confirmDiscardLocal:true};
 
-// The simple native ownership transition has no helper-column effect.
-// References, rule pairs, and display helpers need their own qualified transition.
-function independentOptions(fields:JsonRecord):string|undefined {
+// Native display helpers remain protected. Local rule helpers must be removed
+// explicitly with the existing exclusive style mutation before switching owner.
+function boundedOptions(fields:JsonRecord):{raw:string;options:JsonRecord}|undefined {
   const raw=fields.widgetOptions;
   if(typeof raw!=="string"||raw.length>16_384)return undefined;
   if(!Object.hasOwn(fields,"visibleCol")||!Object.hasOwn(fields,"displayCol")||
      !Object.hasOwn(fields,"rules"))return undefined;
   if(![0,null].includes(fields.visibleCol as 0|null)||![0,null].includes(fields.displayCol as 0|null))return undefined;
-  if(fields.rules!==null&&!(Array.isArray(fields.rules)&&fields.rules.length===1&&fields.rules[0]==="L"))return undefined;
   let options:JsonRecord|undefined;
   try {options=record(JSON.parse(raw||"{}"));}catch{return undefined;}
-  if(!options||(Object.hasOwn(options,"rulesOptions")&&
-      (!Array.isArray(options.rulesOptions)||options.rulesOptions.length!==0)))return undefined;
+  return options?{raw,options}:undefined;
+}
+function independentOptions(fields:JsonRecord):string|undefined {
+  const snapshot=boundedOptions(fields);
+  if(!snapshot)return undefined;
+  if(fields.rules!==null&&!(Array.isArray(fields.rules)&&fields.rules.length===1&&fields.rules[0]==="L"))return undefined;
+  const {raw,options}=snapshot;
+  if(Object.hasOwn(options,"rulesOptions")&&
+      (!Array.isArray(options.rulesOptions)||options.rulesOptions.length!==0))return undefined;
   return raw;
 }
 export function readFieldOwnership(metadata:StyleMetadata,tableId:string,columnId:string,widgetId:number,limit:number) {
@@ -76,23 +82,46 @@ export function readFieldOwnership(metadata:StyleMetadata,tableId:string,columnI
   const ordinary=typeof type==="string"&&(["Any","Text","Numeric","Int","Bool","Date","Choice","ChoiceList"].includes(type)||
     /^DateTime:[A-Za-z0-9_+/-]+$/.test(type));
   const nativeWidget=["record","single","detail"].includes(String(section.fields.parentKey));
-  const commonOptions=independentOptions(column.fields),localOptions=independentOptions(owner.fields);
+  let commonOptions=independentOptions(column.fields);
+  const localOptions=independentOptions(owner.fields);
+  let commonRuleSequence:NativeStyleSequence|undefined;
+  const commonSnapshot=boundedOptions(column.fields);
+  if(commonOptions===undefined&&commonSnapshot&&ordinary&&nativeWidget) {
+    try {
+      const sequence=readStyleMutationState(metadata,{tableId,columnId},limit,true).sequence;
+      // Use the existing verified ordered formula/style pairs; do not copy any
+      // private rule references or orphaned rulesOptions to the new field owner.
+      if(sequence.rules.length>0) {
+        commonRuleSequence=sequence;
+        commonOptions=commonSnapshot.raw;
+      }
+    } catch { /* malformed or ambiguous common rule metadata remains protected */ }
+  }
   const status=source==="unknown"?"incomplete" as const:
     ordinary&&nativeWidget&&commonOptions!==undefined&&localOptions!==undefined?"observed" as const:"protected" as const;
-  return {source,status,fieldRef:owner.ref,commonOptions,localOptions,common:column.fields,
+  return {source,status,fieldRef:owner.ref,commonOptions,localOptions,commonRuleSequence,common:column.fields,
     field:owner.fields,section:section.fields,columnRef:column.ref,tableRef:column.tableRef};
 }
 export function inspectFieldOwnership(state:ReturnType<typeof readFieldOwnership>) {
   return {source:state.source,status:state.status,
-    transitionSupported:state.status==="observed"};
+    transitionSupported:state.status==="observed",
+    ...(state.commonRuleSequence?{commonRuleCount:state.commonRuleSequence.rules.length,
+      separationRequiresExcludeInheritedRules:state.source==="column"}:{})};
 }
 export function planFieldOwnership(state:ReturnType<typeof readFieldOwnership>,change:FieldPresentationChange) {
   const requested=record(change);
-  if(!requested||!(requested.source==="field"&&Object.keys(requested).length===1||
+  if(!requested||!(requested.source==="field"&&
+    (Object.keys(requested).length===1||Object.keys(requested).length===2&&requested.confirmExcludeInheritedRules===true)||
     requested.source==="column"&&requested.confirmDiscardLocal===true&&Object.keys(requested).length===2)) {
     throw new Error("Select separate settings or explicitly confirm discarding local settings.");
   }
   if(state.status!=="observed")throw new Error("Native field ownership transition is protected or incomplete.");
   if(state.source===change.source)return {changed:false,widgetOptions:state.localOptions!};
-  return {changed:true,widgetOptions:change.source==="field"?(state.commonOptions||"{}"):""};
+  if(change.source==="column")return {changed:true,widgetOptions:""};
+  if(state.commonRuleSequence) {
+    if(change.confirmExcludeInheritedRules!==true)throw new Error("Confirm excluding inherited conditional rules when enabling separate settings.");
+    const {rulesOptions:_rulesOptions,...options}=state.commonRuleSequence.options;
+    return {changed:true,widgetOptions:JSON.stringify(options)};
+  }
+  return {changed:true,widgetOptions:state.commonOptions||"{}"};
 }

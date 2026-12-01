@@ -5691,10 +5691,37 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
       await callTool(bridgeBaseUrl,"grist_change_structure",{...formatTarget,action:"patch_style_rules",columnId:"Rate",
         patch:{kind:"append",conditionFormula:"$Rate > 0",style:{fontBold:true}}});
-      const blocked=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
-        ...target,action:"field_presentation_source"}),"native_field_source_blocked");
-      assert(blocked.source==="column"&&blocked.transitionSupported===false,"native_field_rule_transition_not_blocked");
+      const commonStylesRequest={...formatTarget,columnId:"Rate",action:"style_rules"};
+      const commonStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_before_detach");
+      const inheritedRules=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...target,action:"field_presentation_source"}),"native_field_source_with_inherited_rules");
+      assert(inheritedRules.source==="column"&&inheritedRules.transitionSupported===true&&
+        inheritedRules.commonRuleCount===1&&inheritedRules.separationRequiresExcludeInheritedRules===true,
+        "native_field_rule_transition_not_qualified");
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",sourceRequest);
+      const detachRequest={...sourceRequest,change:{source:"field",confirmExcludeInheritedRules:true}};
+      const detached=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",detachRequest),"native_detach_rules");
+      const detachReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",detachRequest),"native_detach_rules_replay");
+      assert(detached.changed===true&&detached.source==="field"&&detachReplay.changed===false,"native_detach_rules_not_reconciled");
+      const fieldStylesRequest={...target,action:"style_rules"};
+      const detachedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_detached_styles");
+      assert(detachedStyles.source==="field"&&Array.isArray(detachedStyles.rules)&&detachedStyles.rules.length===0,
+        "native_detach_rules_aliased_helpers");
+      const localStylePatch={...target,action:"patch_style_rules",patch:{kind:"append",conditionFormula:"$Rate < 1",style:{fontItalic:true}}};
+      await callTool(bridgeBaseUrl,"grist_change_structure",localStylePatch);
+      const localStyleState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_independent_styles");
+      assert(localStyleState.source==="field"&&Array.isArray(localStyleState.rules)&&localStyleState.rules.length===1&&
+        localStyleState.rules[0]?.conditionFormula==="$Rate < 1","native_local_style_not_independent");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",revertRequest);
+      await callTool(bridgeBaseUrl,"grist_change_structure",{...localStylePatch,patch:{kind:"remove",conditionFormula:"$Rate < 1",confirmRemoveRule:true}});
+      const restoredOwner=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",revertRequest),"native_restore_inherited_styles");
+      assert(restoredOwner.changed===true&&restoredOwner.source==="column","native_restore_inherited_styles_failed");
+      const restoredStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_restored_styles");
+      assert(restoredStyles.source==="column"&&isDeepStrictEqual(restoredStyles.inherited,commonStyles),
+        "native_inherited_style_not_restored");
+      const preservedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_preserved");
+      assert(isDeepStrictEqual(preservedStyles,commonStyles)&&isDeepStrictEqual((await readValues()).records,before.records),
+        "native_detach_changed_common_rules_or_values");
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
