@@ -87,6 +87,11 @@ The guard is deliberately small; semantic consistency still requires review and 
 The retained native probes create synthetic documents/users only in disposable
 Grist instances with test login enabled. Never enable test login in production
 or run these mutating probes against a real user deployment.
+The compatibility container uses its actual bundled widget registry
+(`GRIST_WIDGET_LIST_URL=`); the external mutable registry is not a native
+compatibility oracle. Calendar representation is still discovered from
+Grist and checked without mocks or skipped tests. The external catalog's
+availability is not qualified by this suite.
 
 | Workflow / tool | Current purpose |
 | --- | --- |

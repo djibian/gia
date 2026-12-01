@@ -53,6 +53,7 @@ jobs:
       - name: Start Grist Community
         id: grist
         run: |
+          # Qualify the actual bundled native widgets without a mutable external registry.
           container_id=$(docker run --detach --name test-grist \
             --label com.gia.disposable-grist=true \
             --publish 127.0.0.1:8484:8484 \
@@ -60,6 +61,7 @@ jobs:
             --env GRIST_IN_SERVICE=true \
             --env GRIST_TEST_LOGIN=1 \
             --env GRIST_LOG_LEVEL=warn \
+            --env GRIST_WIDGET_LIST_URL= \
             gristlabs/grist-oss:${{ matrix.grist_version }})
           echo "container-id=$container_id" >> "$GITHUB_OUTPUT"
 
