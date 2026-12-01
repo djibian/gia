@@ -122,7 +122,7 @@ function resolveStyleOwners(
   tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
   fieldResponse: unknown, tableId: string, columnId: string | undefined,
   widgetId: number | undefined, limit: number
-): { owner: StyleOwner; column?: StyleOwner; tables: ReturnType<typeof nativeRows> } {
+): { owner: StyleOwner; column?: StyleOwner; section?: ReturnType<typeof nativeRows>[number]; tables: ReturnType<typeof nativeRows> } {
   if (!IDENTIFIER.test(tableId) || (columnId !== undefined &&
       (!IDENTIFIER.test(columnId) || columnId.startsWith("gristHelper_")))) {
     throw new Error("Style target requires stable public table and column IDs.");
@@ -152,7 +152,7 @@ function resolveStyleOwners(
     const fields = nativeRows(fieldResponse, "Field", limit);
     const matchesField = fields.filter(row => row.fields.parentId === widgetId && row.fields.colRef === column.ref);
     if (matchesField.length !== 1) throw new Error("Native style field identity missing or ambiguous.");
-    return {owner: makeOwner(matchesField[0]!, "widgetOptions", CELL_HELPER), column, tables};
+    return {owner: makeOwner(matchesField[0]!, "widgetOptions", CELL_HELPER), column, section, tables};
   }
   const rawRef = table.fields.rawViewSectionRef;
   if (typeof rawRef !== "number" || !Number.isInteger(rawRef) || rawRef < 1) {
@@ -167,10 +167,10 @@ function resolveStyleOwners(
 /** Shared stable native section-field ownership and persisted presentation source. */
 export function resolveFieldPresentation(metadata: StyleMetadata, tableId: string, columnId: string,
   widgetId: number, limit: number) {
-  const {owner,column}=resolveStyleOwners(metadata.tables,metadata.columns,metadata.sections,
+  const {owner,column,section}=resolveStyleOwners(metadata.tables,metadata.columns,metadata.sections,
     metadata.fields,tableId,columnId,widgetId,limit);
-  if (!column) throw new Error("Native presentation field identity unavailable.");
-  return {owner,column,source:fieldPresentationSource(owner.fields.widgetOptions)};
+  if (!column||!section) throw new Error("Native presentation field identity unavailable.");
+  return {owner,column,section,source:fieldPresentationSource(owner.fields.widgetOptions)};
 }
 function fieldPresentationSource(raw: unknown) {
   return raw===""||raw===null?"column" as const:typeof raw==="string"?"field" as const:"unknown" as const;

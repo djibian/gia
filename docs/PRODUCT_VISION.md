@@ -45,6 +45,9 @@ filters. Native data migration remains separately bounded by record operations.
 Native scalar number and date/time formats use the same common/local
 presentation inspection and differential reconciliation, preserving values
 and unrelated options. Persisted configuration is not rendered-output proof.
+Explicit bounded common/local ownership transitions let the client establish
+independent presentation for ordinary fields without helper dependencies,
+or deliberately return to the common settings.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

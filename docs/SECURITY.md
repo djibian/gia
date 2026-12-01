@@ -297,7 +297,10 @@ Scalar format inspection and edits require fresh native Owner proof with the
 appropriate read or schema-write grant, verified public target identities and
 existing separate settings for local edits. Only closed format fields are
 accepted; full widget options, native IDs and stored cells are not exposed
-by these projections. Native formatting tests operate on disposable synthetic
+by these projections. Explicit presentation ownership transitions require
+native Owner and schema-write, stable field identity and verified absence of
+display/rule dependencies; returning to common requires confirmation of
+discarded local options. Native formatting tests operate on disposable synthetic
 documents; no full-table export or local formatter is exposed as qualification.
 
 Native conditional-format changes require doc.schema:write and a verified

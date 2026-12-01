@@ -304,6 +304,22 @@ formatted-value observation over that unbounded channel. Existing bounded
 record reads observe native stored/calculated values, not rendered strings.
 No browser renderer or local formatting engine is used for runtime qualification.
 
+`grist_inspect(action="field_presentation_source",documentId,tableId,columnId,widgetId)`
+observes the persisted common/local owner and whether a bounded ownership
+transition is supported, under fresh native Owner proof and `doc:read`.
+`grist_change_structure(action="set_field_presentation_source")` uses the same
+stable target with `change:{source:"field"}` or
+`change:{source:"column",confirmDiscardLocal:true}`. It requires native Owner
+and `doc.schema:write`. On ordinary non-reference fields of grid/Card/Card List
+widgets with complete metadata and no display or conditional-rule helper
+dependencies, separation copies the complete common widget options (empty
+options become an explicit empty object); returning to common explicitly
+discards the local options, restoring the current common presentation.
+Already matching source is a verified no-op; no implicit activation or
+promotion of local settings to common. Exact preflight and native readback
+verify the field, common metadata and stable identity; no atomic CAS or
+rendering claim. Protected helper-dependent transitions are not guessed.
+
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
 column, reusing the same closed leaves and Boolean composition supported by configured-column

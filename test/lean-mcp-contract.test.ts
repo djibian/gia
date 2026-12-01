@@ -1094,3 +1094,22 @@ test("scalar formatting actions accept only closed patterns and stable presentat
   }
   assert.throws(()=>inspect.options.inputSchema!.parse({...readInput,columnId:"gristHelper_Private"}));
 });
+
+
+test("field presentation source is explicit and discarding local settings requires confirmation",async()=>{
+  const calls:unknown[]=[];
+  const registrations=capture({
+    inspectFieldPresentationSource:async(...args:unknown[])=>{calls.push(args);return {};},
+    setFieldPresentationSource:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const inspect=registrations.find(entry=>entry.name==="grist_inspect")!;
+  const write=registrations.find(entry=>entry.name==="grist_change_structure")!;
+  const target={documentId:"doc-1",tableId:"Items",columnId:"Value",widgetId:7};
+  await inspect.callback(inspect.options.inputSchema!.parse({...target,action:"field_presentation_source"}));
+  const request={...target,action:"set_field_presentation_source",change:{source:"field"}};
+  await write.callback(write.options.inputSchema!.parse(request));
+  assert.deepEqual(calls,[["doc-1","Items","Value",7],["doc-1","Items","Value",7,{source:"field"}]]);
+  assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"column"}}));
+  assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"field",widgetOptions:"{}"}}));
+  assert.throws(()=>write.options.inputSchema!.parse({...request,widgetId:0}));
+});

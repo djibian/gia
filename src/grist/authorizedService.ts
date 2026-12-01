@@ -84,7 +84,8 @@ import {
 } from "./selectBy.js";
 import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUpdateInput } from "./formColumnOptions.js";
 import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors } from "./choiceOptions.js";
-import { inspectFieldPresentation, readFieldPresentation, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
+import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership,
+  planFieldOwnership, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
 import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
@@ -3101,6 +3102,46 @@ export class AuthorizedGristService {
     }
     return this.mutatePresentation("remove_choice_option",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
       before=>planRemoveChoiceOption(before,label),plan=>({choices:plan.choices}),widgetId);
+  }
+
+  async inspectFieldPresentationSource(documentIdOrUrl:string,tableId:string,columnId:string,widgetId:number):Promise<unknown> {
+    return this.execute("inspect_field_presentation_source",documentIdOrUrl,undefined,async id=>{
+      assertPublicTableId(tableId);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw new Error("Provide a public presentation column ID.");
+      await this.inner.assertDocumentOwner(id);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const state=readFieldOwnership(await this.loadPresentationMetadata(id,limit,true,true,widgetId),tableId,columnId,widgetId,limit);
+      return {documentId:id,tableId,columnId,widgetId,...inspectFieldOwnership(state)};
+    });
+  }
+
+  async setFieldPresentationSource(documentIdOrUrl:string,tableId:string,columnId:string,widgetId:number,
+    change:FieldPresentationChange):Promise<unknown> {
+    return this.execute("set_field_presentation_source",documentIdOrUrl,1,async id=>{
+      assertPublicTableId(tableId);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw new Error("Provide a public presentation column ID.");
+      await this.inner.assertDocumentOwner(id);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const read=async()=>readFieldOwnership(await this.loadPresentationMetadata(id,limit,true,true,widgetId),
+        tableId,columnId,widgetId,limit);
+      const before=await read(),plan=planFieldOwnership(before,change);
+      const result={documentId:id,tableId,columnId,widgetId,source:change.source,
+        changed:plan.changed,persistedOptionsVerified:true,nativeRenderingQualified:false};
+      if(!plan.changed)return result;
+      if(!isDeepStrictEqual(before,await read()))throw new Error("Native field ownership changed before update; reconcile first.");
+      try{
+        await this.uiActions.updateFormFieldOptions(id,before.fieldRef,plan.widgetOptions);
+        const after=await read();
+        const expected={...before,source:change.source,localOptions:plan.widgetOptions,
+          field:{...before.field,widgetOptions:plan.widgetOptions}};
+        if(!isDeepStrictEqual(after,expected))throw new Error("Native field ownership or preserved metadata differs after write.");
+        return result;
+      }catch(error){
+        throw new SchemaWriteVerificationError("set_field_presentation_source",
+          "Native field ownership update may be uncertain; inspect before retry: "+
+          (error instanceof Error?error.message:"unknown effect"));
+      }
+    });
   }
 
   async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number):Promise<unknown> {

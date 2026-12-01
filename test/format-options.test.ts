@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inspectFormatColumn, planFormatUpdate, readFormatColumnState } from "../src/grist/formatOptions.js";
-import { inspectFieldPresentation, readFieldPresentation } from "../src/grist/presentationOptions.js";
+import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership, planFieldOwnership } from "../src/grist/presentationOptions.js";
 
 const snapshot=(type:string,options:unknown,isFormula=true)=>({columns:[{id:"Value",fields:{type,
   isFormula,formula:isFormula?"$Base":"",colRef:3,widgetOptions:JSON.stringify(options)}}]});
@@ -56,4 +56,32 @@ test("format local field scope inherits on read but refuses implicit activation"
   assert.deepEqual(planFormatUpdate(state,{dateFormat:"DD/MM/YYYY"}).options,
     {dateFormat:"DD/MM/YYYY",isCustomDateFormat:false,opaque:true});
   assert.equal(col.widgetOptions,'{"dateFormat":"YYYY"}');
+});
+
+
+test("explicit field ownership copies common options, refuses hidden helper effects and confirms discard",()=>{
+  const col={parentId:1,colId:"Value",type:"Numeric",isFormula:false,formula:"",
+    widgetOptions:'{"numMode":"percent","opaque":true}',rules:null,displayCol:0,visibleCol:0};
+  const metadata=(raw:string,extra:Record<string,unknown>={},column:Record<string,unknown>={})=>({
+    tables:{records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}]},
+    columns:{records:[{id:2,fields:{...col,...column}}]},
+    sections:{records:[{id:11,fields:{tableRef:1,parentId:3,parentKey:"record"}}]},
+    fields:{records:[{id:12,fields:{parentId:11,colRef:2,widgetOptions:raw,rules:null,displayCol:0,visibleCol:0,...extra}}]}});
+  const read=(raw:string,extra:Record<string,unknown>={},column:Record<string,unknown>={})=>
+    readFieldOwnership(metadata(raw,extra,column),"Items","Value",11,20);
+  const before=read("");
+  assert.deepEqual(inspectFieldOwnership(before),{source:"column",status:"observed",transitionSupported:true});
+  assert.deepEqual(planFieldOwnership(before,{source:"field"}),{changed:true,widgetOptions:col.widgetOptions});
+  const local=read('{"numMode":"decimal"}');
+  assert.equal(planFieldOwnership(local,{source:"field"}).changed,false);
+  assert.deepEqual(planFieldOwnership(local,{source:"column",confirmDiscardLocal:true}),{changed:true,widgetOptions:""});
+  assert.equal(planFieldOwnership(before,{source:"column",confirmDiscardLocal:true}).changed,false);
+  assert.throws(()=>planFieldOwnership(local,{source:"column"} as never),/confirm/);
+  for(const protectedState of [read("",{displayCol:9}),read("",{rules:["L",9]}),
+    read("",{widgetOptions:"not-json"}),read("",{},{rules:["L",8]}),
+    read("",{},{type:"Ref:People"}),read("",{},{widgetOptions:'{"rulesOptions":[{}]}'})]){
+    assert.equal(inspectFieldOwnership(protectedState).transitionSupported,false);
+    assert.throws(()=>planFieldOwnership(protectedState,{source:"field"}),/protected/);
+  }
+  assert.equal(planFieldOwnership(read("",{},{widgetOptions:""}),{source:"field"}).widgetOptions,"{}");
 });

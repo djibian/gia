@@ -835,6 +835,11 @@ export function registerLeanTools(
           })
           .strict(),
         z.object({
+          action:z.literal("field_presentation_source"),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          widgetId:positiveIdSchema
+        }).strict(),
+        z.object({
           action: z.literal("format_options"),
           documentId: documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
           widgetId:positiveIdSchema.optional()
@@ -888,6 +893,8 @@ export function registerLeanTools(
             return textResult(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
+          case "field_presentation_source":
+            return textResult(await grist.inspectFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "format_options":
             return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
@@ -1244,6 +1251,15 @@ export function registerLeanTools(
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
+            action:z.literal("set_field_presentation_source"),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            widgetId:positiveIdSchema,
+            change:z.discriminatedUnion("source",[
+              z.object({source:z.literal("field")}).strict(),
+              z.object({source:z.literal("column"),confirmDiscardLocal:z.literal(true)}).strict()
+            ])
+          }).strict(),
+        z.object({
             action:z.literal("patch_format_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
             widgetId:positiveIdSchema.optional(),
@@ -1575,6 +1591,8 @@ export function registerLeanTools(
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
             ));
+          case "set_field_presentation_source":
+            return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
           case "patch_format_options":
             return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
           case "remove_choice_option":
