@@ -185,12 +185,13 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "choice_options", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "choice_options", "format_options", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
       "choice_options: {action,documentId,tableId,columnId,widgetId?}; observe common or persisted field-local configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses. Field edits require existing separate settings and Owner; inherited settings are not activated.",
+      "format_options: {action,documentId,tableId,columnId,widgetId?}; Owner-gated persisted numeric/date/time format and common/local source, not rendered value.",
       "access_rules: {action,documentId,schemaImpact?:{kind:'table',tableId}|{kind:'column',tableId,columnId},policyCoverage?:{target:{kind:'table',tableId}|{kind:'column',tableId,columnId},operation:'read'|'create'|'update'|'delete'}}"
     ],
     constraints: [
@@ -288,7 +289,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     ]
   },
   grist_change_structure: {
-    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "remove_choice_option", "update_dropdown_condition",
+    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "remove_choice_option", "patch_format_options", "update_dropdown_condition",
       "patch_style_rules", "style_rules", "append_style_rule", "reorder_column_style_rules", "remove_column_style_rule", "append_row_style_rule", "update_row_style_rule", "reorder_row_style_rules", "remove_row_style_rule", "replace_row_style_formula", "replace_style_formula", "rename_column", "delete_columns", "access_rule_group", "retarget_access_rule_columns", "patch_access_rule_permissions", "patch_access_rule_condition", "swap_access_rule_order", "insert_access_rule_before", "remove_access_rule", "ensure_owner_schema_guard", "grant_document_user", "revoke_document_user", "change_document_user_role"],
     request: [
       "update_document: {action,documentId,update:{name?,type?:'normal'|'template'|'tutorial'}|{timezone:'UTC'|'Europe/Paris'}|{locale:'fr-FR'|'en-US'}}",
@@ -299,6 +300,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "reorder_choice_options: {action,documentId,tableId,columnId,widgetId?,orderedLabels:[every existing Choice/ChoiceList label in desired order]}; exact 2–64-label permutation, preserving colors and all other native options; repeated order is a no-op.",
       "set_choice_colors: {action,documentId,tableId,columnId,widgetId?,label:existingChoice,colors:{fillColor?:'#RRGGBB',textColor?:'#RRGGBB'}}; updates colors of one existing Choice/ChoiceList label only, keeps labels and siblings, repeat no-op.",
       "remove_choice_option: {action,documentId,tableId,columnId,widgetId?,label,confirmRemoveChoice:true}; remove a configured label only; existing values, saved filters, styles and sibling options are not migrated. Replay absent label is no-op.",
+      "patch_format_options: {action,documentId,tableId,columnId,widgetId?,update:{numMode?,decimals?,maxDecimals?,numSign?,currency?,dateFormat?,timeFormat?}}; Owner + schema write, existing local settings only. Numeric overrides null clears, 0..20 fraction digits; date patterns include YYYY. Only compatible type fields; preserves other metadata and cells.",
       "update_dropdown_condition: {action,documentId,tableId,columnId,condition:null|{kind:'choice_field_equals_literal',choiceColumnId,value}|{kind:'choice_field_equals_record'|'choice_field_equals_record_ref',choiceColumnId,recordColumnId}|{kind:'choice_id_in_record_reflist',recordColumnId}}; typed native Ref/RefList predicate, also {kind:'not',condition:leaf} or {kind:'all'|'any',conditions:[2–8 leaves or negated leaves]}; null removes it.",
       "patch_style_rules: {action,documentId,tableId,columnId?,widgetId?,patch:{kind:append|update|replace_formula|move_before|remove,...}}; same owner selection as inspection, field must already use separate settings. Exact unique formula selector, update merges explicit attributes, move_before uses a unique formula or null for end, remove requires confirmRemoveRule:true; preserves opaque paired neighbors; Owner required.",
       "style_rules: {action,documentId,tableId,columnId,conditionFormula:GristPython,style:{fillColor?:'#RRGGBB',textColor?:'#RRGGBB',fontBold?:boolean}}; create or update a native column style rule, preserve unrelated options. Bold-only edits retain colors.",

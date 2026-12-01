@@ -240,3 +240,29 @@ test("local choice mutation checks Owner, exact field identity and common option
   raw="";await assert.rejects(()=>service.appendChoiceOptions("doc","Items","Status",["New"],11),/separate/);
   assert.equal(writes,1);
 });
+
+
+test("format mutation requires Owner even for common options and preserves exact metadata",async()=>{
+  let raw='{"numMode":"currency","currency":"EUR","opaque":true}',writes=0,owner=false,corrupt=false;
+  const inner={maxReadRecords:100,assertDocumentOwner:async()=>{if(!owner)throw Error("Owner required");},
+    listColumns:async()=>({columns:[{id:"Value",fields:{type:"Numeric",colRef:2,isFormula:true,
+      formula:corrupt&&writes?"$Other":"$Base",widgetOptions:raw}}]}),
+    updateColumns:async(_d:string,_t:string,columns:Array<{fields:{widgetOptions:string}}>)=>{
+      writes++;raw=columns[0]!.fields.widgetOptions;
+    }} as unknown as GristService;
+  const auth={assertDocumentAllowed:async(_p:Principal,id:string)=>id} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
+  const principal={id:"synthetic",transport:"mcp",grants:[{documentIds:["doc"],workspaceIds:[],capabilities:["doc.schema:write"]}]} as Principal;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
+  await assert.rejects(()=>service.patchFormatOptions("doc","Items","Value",{decimals:1}),/Owner/);
+  assert.equal(writes,0);owner=true;
+  const patch={numMode:"percent" as const,decimals:1,currency:null};
+  const first=await service.patchFormatOptions("doc","Items","Value",patch) as {changed:boolean};
+  const replay=await service.patchFormatOptions("doc","Items","Value",patch) as {changed:boolean};
+  assert(first.changed&&!replay.changed);assert.equal(writes,1);
+  assert.deepEqual(JSON.parse(raw),{numMode:"percent",decimals:1,opaque:true});
+  // Reset the counter so corruption appears only after the next actual write.
+  writes=0;corrupt=true;
+  await assert.rejects(()=>service.patchFormatOptions("doc","Items","Value",{decimals:2}),/may be uncertain/);
+  assert.equal(writes,1);
+});
