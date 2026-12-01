@@ -3386,6 +3386,49 @@ async function run(): Promise<void> {
       ...choicesRequest, values: ["duplicata", "duplicata"]
     });
 
+    // Retiring a configured choice is native presentation, not row migration or validation.
+    const choiceDoc={documentId:emptyDocumentId,tableId:"CompatChoices"};
+    await callTool(bridgeBaseUrl,"grist_add_records",{...choiceDoc,
+      records:[{fields:{Status:"en attente",Tags:["L","bureau","terrain"]}}]});
+    const readChoices=()=>gristApi(gristBaseUrl,apiKey,
+      `${configuredDocPath}/tables/CompatChoices/records`) as Promise<MetaRecords>;
+    const beforeRetire=await readChoices();
+    const inspected=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      ...choiceDoc,action:"choice_options",columnId:"Status"}),"native_choice_inspected");
+    assert(inspected.status==="observed"&&isDeepStrictEqual(inspected.choices,[
+      {label:"refusé",colorsStatus:"observed",colors:{}},
+      {label:"en attente",colorsStatus:"observed",colors:colorRequest.colors},
+      {label:"validé",colorsStatus:"observed",colors:{}}
+    ]),"native_choice_inspection_wrong");
+    for(const [columnId,label] of [["Status","en attente"],["Tags","terrain"],["CalculatedStatus","en attente"]]) {
+      const request={...choiceDoc,action:"remove_choice_option",columnId,label,confirmRemoveChoice:true};
+      const removed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_choice_retire");
+      const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_choice_retire_replay");
+      assert(removed.changed===true&&removed.persistedOptionsVerified===true&&replay.changed===false,
+        "native_choice_retire_not_verified");
+    }
+    assert(isDeepStrictEqual((await readChoices()).records,beforeRetire.records),"native_retire_changed_existing_values");
+    const retired=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      ...choiceDoc,action:"choice_options",columnId:"Status"}),"native_choice_retired_observation");
+    assert(retired.status==="observed"&&isDeepStrictEqual(retired.choices,[
+      {label:"refusé",colorsStatus:"observed",colors:{}},{label:"validé",colorsStatus:"observed",colors:{}}
+    ]),"native_choice_retirement_inspection_wrong");
+    // Grist accepts out-of-list data; this is not a validation or ACL feature.
+    await callTool(bridgeBaseUrl,"grist_add_records",{...choiceDoc,
+      records:[{fields:{Status:"en attente",Tags:["L","terrain"]}}]});
+    const currentRows=await readChoices();
+    assert(currentRows.records.length===beforeRetire.records.length+1&&
+      currentRows.records.filter(r=>r.fields.Status==="en attente").length===2,
+      "native_retired_value_not_readable");
+    // A re-added label retains its historical color metadata.
+    await callTool(bridgeBaseUrl,"grist_change_structure",{...choicesRequest,values:["en attente"]});
+    const restored=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      ...choiceDoc,action:"choice_options",columnId:"Status"}),"native_choice_restored");
+    assert(restored.status==="observed"&&isDeepStrictEqual(restored.choices,[
+      {label:"refusé",colorsStatus:"observed",colors:{}},{label:"validé",colorsStatus:"observed",colors:{}},
+      {label:"en attente",colorsStatus:"observed",colors:colorRequest.colors}
+    ]),"native_retired_choice_color_not_preserved");
+
     const columnPath = `${configuredDocPath}/tables/Placements/columns`;
     const nativeColumns = await gristApi(gristBaseUrl, apiKey, columnPath) as {
       columns: Array<{ id: string; fields: { colRef: number; widgetOptions: string } }>;

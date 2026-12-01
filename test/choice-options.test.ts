@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, readChoiceColumnState } from "../src/grist/choiceOptions.js";
+import { inspectChoiceColumn, planRemoveChoiceOption, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, readChoiceColumnState } from "../src/grist/choiceOptions.js";
 
 const snapshot = (type = "Choice", widgetOptions = JSON.stringify({
   choices: ["validé"], choiceOptions: { "validé": { fillColor: "#12AB34" } },
@@ -113,4 +113,41 @@ test("choice reorder rejects omissions, insertions, collisions and malformed lab
     assert.throws(() => planReorderChoiceOptions(original, attempt), /complete unique existing label set/);
   }
   assert.equal(planReorderChoiceOptions(original, original.choices).changed, false);
+});
+
+
+test("common choice inspection is independent of formula ownership and omits opaque options", () => {
+  const raw={columns:[{id:"Status",fields:{type:"Choice",widgetOptions:JSON.stringify({
+    choices:["A","B","C","D"], choiceOptions:{A:{fillColor:"#123456",opaque:"private"},
+      B:{textColor:"malformed"},C:{fillColor:"#ABCDEF"},hidden:{secret:"private"}},
+    formQuestion:"private"
+  })}}]};
+  const actual=inspectChoiceColumn(raw,"Status",10);
+  assert.deepEqual(actual,{status:"observed",type:"Choice",choices:[
+    {label:"A",colorsStatus:"protected",colors:{fillColor:"#123456"}},
+    {label:"B",colorsStatus:"incomplete",colors:{}},
+    {label:"C",colorsStatus:"observed",colors:{fillColor:"#ABCDEF"}},
+    {label:"D",colorsStatus:"observed",colors:{}}
+  ]});
+  assert(!JSON.stringify(actual).includes("private"));
+  assert.deepEqual(inspectChoiceColumn({columns:[{id:"Status",fields:{type:"Choice"}}]},"Status",10),
+    {status:"incomplete",type:"Choice"});
+  assert.deepEqual(inspectChoiceColumn(snapshot("Choice",'{"choices":["A"],"choiceOptions":[]}'),"Status",10),
+    {status:"observed",type:"Choice",choices:[{label:"A",colorsStatus:"incomplete"}]});
+  assert.deepEqual(inspectChoiceColumn(snapshot("Text"),"Status",10),{status:"unsupported"});
+  assert.deepEqual(inspectChoiceColumn(snapshot("Choice",'{"choices":["A","A"]}'),"Status",10),{status:"incomplete"});
+  assert.deepEqual(inspectChoiceColumn(snapshot(),"Status",2),{status:"incomplete"});
+});
+
+test("retiring configured choices preserves style entries, opaque siblings and replay",()=>{
+  for (const type of ["Choice","ChoiceList"]) {
+    const before=readChoiceColumnState(snapshot(type), "Status", 50);
+    const plan=planRemoveChoiceOption(before,"validé");
+    assert.deepEqual(plan.choices,[]);
+    assert.equal(plan.changed,true);
+    assert.deepEqual(plan.options,{...before.options,choices:[]});
+    const after=readChoiceColumnState(snapshot(type,plan.widgetOptions),"Status",50);
+    assert.equal(planRemoveChoiceOption(after,"validé").changed,false);
+    assert.throws(()=>planRemoveChoiceOption(before," invalid"),/bounded plain/);
+  }
 });

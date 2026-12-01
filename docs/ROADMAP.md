@@ -4,7 +4,22 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native choice domains
+
+- Establish stable inspection and differential edits of common and existing
+  local Choice/ChoiceList presentation (configured labels, order and supported
+  styles), with opaque-neighbor preservation. Reuse the common/local field
+  resolution established for conditional styles rather than inventing a new
+  widget metadata system. Qualify native persisted values separately from
+  configured choices and do not claim menu visibility or validation.
+- Assess native RenameChoices for actual value and saved-filter migration,
+  including formula/ACL/predicate dependencies, trigger effects, current
+  credential authority and deployment write bounds. Expose a migration only
+  if its native scope can be bounded and verified without guessing or silently
+  rewriting formulas; otherwise document the limitation and compose existing
+  authorized record operations. No production browser or new authority.
+- On convergence absorb durable constraints into the current contract and
+  remove the completed selection; reassess the next vertical evolution.
 
 ## Deferred work
 

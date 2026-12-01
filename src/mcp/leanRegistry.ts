@@ -51,7 +51,7 @@ export const LEAN_TOOL_REGISTRY: readonly LeanToolDefinition[] = [
     destructive: false,
     title: "Inspect a Grist application",
     description:
-      "Inspect compact document metadata (including normalized normal/template/tutorial type), page, widget, ordered native conditional styles, ordinary column formulas or bounded persisted access-rule structure; optional explicitly bounded native calculation observations. Supported ACL structure may include a bounded LinkKey name but never a LinkKey value or secret-bearing URL. ACL inspection additionally requires a fresh native Grist document-owner proof, redacts unsupported/sensitive formulas and never presents persisted definitions as proof of effective enforcement or confidentiality; native defaults, schema-edit/structure authority and formulas remain relevant. Incomplete private metadata is reported rather than guessed."
+      "Inspect compact document metadata (including normalized normal/template/tutorial type), page, widget, ordered native conditional styles, ordinary column formulas, common choice options or bounded persisted access-rule structure; optional explicitly bounded native calculation observations. Supported ACL structure may include a bounded LinkKey name but never a LinkKey value or secret-bearing URL. ACL inspection additionally requires a fresh native Grist document-owner proof, redacts unsupported/sensitive formulas and never presents persisted definitions as proof of effective enforcement or confidentiality; native defaults, schema-edit/structure authority and formulas remain relevant. Incomplete private metadata is reported rather than guessed."
   },
   {
     name: "grist_query",
@@ -185,16 +185,18 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "choice_options", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
+      "choice_options: {action,documentId,tableId,columnId}; observe common configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses.",
       "access_rules: {action,documentId,schemaImpact?:{kind:'table',tableId}|{kind:'column',tableId,columnId},policyCoverage?:{target:{kind:'table',tableId}|{kind:'column',tableId,columnId},operation:'read'|'create'|'update'|'delete'}}"
     ],
     constraints: [
       "Document inspection reports persisted locale and timezone when available, with explicit settings completeness.",
       "Style inspection requires native Owner proof and complete bounded native metadata. It does not establish browser rendering.",
+      "Choice inspection requires native Owner proof and an ordinary visible column. Observed common configured labels/colors do not prove local field appearance, menu membership or value validation.",
       "Column formula inspection requires native Owner proof and a visible stable column ID. Native result classifications do not establish trigger events or a complete dependency graph.",
       "Page widget inspection projects native form fields using stable table and column IDs. Persisted section publication intent does not establish public access.",
       "ACL inspection requires native Owner proof; optional schemaImpact identifies references, not effective security. Share context reports only whether a native share metadata row was observed, not dynamic rules or public access.",
@@ -286,7 +288,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     ]
   },
   grist_change_structure: {
-    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "update_dropdown_condition",
+    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "remove_choice_option", "update_dropdown_condition",
       "patch_style_rules", "style_rules", "append_style_rule", "reorder_column_style_rules", "remove_column_style_rule", "append_row_style_rule", "update_row_style_rule", "reorder_row_style_rules", "remove_row_style_rule", "replace_row_style_formula", "replace_style_formula", "rename_column", "delete_columns", "access_rule_group", "retarget_access_rule_columns", "patch_access_rule_permissions", "patch_access_rule_condition", "swap_access_rule_order", "insert_access_rule_before", "remove_access_rule", "ensure_owner_schema_guard", "grant_document_user", "revoke_document_user", "change_document_user_role"],
     request: [
       "update_document: {action,documentId,update:{name?,type?:'normal'|'template'|'tutorial'}|{timezone:'UTC'|'Europe/Paris'}|{locale:'fr-FR'|'en-US'}}",
@@ -296,6 +298,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "append_choice_options: {action,documentId,tableId,columnId,values:[unique choice labels]}; appends only missing labels on Choice/ChoiceList columns, preserving order, colors, Form and other settings; max 64, replay no-op.",
       "reorder_choice_options: {action,documentId,tableId,columnId,orderedLabels:[every existing Choice/ChoiceList label in desired order]}; exact 2–64-label permutation, preserving colors and all other native options; repeated order is a no-op.",
       "set_choice_colors: {action,documentId,tableId,columnId,label:existingChoice,colors:{fillColor?:'#RRGGBB',textColor?:'#RRGGBB'}}; updates colors of one existing Choice/ChoiceList label only, keeps labels and siblings, repeat no-op.",
+      "remove_choice_option: {action,documentId,tableId,columnId,label,confirmRemoveChoice:true}; retire a configured common label only; existing values, saved filters, styles and sibling options are not migrated. Replay absent label is no-op.",
       "update_dropdown_condition: {action,documentId,tableId,columnId,condition:null|{kind:'choice_field_equals_literal',choiceColumnId,value}|{kind:'choice_field_equals_record'|'choice_field_equals_record_ref',choiceColumnId,recordColumnId}|{kind:'choice_id_in_record_reflist',recordColumnId}}; typed native Ref/RefList predicate, also {kind:'not',condition:leaf} or {kind:'all'|'any',conditions:[2–8 leaves or negated leaves]}; null removes it.",
       "patch_style_rules: {action,documentId,tableId,columnId?,widgetId?,patch:{kind:append|update|replace_formula|move_before|remove,...}}; same owner selection as inspection, field must already use separate settings. Exact unique formula selector, update merges explicit attributes, move_before uses a unique formula or null for end, remove requires confirmRemoveRule:true; preserves opaque paired neighbors; Owner required.",
       "style_rules: {action,documentId,tableId,columnId,conditionFormula:GristPython,style:{fillColor?:'#RRGGBB',textColor?:'#RRGGBB',fontBold?:boolean}}; create or update a native column style rule, preserve unrelated options. Bold-only edits retain colors.",

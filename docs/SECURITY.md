@@ -285,6 +285,13 @@ resolve native refs privately and retain schema-write authority. Replacement
 refuses detected stale metadata before mutation, without claiming atomic CAS.
 Creation does not guess newly assigned native refs for self-dependencies.
 
+Common choice inspection requires fresh Owner proof and doc:read on an ordinary
+visible column; it projects bounded labels and supported colors, not raw
+widget options or private refs. Choice presentation edits retain the existing
+schema-write boundary and verify persisted target metadata and sibling options.
+Retiring a configured label neither migrates data nor changes saved filters,
+ACLs or native value validation.
+
 Native conditional-format changes require doc.schema:write and a verified
 native owner. Formula text is a Grist column formula, not an ACL condition.
 The shared executor uses fixed private native actions, preserves unrelated

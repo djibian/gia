@@ -7,12 +7,13 @@ import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean } = {}) {
+function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean } = {}) {
   let reads = 0, writes = 0;
   let raw = JSON.stringify({ choices: opts.choices ?? ["validé"], custom: { keep: true },
     choiceOptions: { "validé": { fillColor: "#12AB34" } }, formRequired: true });
   const inner = {
     maxReadRecords: 100,
+    assertDocumentOwner: async () => {if(opts.editor)throw new Error("Owner required");},
     listColumns: async () => {
       reads++;
       return { columns: [{ id: "Status", fields: {
@@ -179,4 +180,28 @@ test("calculated Choice presentation writes preserve formula metadata and replay
     await assert.rejects(action(corrupt.service), /may be uncertain|may already have succeeded/);
     assert.equal(corrupt.current().writes, 1);
   }
+});
+
+
+test("common choice inspection is Owner-gated, and retirement uses the shared exact write boundary",async()=>{
+  const denied=harness({denied:true});
+  await assert.rejects(denied.service.inspectChoiceOptions("doc","Stages","Status"),/DENIED/);
+  assert.equal(denied.current().reads,0);
+  const editor=harness({editor:true});
+  await assert.rejects(editor.service.inspectChoiceOptions("doc","Stages","Status"),/Owner required/);
+  assert.equal(editor.current().reads,0);
+  const h=harness();
+  const actual=await h.service.inspectChoiceOptions("doc","Stages","Status");
+  assert.deepEqual(actual,{documentId:"doc",tableId:"Stages",columnId:"Status",status:"observed",type:"Choice",
+    choices:[{label:"validé",colorsStatus:"observed",colors:{fillColor:"#12AB34"}}]});
+  await assert.rejects(h.service.removeChoiceOption("doc","Stages","gristHelper_Private","validé",true),/public/);
+  const first=await h.service.removeChoiceOption("doc","Stages","Status","validé",true);
+  assert.deepEqual(first,{documentId:"doc",tableId:"Stages",columnId:"Status",choices:[],changed:true,persistedOptionsVerified:true});
+  const again=await h.service.removeChoiceOption("doc","Stages","Status","validé",true) as {changed:boolean};
+  assert.equal(again.changed,false);
+  assert.equal(h.current().writes,1);
+  assert.deepEqual(h.current().options.choiceOptions,{"validé":{fillColor:"#12AB34"}});
+  const corrupt=harness({corrupt:true});
+  await assert.rejects(corrupt.service.removeChoiceOption("doc","Stages","Status","validé",true),/may be uncertain/);
+  assert.equal(corrupt.current().writes,1);
 });
