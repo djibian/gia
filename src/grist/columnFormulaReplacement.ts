@@ -5,6 +5,24 @@ type Json = Record<string, unknown>;
 type Column = { ref: number; fields: Json };
 export type ColumnFormulaKind = "calculated" | "trigger";
 
+// Native RecalcWhen enum, Grist app/common/gristTypes.ts.
+const RECALC_MODES = ["default", "never", "manual_updates"] as const;
+export type TriggerRecalculation = {
+  mode: typeof RECALC_MODES[number];
+  dependencyColumnIds: readonly string[];
+};
+
+function recalcMode(value: unknown): TriggerRecalculation["mode"] | undefined {
+  return typeof value === "number" && Number.isInteger(value) ? RECALC_MODES[value] : undefined;
+}
+
+function dependencyRefs(raw: unknown, columns: ReadonlyMap<string, Column>): number[] | undefined {
+  const refs = raw === null ? [] : Array.isArray(raw) && raw[0] === "L" ? raw.slice(1) : undefined;
+  if (!refs || refs.length > 100 || new Set(refs).size !== refs.length) return undefined;
+  const known = new Set([...columns.values()].map(column => column.ref));
+  return refs.every(ref => typeof ref === "number" && known.has(ref)) ? refs : undefined;
+}
+
 function object(value: unknown): Json | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Json : null;
@@ -44,44 +62,60 @@ function target(
   if (kind === "calculated" && found.fields.isFormula === true) return found;
   if (kind === "trigger" && found.fields.isFormula === false &&
       ["Text", "Choice"].includes(found.fields.type) && found.fields.formula.trim() &&
-      found.fields.recalcWhen === 0) {
-    const deps = found.fields.recalcDeps;
-    // Match the already supported DEFAULT insert/one-dependency trigger subset.
-    // The private dependency must resolve to another column on this table.
-    if (deps === null || (Array.isArray(deps) && deps.length === 2 &&
-        deps[0] === "L" && deps[1] !== found.ref &&
-        [...columns.values()].some(column => column.ref === deps[1]))) return found;
-  }
+      recalcMode(found.fields.recalcWhen) !== undefined &&
+      dependencyRefs(found.fields.recalcDeps, columns) !== undefined) return found;
   throw new Error("Target formula kind or native trigger metadata is outside the supported subset.");
 }
 
 /** A formula is ordinary Grist Python, never an ACL expression or raw UserAction. */
 export function planColumnFormulaReplacement(
   raw: unknown, columnId: string, formula: string, limit: number,
-  kind: ColumnFormulaKind = "calculated"
-): { changed: boolean } {
+  kind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation
+): { changed: boolean; fields: Json } {
   if (!columnId || typeof formula !== "string" || !formula.trim() ||
       formula.length > 4096 || /[\u0000]/.test(formula)) {
     throw new Error("Replacement requires an existing column and bounded nonempty formula.");
   }
   const before = snapshot(raw, limit);
-  return { changed: target(before, columnId, kind).fields.formula !== formula };
+  const previous = target(before, columnId, kind);
+  const desired: Json = { formula };
+  if (recalculation !== undefined) {
+    const { mode, dependencyColumnIds } = recalculation;
+    const nativeMode = RECALC_MODES.indexOf(mode);
+    if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId) || nativeMode < 0 ||
+        !Array.isArray(dependencyColumnIds) || dependencyColumnIds.length > 100 ||
+        new Set(dependencyColumnIds).size !== dependencyColumnIds.length ||
+        (mode !== "default" && dependencyColumnIds.length !== 0)) {
+      throw new Error("Provide an explicit supported trigger recalculation policy.");
+    }
+    const refs = dependencyColumnIds.map(id => {
+      const column = typeof id === "string" && PUBLIC_FORMULA_COLUMN_ID.test(id) ? before.get(id) : undefined;
+      if (!column) throw new Error("Trigger dependencies must be stable public same-table column IDs.");
+      return column.ref;
+    });
+    desired.recalcWhen = nativeMode;
+    desired.recalcDeps = refs.length ? ["L", ...refs] : null;
+  }
+  const fields = Object.fromEntries(Object.entries(desired)
+    .filter(([key, value]) => !isDeepStrictEqual(previous.fields[key], value)));
+  return { changed: Object.keys(fields).length > 0, fields };
 }
 
 /** Confirm the requested formula and preserve every other native column field. */
 export function verifyColumnFormulaReplacement(
   beforeRaw: unknown, afterRaw: unknown, columnId: string,
-  formula: string, limit: number, kind: ColumnFormulaKind = "calculated"
+  formula: string, limit: number, kind: ColumnFormulaKind = "calculated",
+  recalculation?: TriggerRecalculation
 ): void {
+  const { fields } = planColumnFormulaReplacement(beforeRaw, columnId, formula, limit, kind, recalculation);
   const before = snapshot(beforeRaw, limit), after = snapshot(afterRaw, limit);
-  target(before, columnId, kind);
   target(after, columnId, kind);
   if (before.size !== after.size) throw new Error("Native column set changed.");
   for (const [id, previous] of before) {
     const current = after.get(id);
     if (!current || current.ref !== previous.ref ||
         !isDeepStrictEqual(current.fields, id === columnId
-          ? { ...previous.fields, formula } : previous.fields)) {
+          ? { ...previous.fields, ...fields } : previous.fields)) {
       throw new Error("Native formula replacement did not preserve unrelated schema.");
     }
   }
@@ -90,18 +124,14 @@ export function verifyColumnFormulaReplacement(
 export const PUBLIC_FORMULA_COLUMN_ID = /^(?!_grist_|gristHelper_|manualSort$|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function inspectRecalculation(column: Column, columns: ReadonlyMap<string, Column>) {
-  // Native RecalcWhen values (Grist gristTypes.ts): DEFAULT, NEVER, MANUAL_UPDATES.
-  const mode = column.fields.recalcWhen === 0 ? "default" :
-    column.fields.recalcWhen === 1 ? "never" :
-    column.fields.recalcWhen === 2 ? "manual_updates" : undefined;
-  const raw = column.fields.recalcDeps;
-  const refs = raw === null ? [] : Array.isArray(raw) && raw[0] === "L" ? raw.slice(1) : undefined;
-  if (!mode || !refs || new Set(refs).size !== refs.length || refs.length > 100) {
+  const mode = recalcMode(column.fields.recalcWhen);
+  const refs = dependencyRefs(column.fields.recalcDeps, columns);
+  if (!mode || !refs) {
     return { status: "incomplete" as const, ...(mode ? {mode} : {}) };
   }
   const ids = new Map([...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id))
     .map(([id, value]) => [value.ref, id] as const));
-  const dependencies = refs.map(ref => typeof ref === "number" && ref !== column.ref ? ids.get(ref) : undefined);
+  const dependencies = refs.map(ref => ids.get(ref));
   if (dependencies.some(id => id === undefined)) return {status: "incomplete" as const, mode};
   return {status: "observed" as const, mode, dependencyColumnIds: dependencies};
 }

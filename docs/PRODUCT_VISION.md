@@ -32,8 +32,10 @@ selected helper results without exposing raw cells or claiming visual rendering.
 Ordinary formula inspection observes visible calculated and trigger columns,
 persisted recalculation mode and stable dependency IDs, advisory lexical
 references and bounded native result classifications through the same
-observation mechanism as conditional styles. It does not infer a trigger
-event or simulate calculations.
+observation mechanism as conditional styles. Differential formula replacement
+can also change the recognized native trigger policy on existing Text/Choice
+columns, resolving explicit stable dependencies including self-dependency.
+It does not infer a trigger event or simulate calculations.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

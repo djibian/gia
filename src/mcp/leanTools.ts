@@ -1209,8 +1209,16 @@ export function registerLeanTools(
             formulaKind: z.enum(["calculated", "trigger"]).optional(),
             formula: z.string().min(1).max(4096)
               .refine(v => Boolean(v.trim()) && !v.includes(String.fromCharCode(0)),
-                "Nonempty bounded Grist formula.")
-          }).strict(),
+                "Nonempty bounded Grist formula."),
+            recalculation: z.object({
+              mode: z.enum(["default", "never", "manual_updates"]),
+              dependencyColumnIds: z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(100)
+                .refine(ids => new Set(ids).size === ids.length, "Dependencies must be distinct.")
+            }).strict().refine(policy => policy.mode === "default" || policy.dependencyColumnIds.length === 0,
+              "Only DEFAULT accepts dependencies.").optional()
+          }).strict().refine(input => input.recalculation === undefined ||
+            (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
+            "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
             action: z.literal("append_choice_options"),
             documentId: documentIdSchema,
@@ -1515,7 +1523,7 @@ export function registerLeanTools(
             );
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
-              input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind
+              input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
             ));
           case "append_choice_options":
             return textResult(await grist.appendChoiceOptions(
