@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate } from "../src/grist/appearanceOptions.js";
 import { inspectFormatColumn, planFormatUpdate, readFormatColumnState } from "../src/grist/formatOptions.js";
 import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership, planFieldOwnership } from "../src/grist/presentationOptions.js";
 
@@ -112,4 +113,21 @@ test("verified inherited style detachment is explicit and preserves every other 
   assert.deepEqual(planFieldOwnership(local,{source:"column",confirmDiscardLocal:true}),{changed:true,widgetOptions:""});
   assert.throws(()=>planFieldOwnership(read(plan.widgetOptions,["L",5]),{source:"column",confirmDiscardLocal:true}),/protected/);
   assert.throws(()=>planFieldOwnership(read("",null,{isFormula:false}),{source:"field",confirmExcludeInheritedRules:true}),/protected/);
+});
+
+
+test("base appearance is independently projected and patched without touching formats or conditional rules",()=>{
+  const options={textColor:"#ABCDEF",fillColor:"private-invalid",fontBold:true,headerFontItalic:false,wrap:true,
+    alignment:"left",numMode:"percent",rulesOptions:[{fontBold:true}],opaque:{keep:true}};
+  assert.deepEqual(inspectAppearanceColumn(snapshot("Numeric",options),"Value",10),
+    {status:"protected",type:"Numeric",appearance:{textColor:"#ABCDEF",fontBold:true,headerFontItalic:false,wrap:true,alignment:"left"},protectedKeys:["fillColor"]});
+  const before=readAppearanceColumnState(snapshot("Numeric",options),"Value",10);
+  const plan=planAppearanceUpdate(before,{fontBold:false,headerFillColor:"#123456",fillColor:null,alignment:"center"});
+  assert.deepEqual(plan.options,{textColor:"#ABCDEF",fontBold:false,headerFontItalic:false,wrap:true,
+    alignment:"center",numMode:"percent",rulesOptions:[{fontBold:true}],opaque:{keep:true},headerFillColor:"#123456"});
+  assert.equal(planAppearanceUpdate(readAppearanceColumnState(snapshot("Numeric",plan.options),"Value",10),
+    {fontBold:false,headerFillColor:"#123456",fillColor:null,alignment:"center"}).changed,false);
+  assert.throws(()=>planAppearanceUpdate(before,{alignment:"justify"} as never),/supported/);
+  assert.throws(()=>planAppearanceUpdate(before,{rulesOptions:[]} as never),/supported/);
+  assert.deepEqual(inspectAppearanceColumn(snapshot("Attachments",{}),"Value",10),{status:"unsupported"});
 });

@@ -333,6 +333,22 @@ is not exposed: it can affect all inheriting fields and downstream consumers.
 Compose supported explicit common option edits and return to common instead.
 No implicit activation, promotion, raw helper assignment or unbounded rewrite.
 
+`grist_inspect(action="appearance_options",documentId,tableId,columnId,widgetId?)`
+projects persisted base cell and header appearance of ordinary supported
+columns, independently of conditional styles and scalar formatting.
+`grist_change_structure(action="patch_appearance_options")` accepts the same
+target and an explicit `update` of closed native keys: textColor, fillColor,
+headerTextColor, headerFillColor (#RRGGBB); fontBold, fontItalic, fontUnderline,
+fontStrikethrough and their header-prefixed equivalents (boolean); wrap
+(boolean); alignment (left, center, right). Null clears an explicit override.
+Omitted keys and unrelated options, including conditional rules, are preserved.
+Both actions require fresh native Owner proof and the respective read or
+schema-write grant. Local mutations require separate settings; no implicit
+activation. Inspection omits protected values and does not infer defaults,
+computed CSS, widget-specific applicability or conditional precedence.
+Exact native readback and replay use the shared presentation boundary;
+persisted options do not establish rendered appearance.
+
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
 column, reusing the same closed leaves and Boolean composition supported by configured-column

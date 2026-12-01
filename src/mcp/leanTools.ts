@@ -1,3 +1,4 @@
+import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -840,6 +841,11 @@ export function registerLeanTools(
           widgetId:positiveIdSchema
         }).strict(),
         z.object({
+          action:z.literal("appearance_options"),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          widgetId:positiveIdSchema.optional()
+        }).strict(),
+        z.object({
           action: z.literal("format_options"),
           documentId: documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
           widgetId:positiveIdSchema.optional()
@@ -895,6 +901,8 @@ export function registerLeanTools(
             );
           case "field_presentation_source":
             return textResult(await grist.inspectFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId));
+          case "appearance_options":
+            return textResult(await grist.inspectAppearanceOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "format_options":
             return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
@@ -1260,6 +1268,22 @@ export function registerLeanTools(
             ])
           }).strict(),
         z.object({
+            action:z.literal("patch_appearance_options"),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            widgetId:positiveIdSchema.optional(),
+            update:z.object({
+              textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              headerTextColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              headerFillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              fontBold:z.boolean().nullable().optional(),fontItalic:z.boolean().nullable().optional(),
+              fontUnderline:z.boolean().nullable().optional(),fontStrikethrough:z.boolean().nullable().optional(),
+              headerFontBold:z.boolean().nullable().optional(),headerFontItalic:z.boolean().nullable().optional(),
+              headerFontUnderline:z.boolean().nullable().optional(),headerFontStrikethrough:z.boolean().nullable().optional(),
+              wrap:z.boolean().nullable().optional(),alignment:z.enum(APPEARANCE_ALIGNMENTS).nullable().optional()
+            }).strict().refine(value=>Object.keys(value).length>0,"Provide appearance fields.")
+          }).strict(),
+        z.object({
             action:z.literal("patch_format_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
             widgetId:positiveIdSchema.optional(),
@@ -1593,6 +1617,8 @@ export function registerLeanTools(
             ));
           case "set_field_presentation_source":
             return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
+          case "patch_appearance_options":
+            return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
           case "patch_format_options":
             return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
           case "remove_choice_option":

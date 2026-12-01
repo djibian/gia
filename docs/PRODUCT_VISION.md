@@ -49,6 +49,8 @@ Explicit bounded common/local ownership transitions let the client establish
 independent presentation for ordinary fields without local rule or display
 helpers, explicitly exclude inherited common rules when separating, compose
 independent local rules, or deliberately return to common settings.
+Base cell/header appearance uses the same differential common/local
+presentation machinery, independently of scalar formats and conditional rules.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

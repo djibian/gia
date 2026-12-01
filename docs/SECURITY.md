@@ -293,7 +293,7 @@ Local choice edits additionally require fresh native Owner proof, verified
 section-field identity and existing separate settings. Removing a configured
 label neither migrates data nor changes saved filters, ACLs or native value
 validation. Unbounded native RenameChoices is not exposed.
-Scalar format inspection and edits require fresh native Owner proof with the
+Scalar format and base appearance inspection and edits require fresh native Owner proof with the
 appropriate read or schema-write grant, verified public target identities and
 existing separate settings for local edits. Only closed format fields are
 accepted; full widget options, native IDs and stored cells are not exposed

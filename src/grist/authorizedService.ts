@@ -87,6 +87,7 @@ import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, pl
 import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership,
   planFieldOwnership, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
 import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
+import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
@@ -3006,7 +3007,7 @@ export class AuthorizedGristService {
   }
 
   private async inspectPresentation(
-    operation:"inspect_choice_options"|"inspect_format_options",documentIdOrUrl:string,tableId:string,columnId:string,
+    operation:"inspect_choice_options"|"inspect_format_options"|"inspect_appearance_options",documentIdOrUrl:string,tableId:string,columnId:string,
     inspect:(response:unknown,columnId:string,limit:number)=>object,widgetId?:number
   ):Promise<unknown> {
     return this.execute(operation, documentIdOrUrl, undefined, async id => {
@@ -3030,9 +3031,13 @@ export class AuthorizedGristService {
     return this.inspectPresentation("inspect_format_options",documentIdOrUrl,tableId,columnId,inspectFormatColumn,widgetId);
   }
 
+  async inspectAppearanceOptions(documentIdOrUrl:string,tableId:string,columnId:string,widgetId?:number):Promise<unknown> {
+    return this.inspectPresentation("inspect_appearance_options",documentIdOrUrl,tableId,columnId,inspectAppearanceColumn,widgetId);
+  }
+
   /** Shared exact pre/post-read boundary for common and local presentation intentions. */
   private async mutatePresentation<S extends PresentationState,P extends PresentationPlan>(
-    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options",
+    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options" | "patch_appearance_options",
     documentIdOrUrl: string, tableId: string, columnId: string,
     readColumn:(response:unknown,columnId:string,limit:number)=>S,
     makePlan:(before:S)=>P,resultDetail:(plan:P)=>object,widgetId?:number
@@ -3041,7 +3046,7 @@ export class AuthorizedGristService {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Choice update requires a stable column ID.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      if(widgetId!==undefined||operation==="patch_format_options") {
+      if(widgetId!==undefined||operation==="patch_format_options"||operation==="patch_appearance_options") {
         if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public presentation column ID.");
         await this.inner.assertDocumentOwner(id);
       }
@@ -3142,6 +3147,11 @@ export class AuthorizedGristService {
           (error instanceof Error?error.message:"unknown effect"));
       }
     });
+  }
+
+  async patchAppearanceOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:AppearanceUpdate,widgetId?:number):Promise<unknown> {
+    return this.mutatePresentation("patch_appearance_options",documentIdOrUrl,tableId,columnId,readAppearanceColumnState,
+      before=>planAppearanceUpdate(before,update),()=>({nativeRenderingQualified:false}),widgetId);
   }
 
   async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number):Promise<unknown> {
