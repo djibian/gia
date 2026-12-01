@@ -1255,7 +1255,7 @@ export function registerLeanTools(
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
             widgetId:positiveIdSchema,
             change:z.discriminatedUnion("source",[
-              z.object({source:z.literal("field")}).strict(),
+              z.object({source:z.literal("field"),confirmExcludeInheritedRules:z.literal(true).optional()}).strict(),
               z.object({source:z.literal("column"),confirmDiscardLocal:z.literal(true)}).strict()
             ])
           }).strict(),

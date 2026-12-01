@@ -85,3 +85,31 @@ test("explicit field ownership copies common options, refuses hidden helper effe
   }
   assert.equal(planFieldOwnership(read("",{},{widgetOptions:""}),{source:"field"}).widgetOptions,"{}");
 });
+
+
+test("verified inherited style detachment is explicit and preserves every other common option",()=>{
+  const col={parentId:1,colId:"Value",type:"Numeric",isFormula:false,formula:"",
+    widgetOptions:'{"numMode":"percent","opaque":true,"rulesOptions":[{"fontBold":true}]}',
+    rules:["L",3],displayCol:0,visibleCol:0};
+  const helper={parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Value > 0"};
+  const metadata=(raw:string,rules:unknown=null,extra:Record<string,unknown>={})=>({
+    tables:{records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}]},
+    columns:{records:[{id:2,fields:col},{id:3,fields:{...helper,...extra}}]},
+    sections:{records:[{id:11,fields:{tableRef:1,parentId:3,parentKey:"record"}}]},
+    fields:{records:[{id:12,fields:{parentId:11,colRef:2,widgetOptions:raw,rules,displayCol:0,visibleCol:0}}]}});
+  const read=(raw:string,rules:unknown=null,extra:Record<string,unknown>={})=>
+    readFieldOwnership(metadata(raw,rules,extra),"Items","Value",11,20);
+  const before=read("");
+  assert.deepEqual(inspectFieldOwnership(before),{source:"column",status:"observed",transitionSupported:true,
+    commonRuleCount:1,separationRequiresExcludeInheritedRules:true});
+  assert.throws(()=>planFieldOwnership(before,{source:"field"}),/excluding inherited/);
+  const plan=planFieldOwnership(before,{source:"field",confirmExcludeInheritedRules:true});
+  assert.deepEqual(JSON.parse(plan.widgetOptions),{numMode:"percent",opaque:true});
+  assert.equal(before.commonRuleSequence?.rules[0]?.formula,"$Value > 0");
+  assert.deepEqual(col.rules,["L",3]);
+  const local=read(plan.widgetOptions);
+  assert.equal(planFieldOwnership(local,{source:"field",confirmExcludeInheritedRules:true}).changed,false);
+  assert.deepEqual(planFieldOwnership(local,{source:"column",confirmDiscardLocal:true}),{changed:true,widgetOptions:""});
+  assert.throws(()=>planFieldOwnership(read(plan.widgetOptions,["L",5]),{source:"column",confirmDiscardLocal:true}),/protected/);
+  assert.throws(()=>planFieldOwnership(read("",null,{isFormula:false}),{source:"field",confirmExcludeInheritedRules:true}),/protected/);
+});
