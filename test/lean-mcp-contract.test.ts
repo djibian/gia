@@ -1116,3 +1116,22 @@ test("field presentation source is explicit and discarding local settings requir
   assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"field",widgetOptions:"{}"}}));
   assert.throws(()=>write.options.inputSchema!.parse({...request,widgetId:0}));
 });
+
+
+test("base appearance actions expose only closed differential fields",async()=>{
+  const calls:unknown[]=[];
+  const registrations=capture({
+    inspectAppearanceOptions:async(...args:unknown[])=>{calls.push(args);return {};},
+    patchAppearanceOptions:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const inspect=registrations.find(entry=>entry.name==="grist_inspect")!;
+  const write=registrations.find(entry=>entry.name==="grist_change_structure")!;
+  const target={documentId:"doc-1",tableId:"Items",columnId:"Value",widgetId:7};
+  await inspect.callback(inspect.options.inputSchema!.parse({...target,action:"appearance_options"}));
+  const request={...target,action:"patch_appearance_options",update:{wrap:true,headerFillColor:"#123456",fontBold:null}};
+  await write.callback(write.options.inputSchema!.parse(request));
+  assert.deepEqual(calls,[["doc-1","Items","Value",7],["doc-1","Items","Value",request.update,7]]);
+  for(const update of [{},{fillColor:"red"},{alignment:"justify"},{widgetOptions:"{}"},{rulesOptions:[]},{fontBold:1}]){
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
+  }
+});

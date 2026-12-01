@@ -92,6 +92,10 @@ The compatibility container uses its actual bundled widget registry
 compatibility oracle. Calendar representation is still discovered from
 Grist and checked without mocks or skipped tests. The external catalog's
 availability is not qualified by this suite.
+The retained disposable grid browser probe also checks computed native
+cell/header CSS for representative base appearance, conditional precedence,
+separate local settings and restored inheritance. It observes only synthetic
+fixture cells; it is not a production rendering API.
 
 | Workflow / tool | Current purpose |
 | --- | --- |

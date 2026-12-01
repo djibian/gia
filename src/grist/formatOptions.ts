@@ -1,6 +1,4 @@
-import { isDeepStrictEqual } from "node:util";
-import { readFormColumnOptions } from "./formColumnOptions.js";
-import { readColumnPresentation, type PresentationState } from "./presentationOptions.js";
+import { readColumnPresentation, inspectPresentationKeys, finishPresentationPlan, type PresentationState } from "./presentationOptions.js";
 
 // Closed native modes and commonly useful date/time patterns. Grist performs all formatting.
 export const NUMBER_MODES=["currency","decimal","percent","scientific"] as const;
@@ -37,24 +35,7 @@ function keysFor(type:string):readonly string[] {
   return numeric(type)?numericKeys:datetime(type)?dateKeys:["dateFormat"];
 }
 export function inspectFormatColumn(response:unknown,columnId:string,limit:number) {
-  try {
-    const options=readFormColumnOptions(response,columnId,limit);
-    const columns=record(response)?.columns;
-    const column=Array.isArray(columns)?columns.find(item=>record(item)?.id===columnId):undefined;
-    const fields=record(record(column)?.fields);
-    if(!fields||typeof fields.type!=="string"||!fields.type)return {status:"incomplete" as const};
-    const type=fields.type;
-    if(!supportedType(type))return {status:"unsupported" as const};
-    if(typeof fields.widgetOptions!=="string")return {status:"incomplete" as const,type};
-    const format:Record<string,unknown>={};const protectedKeys:string[]=[];
-    for(const key of keysFor(type)) {
-      if(!Object.hasOwn(options,key))continue;
-      if(supportedValue(key,options[key]))format[key]=options[key];
-      else protectedKeys.push(key);
-    }
-    return {status:protectedKeys.length?"protected" as const:"observed" as const,type,format,
-      ...(protectedKeys.length?{protectedKeys}:{})};
-  }catch{return {status:"incomplete" as const};}
+  return inspectPresentationKeys(response,columnId,limit,supportedType,keysFor,supportedValue,"format");
 }
 export function readFormatColumnState(response:unknown,columnId:string,limit:number) {
   return readColumnPresentation(response,columnId,limit,supportedType,"Scalar format options");
@@ -81,7 +62,5 @@ export function planFormatUpdate(before:PresentationState,update:FormatUpdate) {
       throw new Error("Native fraction digit settings are malformed or inconsistent; specify a compatible pair.");
     }
   }
-  const widgetOptions=JSON.stringify(options);
-  if(widgetOptions.length>16_384)throw new Error("Updated format options exceed the metadata bound.");
-  return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions};
+  return finishPresentationPlan(before,options);
 }

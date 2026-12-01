@@ -5691,6 +5691,15 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
       await callTool(bridgeBaseUrl,"grist_change_structure",{...formatTarget,action:"patch_style_rules",columnId:"Rate",
         patch:{kind:"append",conditionFormula:"$Rate > 0",style:{fontBold:true}}});
+      const commonAppearance={...formatTarget,columnId:"Rate",action:"patch_appearance_options",
+        update:{textColor:"#123456",fillColor:"#ABCDEF",fontBold:true,headerFillColor:"#112233",wrap:true,alignment:"center"}};
+      const appearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",commonAppearance),"native_base_appearance");
+      const appearanceReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",commonAppearance),"native_base_appearance_replay");
+      assert(appearanceFirst.changed===true&&appearanceFirst.persistedOptionsVerified===true&&appearanceReplay.changed===false,
+        "native_base_appearance_not_reconciled");
+      const appearanceRequest={...formatTarget,columnId:"Rate",action:"appearance_options"};
+      const commonAppearanceState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",appearanceRequest),"native_base_appearance_inspected");
+      assert(isDeepStrictEqual(commonAppearanceState.appearance,commonAppearance.update),"native_base_appearance_wrong");
       const commonStylesRequest={...formatTarget,columnId:"Rate",action:"style_rules"};
       const commonStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_before_detach");
       const inheritedRules=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
@@ -5703,6 +5712,17 @@ async function run(): Promise<void> {
       const detached=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",detachRequest),"native_detach_rules");
       const detachReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",detachRequest),"native_detach_rules_replay");
       assert(detached.changed===true&&detached.source==="field"&&detachReplay.changed===false,"native_detach_rules_not_reconciled");
+      const fieldAppearanceRequest={...target,action:"appearance_options"};
+      const detachedAppearance=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldAppearanceRequest),"native_detached_base_appearance");
+      assert(detachedAppearance.source==="field"&&isDeepStrictEqual(detachedAppearance.appearance,commonAppearance.update),
+        "native_detached_base_appearance_not_copied");
+      const localAppearance={...target,action:"patch_appearance_options",update:{fontBold:false,headerFillColor:null,wrap:false}};
+      const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance");
+      const localAppearanceReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance_replay");
+      assert(localAppearanceFirst.changed===true&&localAppearanceReplay.changed===false,"native_local_base_appearance_not_reconciled");
+      const localAppearanceState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldAppearanceRequest),"native_local_base_appearance_inspected");
+      assert(isDeepStrictEqual(localAppearanceState.appearance,{textColor:"#123456",fillColor:"#ABCDEF",fontBold:false,
+        wrap:false,alignment:"center"}),"native_local_base_appearance_wrong");
       const fieldStylesRequest={...target,action:"style_rules"};
       const styleRowIds=before.records.map(row=>row.id);
       const detachedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_detached_styles");
@@ -5734,6 +5754,11 @@ async function run(): Promise<void> {
         {status:string;source:string;rows:Array<{results:string[]}>};
       assert(inheritedCalculation.status==="observed"&&inheritedCalculation.source==="column"&&
         isDeepStrictEqual(inheritedCalculation.rows.map(row=>row.results),[["true"]]),"native_restored_rule_effect_wrong");
+      const restoredAppearance=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldAppearanceRequest),"native_inherited_base_appearance_restored");
+      assert(restoredAppearance.source==="column"&&isDeepStrictEqual(restoredAppearance.appearance,commonAppearance.update),
+        "native_inherited_base_appearance_wrong");
+      const preservedAppearance=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",appearanceRequest),"native_base_appearance_preserved");
+      assert(isDeepStrictEqual(preservedAppearance,commonAppearanceState),"native_common_base_appearance_changed");
       const preservedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_preserved");
       assert(isDeepStrictEqual(preservedStyles,commonStyles)&&isDeepStrictEqual((await readValues()).records,before.records),
         "native_detach_changed_common_rules_or_values");

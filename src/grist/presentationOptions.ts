@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { readFormColumnOptions } from "./formColumnOptions.js";
 import { resolveFieldPresentation, readStyleMutationState, type NativeStyleSequence, type StyleMetadata } from "./styleRules.js";
 
@@ -34,6 +35,35 @@ export function readColumnPresentation<T extends string>(
   };
 }
 
+
+/** Project closed presentation keys independently of formula mutability or opaque siblings. */
+export function inspectPresentationKeys(response:unknown,columnId:string,limit:number,
+  accepts:(type:unknown)=>type is string,keysFor:(type:string)=>readonly string[],
+  supportedValue:(key:string,value:unknown)=>boolean,projection:"format"|"appearance") {
+  try {
+    const options=readFormColumnOptions(response,columnId,limit);
+    const columns=record(response)?.columns;
+    const column=Array.isArray(columns)?columns.find(item=>record(item)?.id===columnId):undefined;
+    const fields=record(record(column)?.fields);
+    if(!fields||typeof fields.type!=="string"||!fields.type)return {status:"incomplete" as const};
+    const type=fields.type;
+    if(!accepts(type))return {status:"unsupported" as const};
+    if(typeof fields.widgetOptions!=="string")return {status:"incomplete" as const,type};
+    const values:JsonRecord={},protectedKeys:string[]=[];
+    for(const key of keysFor(type)) {
+      if(!Object.hasOwn(options,key))continue;
+      if(supportedValue(key,options[key]))values[key]=options[key];
+      else protectedKeys.push(key);
+    }
+    return {status:protectedKeys.length?"protected" as const:"observed" as const,type,[projection]:values,
+      ...(protectedKeys.length?{protectedKeys}:{})};
+  }catch{return {status:"incomplete" as const};}
+}
+export function finishPresentationPlan(before:PresentationState,options:JsonRecord):PresentationPlan {
+  const widgetOptions=JSON.stringify(options);
+  if(widgetOptions.length>16_384)throw new Error("Updated presentation options exceed the metadata bound.");
+  return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions};
+}
 
 export function inspectFieldPresentation<T extends object>(metadata:StyleMetadata,tableId:string,columnId:string,
   widgetId:number,limit:number,inspect:(response:unknown,columnId:string,limit:number)=>T) {
