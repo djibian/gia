@@ -1,3 +1,4 @@
+import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -834,6 +835,11 @@ export function registerLeanTools(
           })
           .strict(),
         z.object({
+          action: z.literal("format_options"),
+          documentId: documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          widgetId:positiveIdSchema.optional()
+        }).strict(),
+        z.object({
           action: z.literal("choice_options"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
@@ -882,6 +888,8 @@ export function registerLeanTools(
             return textResult(
               await grist.getPageWidgets(input.documentId, input.pageId)
             );
+          case "format_options":
+            return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
           case "column_formula":
@@ -1236,6 +1244,19 @@ export function registerLeanTools(
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
+            action:z.literal("patch_format_options"),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            widgetId:positiveIdSchema.optional(),
+            update:z.object({
+              numMode:z.enum(NUMBER_MODES).nullable().optional(),
+              decimals:z.number().int().min(0).max(20).nullable().optional(),
+              maxDecimals:z.number().int().min(0).max(20).nullable().optional(),
+              numSign:z.literal("parens").nullable().optional(),
+              currency:z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+              dateFormat:z.enum(DATE_PATTERNS).optional(),timeFormat:z.enum(TIME_PATTERNS).optional()
+            }).strict().refine(value=>Object.keys(value).length>0,"Provide format fields.")
+          }).strict(),
+        z.object({
             action: z.literal("remove_choice_option"),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
@@ -1554,6 +1575,8 @@ export function registerLeanTools(
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
             ));
+          case "patch_format_options":
+            return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
           case "remove_choice_option":
             return textResult(await grist.removeChoiceOption(
               input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]

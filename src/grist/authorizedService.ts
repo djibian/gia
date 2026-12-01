@@ -83,7 +83,9 @@ import {
   type ColumnSelectByInput
 } from "./selectBy.js";
 import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUpdateInput } from "./formColumnOptions.js";
-import { inspectChoiceColumn, inspectChoiceField, readChoiceColumnState, readChoiceFieldState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors, type ChoicePresentationPlan } from "./choiceOptions.js";
+import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors } from "./choiceOptions.js";
+import { inspectFieldPresentation, readFieldPresentation, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
+import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
@@ -3002,60 +3004,69 @@ export class AuthorizedGristService {
     return {tables,columns,sections,fields};
   }
 
-  async inspectChoiceOptions(documentIdOrUrl: string, tableId: string, columnId: string, widgetId?:number): Promise<unknown> {
-    return this.execute("inspect_choice_options", documentIdOrUrl, undefined, async id => {
+  private async inspectPresentation(
+    operation:"inspect_choice_options"|"inspect_format_options",documentIdOrUrl:string,tableId:string,columnId:string,
+    inspect:(response:unknown,columnId:string,limit:number)=>object,widgetId?:number
+  ):Promise<unknown> {
+    return this.execute(operation, documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
       if (!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public choice column ID.");
       await this.inner.assertDocumentOwner(id);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       if(widgetId!==undefined) {
         const metadata=await this.loadPresentationMetadata(id,limit,true,true,widgetId);
-        return {documentId:id,tableId,columnId,widgetId,...inspectChoiceField(metadata,tableId,columnId,widgetId,limit)};
+        return {documentId:id,tableId,columnId,widgetId,...inspectFieldPresentation(metadata,tableId,columnId,widgetId,limit,inspect)};
       }
       const snapshot = await this.inner.listColumns(id,tableId,{hidden:false});
-      return {documentId:id,tableId,columnId,...inspectChoiceColumn(snapshot,columnId,limit)};
+      return {documentId:id,tableId,columnId,...inspect(snapshot,columnId,limit)};
     });
   }
 
-  /** All common choice presentation intentions share the same exact pre/post-read boundary. */
-  private async mutateChoiceOptions(
-    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option",
+  async inspectChoiceOptions(documentIdOrUrl:string,tableId:string,columnId:string,widgetId?:number):Promise<unknown> {
+    return this.inspectPresentation("inspect_choice_options",documentIdOrUrl,tableId,columnId,inspectChoiceColumn,widgetId);
+  }
+  async inspectFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,widgetId?:number):Promise<unknown> {
+    return this.inspectPresentation("inspect_format_options",documentIdOrUrl,tableId,columnId,inspectFormatColumn,widgetId);
+  }
+
+  /** Shared exact pre/post-read boundary for common and local presentation intentions. */
+  private async mutatePresentation<S extends PresentationState,P extends PresentationPlan>(
+    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options",
     documentIdOrUrl: string, tableId: string, columnId: string,
-    makePlan: (before: ReturnType<typeof readChoiceColumnState>) => ChoicePresentationPlan,
-    label?: string, widgetId?:number
+    readColumn:(response:unknown,columnId:string,limit:number)=>S,
+    makePlan:(before:S)=>P,resultDetail:(plan:P)=>object,widgetId?:number
   ): Promise<unknown> {
     return this.execute(operation, documentIdOrUrl, 1, async id => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Choice update requires a stable column ID.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      if(widgetId!==undefined) {
-        if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public choice column ID.");
+      if(widgetId!==undefined||operation==="patch_format_options") {
+        if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public presentation column ID.");
         await this.inner.assertDocumentOwner(id);
       }
-      const read = async ():Promise<ReturnType<typeof readChoiceColumnState>&{fieldRef?:number}> =>
-        widgetId===undefined
-          ?readChoiceColumnState(await this.inner.listColumns(id,tableId,{hidden:true}),columnId,limit)
-          :readChoiceFieldState(await this.loadPresentationMetadata(id,limit,true,true,widgetId),tableId,columnId,widgetId,limit);
+      const read=async():Promise<S>=>widgetId===undefined
+        ?readColumn(await this.inner.listColumns(id,tableId,{hidden:true}),columnId,limit)
+        :readFieldPresentation(await this.loadPresentationMetadata(id,limit,true,true,widgetId),tableId,columnId,widgetId,limit,readColumn);
       const before = await read();
       const plan = makePlan(before);
       const result = {documentId:id,tableId,columnId,
         ...(widgetId!==undefined?{widgetId,source:"field"}:{}),
-        ...(label !== undefined ? {label} : {choices:plan.choices})};
+        ...resultDetail(plan)};
       if (!plan.changed) return {...result,changed:false,persistedOptionsVerified:true};
       if (!isDeepStrictEqual(await read(),before)) {
-        throw new Error("Native choices changed before update; reconcile first.");
+        throw new Error("Native presentation changed before update; reconcile first.");
       }
       try {
         if(before.fieldRef!==undefined) await this.uiActions.updateFormFieldOptions(id,before.fieldRef,plan.widgetOptions);
         else await this.inner.updateColumns(id,tableId,[{id:columnId,fields:{widgetOptions:plan.widgetOptions}}]);
         const after = await read();
         if (after.fieldRef!==before.fieldRef || !isDeepStrictEqual(after.metadata,before.metadata) || !isDeepStrictEqual(after.options,plan.options)) {
-          throw new Error("Native choice presentation or preserved metadata differs after write.");
+          throw new Error("Native presentation or preserved metadata differs after write.");
         }
         return {...result,changed:true,persistedOptionsVerified:true};
       } catch(error) {
         throw new SchemaWriteVerificationError(operation,
-          "Native choice update may be uncertain; inspect before retry: " +
+          "Native presentation update may be uncertain; inspect before retry: " +
           (error instanceof Error ? error.message : "unknown effect"));
       }
     });
@@ -3064,22 +3075,22 @@ export class AuthorizedGristService {
   async appendChoiceOptions(
     documentIdOrUrl: string, tableId: string, columnId: string, values: readonly string[],widgetId?:number
   ): Promise<unknown> {
-    return this.mutateChoiceOptions("append_choice_options",documentIdOrUrl,tableId,columnId,
-      before => planAppendChoiceOptions(before,values),undefined,widgetId);
+    return this.mutatePresentation("append_choice_options",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
+      before=>planAppendChoiceOptions(before,values),plan=>({choices:plan.choices}),widgetId);
   }
 
   async reorderChoiceOptions(
     documentIdOrUrl: string, tableId: string, columnId: string, orderedLabels: readonly string[],widgetId?:number
   ): Promise<unknown> {
-    return this.mutateChoiceOptions("reorder_choice_options",documentIdOrUrl,tableId,columnId,
-      before => planReorderChoiceOptions(before,orderedLabels),undefined,widgetId);
+    return this.mutatePresentation("reorder_choice_options",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
+      before=>planReorderChoiceOptions(before,orderedLabels),plan=>({choices:plan.choices}),widgetId);
   }
 
   async setChoiceColors(
     documentIdOrUrl: string, tableId: string, columnId: string, label: string, colors: ChoiceColors,widgetId?:number
   ): Promise<unknown> {
-    return this.mutateChoiceOptions("set_choice_colors",documentIdOrUrl,tableId,columnId,
-      before => planSetChoiceColors(before,label,colors),label,widgetId);
+    return this.mutatePresentation("set_choice_colors",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
+      before=>planSetChoiceColors(before,label,colors),()=>({label}),widgetId);
   }
 
   async removeChoiceOption(
@@ -3088,8 +3099,13 @@ export class AuthorizedGristService {
     if (confirmRemoveChoice !== true || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
       throw new Error("Confirm retirement of one public choice column label.");
     }
-    return this.mutateChoiceOptions("remove_choice_option",documentIdOrUrl,tableId,columnId,
-      before => planRemoveChoiceOption(before,label),undefined,widgetId);
+    return this.mutatePresentation("remove_choice_option",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
+      before=>planRemoveChoiceOption(before,label),plan=>({choices:plan.choices}),widgetId);
+  }
+
+  async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number):Promise<unknown> {
+    return this.mutatePresentation("patch_format_options",documentIdOrUrl,tableId,columnId,readFormatColumnState,
+      before=>planFormatUpdate(before,update),()=>({nativeRenderingQualified:false}),widgetId);
   }
 
   async updateDropdownCondition(

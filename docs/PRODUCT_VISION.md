@@ -42,6 +42,9 @@ Common and existing field-local Choice/ChoiceList domains expose bounded
 ordered label and supported color inspection, with shared differential
 presentation edits preserving independent ownership, historical values and
 filters. Native data migration remains separately bounded by record operations.
+Native scalar number and date/time formats use the same common/local
+presentation inspection and differential reconciliation, preserving values
+and unrelated options. Persisted configuration is not rendered-output proof.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

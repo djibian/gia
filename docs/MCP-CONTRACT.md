@@ -276,6 +276,34 @@ record mutations, configured label edits and separately authorized saved-filter
 updates; inspect dependent formulas, ACLs and predicates before changing their
 literals. No automatic migration or global rewrite is implied.
 
+`grist_inspect(action="format_options",documentId,tableId,columnId,widgetId?)`
+observes persisted scalar presentation options on Numeric, Int, Date and
+DateTime columns under fresh native Owner proof and `doc:read`. It returns
+supported `format` keys only, independently of other protected settings;
+unsupported existing format values are omitted with `protectedKeys`. Omitted
+keys are not inferred defaults. A widget target reports persisted
+`source:"column"|"field"|"unknown"` using the shared presentation ownership.
+
+`grist_change_structure(action="patch_format_options")` accepts
+`{documentId,tableId,columnId,widgetId?,update}` under native Owner and
+`doc.schema:write`. Supply only type-compatible keys: Numeric/Int
+`numMode` (currency, decimal, percent, scientific), `numSign` (parens),
+`currency` (three uppercase letters), `decimals`, `maxDecimals` (0–20);
+null clears a numeric override. Date/DateTime accepts `dateFormat` from the
+closed advertised patterns including YYYY and YYYY-MM; DateTime also accepts
+`timeFormat` from the closed native presets. Associated date/time custom-format
+flags follow the selected pattern. Explicit precision bounds must agree.
+Existing local settings are required for widget-specific writes. Omitted
+fields, formula metadata, values and unrelated options are preserved. The
+shared differential executor verifies the native post-state, with no-op replay
+and uncertain effect reporting; it does not claim atomic CAS or rendered output.
+Native disposable CSV tests use Grist's formatter, not a local simulator.
+Native table and section CSV export fetch the full table before applying
+section filters or linking filters. Gia does not expose a model-facing
+formatted-value observation over that unbounded channel. Existing bounded
+record reads observe native stored/calculated values, not rendered strings.
+No browser renderer or local formatting engine is used for runtime qualification.
+
 `grist_change_structure(action="update_dropdown_condition")` applies or clears
 a typed native reference-dropdown predicate on one existing stable Ref/RefList
 column, reusing the same closed leaves and Boolean composition supported by configured-column

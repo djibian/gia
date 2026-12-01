@@ -5589,6 +5589,89 @@ async function run(): Promise<void> {
     assert(await readBatchPageLayout() === originalLayout,
       "native_widget_reconciliation_overwrote_page_layout");
 
+    // Native value formatting oracle: a disposable document with one synthetic row.
+    {
+      const formatDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Scalar Formats"}),"native_format_doc"),"create_document");
+      const formatTarget={documentId:formatDoc,tableId:"Formats"};
+      await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"ensure_tables",documentId:formatDoc,tables:[{id:"Formats",columns:[
+          {id:"Rate",fields:{type:"Numeric",isFormula:false}},{id:"Year",fields:{type:"Date",isFormula:false}},
+          {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}},{id:"Count",fields:{type:"Int",isFormula:false}},
+          {id:"Balance",fields:{type:"Numeric",isFormula:false}}
+        ]}]
+      });
+      await callTool(bridgeBaseUrl,"grist_change_structure",{action:"update_document",documentId:formatDoc,update:{locale:"en-US"}});
+      await callTool(bridgeBaseUrl,"grist_add_records",{...formatTarget,records:[{fields:{
+        Rate:0.25,Year:1735689600,Moment:1735689600,Count:7,Balance:-12.5}}]});
+      const docPath="/api/docs/"+encodeURIComponent(formatDoc);
+      const readValues=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/Formats/records") as Promise<MetaRecords>;
+      const before=await readValues();
+      const specs=[{columnId:"Rate",update:{numMode:"percent",decimals:1,maxDecimals:1}},
+        {columnId:"Year",update:{dateFormat:"YYYY"}},{columnId:"Moment",update:{dateFormat:"YYYY-MM-DD",timeFormat:"HH:mm"}},
+        {columnId:"Count",update:{numMode:"decimal",decimals:0,maxDecimals:0}},
+        {columnId:"Balance",update:{numMode:"currency",currency:"EUR",numSign:"parens",decimals:2,maxDecimals:2}}];
+      for(const spec of specs) {
+        const request={...formatTarget,action:"patch_format_options",...spec};
+        const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_format_change");
+        const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_format_replay");
+        assert(changed.changed===true&&changed.persistedOptionsVerified===true&&replay.changed===false,
+          "native_format_not_reconciled");
+        const observed=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+          ...formatTarget,action:"format_options",columnId:spec.columnId}),"native_format_inspection");
+        assert(observed.status==="observed"&&Object.entries(spec.update).every(([key,value])=>
+          (observed.format as Record<string,unknown>)[key]===value),"native_format_observation_wrong");
+      }
+      assert(isDeepStrictEqual((await readValues()).records,before.records),"native_format_changed_values");
+      const exportCsv=async(query:string)=>{
+        const response=await fetch(new URL(docPath+"/download/csv?"+query,gristBaseUrl),{
+          headers:{Authorization:"Bearer "+apiKey},signal:AbortSignal.timeout(20_000)});
+        assert(response.ok,"native_format_export_failed_"+response.status);
+        return (await response.text()).replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+      };
+      const commonCsv=await exportCsv("tableId=Formats");
+      assert(commonCsv.length===2&&commonCsv[1]==="25.0%,2025,2025-01-01 01:00,7,(€12.50)",
+        "native_common_format_csv_wrong_"+JSON.stringify(commonCsv));
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"create_page",...formatTarget,name:"Local format"}),"native_format_page") as {page:{id:number}};
+      const widget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",...formatTarget,pageId:page.page.id,type:"record"}),"native_format_widget") as {widget:{id:number}};
+      const target={...formatTarget,columnId:"Rate",widgetId:widget.widget.id};
+      const inherited=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"format_options"}),"native_format_inherited");
+      assert(inherited.source==="column"&&inherited.status==="observed","native_format_inheritance_wrong");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...target,action:"patch_format_options",update:{numMode:"decimal"}});
+      const commonMeta=await gristApi(gristBaseUrl,apiKey,docPath+"/tables/Formats/columns") as
+        {columns:Array<{id:string;fields:{colRef:number;widgetOptions:string}}>};
+      const ref=commonMeta.columns.find(c=>c.id==="Rate")!.fields.colRef;
+      const fields=await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true") as MetaRecords;
+      const field=fields.records.find(r=>r.fields.parentId===widget.widget.id&&r.fields.colRef===ref);
+      assert(field,"native_format_field_missing");
+      await gristApi(gristBaseUrl,apiKey,docPath+"/apply",{method:"POST",
+        body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:'{"alignment":"left"}'}]])});
+      const localPatch={...target,action:"patch_format_options",update:{numMode:"decimal",decimals:2,maxDecimals:2}};
+      const local=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localPatch),"native_format_local");
+      const repeated=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localPatch),"native_format_local_replay");
+      assert(local.changed===true&&local.source==="field"&&repeated.changed===false,"native_format_local_not_verified");
+      const localCsv=await exportCsv("viewSection="+widget.widget.id);
+      assert(localCsv.length===2&&localCsv[1]==="0.25,2025,2025-01-01 01:00,7,(€12.50)",
+        "native_local_format_csv_wrong_"+JSON.stringify(localCsv));
+      assert(isDeepStrictEqual(await exportCsv("tableId=Formats"),commonCsv)&&
+        isDeepStrictEqual((await readValues()).records,before.records),"native_local_format_changed_common_or_values");
+      const scientific={...formatTarget,action:"patch_format_options",columnId:"Balance",
+        update:{numMode:"scientific",currency:null,numSign:null,decimals:2,maxDecimals:2}};
+      const scientificChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",scientific),"native_scientific_format");
+      assert(scientificChanged.changed===true&&scientificChanged.persistedOptionsVerified===true,
+        "native_scientific_format_not_verified");
+      const scientificCsv=await exportCsv("tableId=Formats");
+      assert(scientificCsv[1]==="25.0%,2025,2025-01-01 01:00,7,-1.25E1",
+        "native_scientific_format_csv_wrong_"+JSON.stringify(scientificCsv));
+      const scientificObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...formatTarget,columnId:"Balance",action:"format_options"}),"native_scientific_format_inspected");
+      assert(isDeepStrictEqual(scientificObserved.format,{numMode:"scientific",decimals:2,maxDecimals:2}),
+        "native_numeric_overrides_not_cleared");
+      assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
+    }
+
     // An actual anonymous submission through a link assembled only from stable native IDs.
     {
       const publicDoc = createdDocumentId(resultJson(await callTool(bridgeBaseUrl, "grist_add_structure", {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectChoiceField, readChoiceFieldState, inspectChoiceColumn, planRemoveChoiceOption, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, readChoiceColumnState } from "../src/grist/choiceOptions.js";
+import { inspectFieldPresentation, readFieldPresentation } from "../src/grist/presentationOptions.js";
+import { inspectChoiceColumn, planRemoveChoiceOption, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, readChoiceColumnState } from "../src/grist/choiceOptions.js";
 
 const snapshot = (type = "Choice", widgetOptions = JSON.stringify({
   choices: ["validé"], choiceOptions: { "validé": { fillColor: "#12AB34" } },
@@ -162,13 +163,13 @@ test("field choice ownership follows native common/local settings, without chang
   const metadata=(raw:unknown)=>({tables:{records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}]},
     columns:{records:[{id:2,fields:col}]},sections:{records:[{id:11,fields:{tableRef:1,parentId:3}}]},
     fields:{records:[{id:12,fields:{parentId:11,colRef:2,widgetOptions:raw,rules:null}}]}});
-  assert.deepEqual(inspectChoiceField(metadata(""),"Items","Status",11,20),
+  assert.deepEqual(inspectFieldPresentation(metadata(""),"Items","Status",11,20,inspectChoiceColumn),
     {source:"column",status:"observed",type:"Choice",choices:[{label:"Common",colorsStatus:"observed",colors:{}}]});
-  assert.throws(()=>readChoiceFieldState(metadata(""),"Items","Status",11,20),/separate/);
-  const state=readChoiceFieldState(metadata('{"choices":["Local"],"opaque":{"keep":true}}'),"Items","Status",11,20);
+  assert.throws(()=>readFieldPresentation(metadata(""),"Items","Status",11,20,readChoiceColumnState),/separate/);
+  const state=readFieldPresentation(metadata('{"choices":["Local"],"opaque":{"keep":true}}'),"Items","Status",11,20,readChoiceColumnState);
   assert.equal(state.fieldRef,12);
   assert.deepEqual(planAppendChoiceOptions(state,["New"]).options,{choices:["Local","New"],opaque:{keep:true}});
   assert.equal(col.widgetOptions,'{"choices":["Common"]}');
-  assert.throws(()=>readChoiceFieldState(metadata("{}"),"Items","Status",99,20),/identity/);
-  assert.deepEqual(inspectChoiceField(metadata(undefined),"Items","Status",11,20),{source:"unknown",status:"incomplete"});
+  assert.throws(()=>readFieldPresentation(metadata("{}"),"Items","Status",99,20,readChoiceColumnState),/identity/);
+  assert.deepEqual(inspectFieldPresentation(metadata(undefined),"Items","Status",11,20,inspectChoiceColumn),{source:"unknown",status:"incomplete"});
 });

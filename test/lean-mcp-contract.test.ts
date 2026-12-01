@@ -1074,3 +1074,23 @@ test("common choice inspection and confirmed retirement are closed MCP actions",
   assert.throws(()=>write.options.inputSchema!.parse({...writeInput,label:" Old"}));
   assert.throws(()=>write.options.inputSchema!.parse({...writeInput,renameTo:"New"}));
 });
+
+
+test("scalar formatting actions accept only closed patterns and stable presentation targets",async()=>{
+  const calls:unknown[]=[];
+  const registrations=capture({
+    inspectFormatOptions:async(...args:unknown[])=>{calls.push(args);return {};},
+    patchFormatOptions:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const inspect=registrations.find(entry=>entry.name==="grist_inspect")!;
+  const write=registrations.find(entry=>entry.name==="grist_change_structure")!;
+  const readInput={action:"format_options",documentId:"doc-1",tableId:"Items",columnId:"Value",widgetId:7};
+  const writeInput={...readInput,action:"patch_format_options",update:{dateFormat:"YYYY"}};
+  await inspect.callback(inspect.options.inputSchema!.parse(readInput));
+  await write.callback(write.options.inputSchema!.parse(writeInput));
+  assert.deepEqual(calls,[["doc-1","Items","Value",7],["doc-1","Items","Value",{dateFormat:"YYYY"},7]]);
+  for(const update of [{},{decimals:21},{numMode:"raw"},{dateFormat:"unbounded arbitrary pattern"},{type:"Date"},{widgetOptions:"{}"}]) {
+    assert.throws(()=>write.options.inputSchema!.parse({...writeInput,update}));
+  }
+  assert.throws(()=>inspect.options.inputSchema!.parse({...readInput,columnId:"gristHelper_Private"}));
+});

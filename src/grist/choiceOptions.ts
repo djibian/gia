@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { readFormColumnOptions } from "./formColumnOptions.js";
-import { resolveFieldPresentation, type StyleMetadata } from "./styleRules.js";
+import { readColumnPresentation } from "./presentationOptions.js";
 
 type JsonRecord = Record<string, unknown>;
 export const MAX_NATIVE_CHOICE_OPTIONS = 64;
@@ -26,32 +26,11 @@ function configuredLabels(options: JsonRecord): string[] {
   return raw === undefined ? [] : [...raw as string[]];
 }
 
-/** A complete typed native schema read must precede every choice mutation. */
-export function readChoiceColumnState(
-  response: unknown, columnId: string, limit: number
-): { type: "Choice" | "ChoiceList"; metadata: JsonRecord; options: JsonRecord; choices: string[] } {
-  const options = readFormColumnOptions(response, columnId, limit);
-  const columns = record(response)?.columns;
-  const column = Array.isArray(columns)
-    ? columns.find(item => record(item)?.id === columnId) : undefined;
-  const fields = record(record(column)?.fields);
-  if (!fields || (fields.type !== "Choice" && fields.type !== "ChoiceList") ||
-      typeof fields.isFormula !== "boolean" ||
-      (fields.isFormula && (typeof fields.formula !== "string" || !fields.formula.trim()))) {
-    throw new Error("Choice options require an existing Choice or ChoiceList column with complete formula metadata.");
-  }
-  if (typeof fields.widgetOptions !== "string") {
-    throw new Error("Native choice options are incomplete.");
-  }
-  const choices = configuredLabels(options);
-  // Presentation edits must not change formula ownership, expression or other schema metadata.
-  const { widgetOptions: _options, ...metadata } = fields;
-  return {
-    type: fields.type,
-    metadata,
-    options,
-    choices
-  };
+/** Validate the supported choice domain on the shared native presentation state. */
+export function readChoiceColumnState(response:unknown,columnId:string,limit:number) {
+  const state=readColumnPresentation(response,columnId,limit,
+    (type):type is "Choice"|"ChoiceList"=>type==="Choice"||type==="ChoiceList","Choice or ChoiceList options");
+  return {...state,choices:configuredLabels(state.options)};
 }
 
 /** Append only missing labels: no deletions, reordering or sibling-option changes. */
@@ -102,9 +81,6 @@ export function planReorderChoiceOptions(
 }
 
 export type ChoiceColors = { fillColor?: string | undefined; textColor?: string | undefined };
-export type ChoicePresentationPlan = {
-  changed: boolean; options: JsonRecord; widgetOptions: string; choices?: string[];
-};
 const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /** Change colors for one existing native Choice label; never create a label or drop sibling options. */
@@ -194,23 +170,4 @@ export function planRemoveChoiceOption(
   const widgetOptions = JSON.stringify(options);
   if (widgetOptions.length > 16_384) throw new Error("Updated native choice options exceed the metadata bound.");
   return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions,choices};
-}
-
-/** Use the same verified native column/section/field identities as conditional styles. */
-export function inspectChoiceField(metadata: StyleMetadata, tableId: string, columnId: string,
-  widgetId: number, limit: number) {
-  const {owner,column,source}=resolveFieldPresentation(metadata,tableId,columnId,widgetId,limit);
-  if (source==="unknown") return {source,status:"incomplete" as const};
-  const fields={...column.fields,widgetOptions:source==="column"?column.fields.widgetOptions:owner.fields.widgetOptions};
-  return {source,...inspectChoiceColumn({columns:[{id:columnId,fields}]},columnId,limit)};
-}
-export function readChoiceFieldState(metadata:StyleMetadata,tableId:string,columnId:string,
-  widgetId:number,limit:number): ReturnType<typeof readChoiceColumnState> & {fieldRef:number} {
-  const {owner,column,source}=resolveFieldPresentation(metadata,tableId,columnId,widgetId,limit);
-  if (source!=="field") throw new Error("Choice field requires existing separate field settings.");
-  const state=readChoiceColumnState({columns:[{id:columnId,fields:{
-    ...column.fields,widgetOptions:owner.fields.widgetOptions}}]},columnId,limit);
-  const {widgetOptions:_options,...field}=owner.fields;
-  return {...state,fieldRef:owner.ref,metadata:{columnRef:column.ref,tableRef:column.tableRef,
-    column:column.fields,field}};
 }
