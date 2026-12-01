@@ -5704,21 +5704,36 @@ async function run(): Promise<void> {
       const detachReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",detachRequest),"native_detach_rules_replay");
       assert(detached.changed===true&&detached.source==="field"&&detachReplay.changed===false,"native_detach_rules_not_reconciled");
       const fieldStylesRequest={...target,action:"style_rules"};
+      const styleRowIds=before.records.map(row=>row.id);
       const detachedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_detached_styles");
       assert(detachedStyles.source==="field"&&Array.isArray(detachedStyles.rules)&&detachedStyles.rules.length===0,
         "native_detach_rules_aliased_helpers");
-      const localStylePatch={...target,action:"patch_style_rules",patch:{kind:"append",conditionFormula:"$Rate < 1",style:{fontItalic:true}}};
+      const noRules=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...fieldStylesRequest,recordIds:styleRowIds}),"native_detached_calculation").calculation as {status:string;source:string};
+      assert(noRules.status==="no_rules"&&noRules.source==="field","native_detached_rule_effect_wrong");
+      const localStylePatch={...target,action:"patch_style_rules",patch:{kind:"append",conditionFormula:"$Rate > 1",style:{fontItalic:true}}};
       await callTool(bridgeBaseUrl,"grist_change_structure",localStylePatch);
       const localStyleState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_independent_styles");
       assert(localStyleState.source==="field"&&Array.isArray(localStyleState.rules)&&localStyleState.rules.length===1&&
-        localStyleState.rules[0]?.conditionFormula==="$Rate < 1","native_local_style_not_independent");
+        localStyleState.rules[0]?.conditionFormula==="$Rate > 1","native_local_style_not_independent");
+      const localCalculation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...fieldStylesRequest,recordIds:styleRowIds}),"native_local_style_calculation").calculation as
+        {status:string;source:string;rows:Array<{results:string[]}>};
+      assert(localCalculation.status==="observed"&&localCalculation.source==="field"&&
+        isDeepStrictEqual(localCalculation.rows.map(row=>row.results),[["false"]]),"native_local_style_effect_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",revertRequest);
-      await callTool(bridgeBaseUrl,"grist_change_structure",{...localStylePatch,patch:{kind:"remove",conditionFormula:"$Rate < 1",confirmRemoveRule:true}});
+      await callTool(bridgeBaseUrl,"grist_change_structure",{...localStylePatch,patch:{kind:"remove",conditionFormula:"$Rate > 1",confirmRemoveRule:true}});
       const restoredOwner=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",revertRequest),"native_restore_inherited_styles");
       assert(restoredOwner.changed===true&&restoredOwner.source==="column","native_restore_inherited_styles_failed");
       const restoredStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldStylesRequest),"native_restored_styles");
-      assert(restoredStyles.source==="column"&&isDeepStrictEqual(restoredStyles.inherited,commonStyles),
-        "native_inherited_style_not_restored");
+      const inheritedStyleState=restoredStyles.inherited as {rules:unknown;persistedStyleVerified:boolean};
+      assert(restoredStyles.source==="column"&&inheritedStyleState?.persistedStyleVerified===true&&
+        isDeepStrictEqual(inheritedStyleState.rules,commonStyles.rules),"native_inherited_style_not_restored");
+      const inheritedCalculation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...fieldStylesRequest,recordIds:styleRowIds}),"native_restored_style_calculation").calculation as
+        {status:string;source:string;rows:Array<{results:string[]}>};
+      assert(inheritedCalculation.status==="observed"&&inheritedCalculation.source==="column"&&
+        isDeepStrictEqual(inheritedCalculation.rows.map(row=>row.results),[["true"]]),"native_restored_rule_effect_wrong");
       const preservedStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_preserved");
       assert(isDeepStrictEqual(preservedStyles,commonStyles)&&isDeepStrictEqual((await readValues()).records,before.records),
         "native_detach_changed_common_rules_or_values");
