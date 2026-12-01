@@ -288,7 +288,7 @@ const accessRuleSchema = z
       })
       .strict()
   })
-  .strict();
+  .strict().meta({ id: "GiaAccessRule" });
 
 const widgetSortSchema = z
   .array(
