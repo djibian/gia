@@ -451,6 +451,8 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   }
   const inspect = payload.tools.find((entry: any) => entry.name === "grist_inspect");
   assert(inspect.guide.request.some((value: string) => value.includes("schemaImpact")));
+  assert(inspect.guide.request.some((value: string) => value.startsWith("reference_relation:") && value.includes("pairs?") && value.includes("current-credential")));
+  assert(inspect.guide.examples.some((example: any) => example.arguments.action === "reference_relation" && example.arguments.pairs?.length === 1));
   assert(inspect.guide.examples.some((example: any) => example.arguments.policyCoverage));
   const change = payload.tools.find((entry: any) => entry.name === "grist_change_structure");
   assert(change.guide.actions.includes("access_rule_group"));
