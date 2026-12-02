@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
-import { emptyNativeRows, readReferenceRelation, verifyCreatedReferenceRelation } from "./referenceRelation.js";
+import { bootstrapPolicyUnrestricted, emptyNativeRows, readReferenceRelation, verifyCreatedReferenceRelation } from "./referenceRelation.js";
 import { AccessPolicy } from "./accessPolicy.js";
 import {
   GristApiError,
@@ -789,14 +789,20 @@ export class GristService {
       throw Error("Native stored reference or target identity is unsupported, incomplete or changed.");
     const result={documentId,tableId,columnId};
     if(state.status==="paired")return {...result,...state,changed:false,persistedRelationVerified:true};
+    const readPolicy=()=>Promise.all(["_grist_ACLResources","_grist_ACLRules","_grist_Shares"].map(
+      table=>this.queryRecords(documentId,table,{limit:2,hidden:true})));
+    const policy=await readPolicy();
+    if(!bootstrapPolicyUnrestricted(policy[0],policy[1],policy[2]))
+      throw Error("Reciprocal reference creation requires an unrestricted bootstrap document without custom ACL or shares.");
     const empty=async()=>emptyNativeRows(await this.queryRecords(documentId,tableId,{limit:1}))&&
       emptyNativeRows(await this.queryRecords(documentId,targetTableId,{limit:1}));
-    if(!await empty()||!isDeepStrictEqual(before,await read())||!await empty())
-      throw Error("Reciprocal reference creation requires two verified empty ordinary tables and unchanged schema.");
+    if(!await empty()||!isDeepStrictEqual(before,await read())||!await empty()||
+        !isDeepStrictEqual(policy,await readPolicy()))
+      throw Error("Reciprocal reference creation requires two verified empty ordinary tables and unchanged schema/policy.");
     try {
       await this.client.applyUserActions(documentId,[["AddReverseColumn",tableId,columnId]]);
       const pair=verifyCreatedReferenceRelation(before,await read(),tableId,columnId,targetTableId);
-      if(!await empty())throw Error("Native table emptiness changed during creation.");
+      if(!await empty()||!isDeepStrictEqual(policy,await readPolicy()))throw Error("Native table emptiness or policy changed during creation.");
       return {...result,...pair,changed:true,persistedRelationVerified:true};
     } catch {
       throw new SchemaWriteVerificationError("ensure_reverse_reference","Native reciprocal reference effect may be uncertain; inspect before retry.");

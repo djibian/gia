@@ -76,3 +76,20 @@ export function emptyNativeRows(response:unknown):boolean {
   const rows=object(response)?.records;
   return Array.isArray(rows)&&rows.length===0;
 }
+
+
+/** Only the native empty-document legacy ACL seed (or absent rows) is accepted.
+ * A zero-row user-table read must not be mistaken for emptiness under policy.
+ */
+export function bootstrapPolicyUnrestricted(resources:unknown,rules:unknown,shares:unknown):boolean {
+  const res=object(resources)?.records,rs=object(rules)?.records;
+  if(!Array.isArray(res)||!Array.isArray(rs)||!emptyNativeRows(shares))return false;
+  if(res.length===0&&rs.length===0)return true;
+  if(res.length!==1||rs.length!==1)return false;
+  const resource=object(res[0]),rule=object(rs[0]);
+  const rf=object(resource?.fields),af=object(rule?.fields);
+  return !!rf&&!!af&&resource?.id===1&&rule?.id===1&&rf.tableId===""&&rf.colIds===""&&
+    af.resource===1&&af.permissions===63&&af.principals==="[1]"&&af.aclColumn===0&&
+    af.aclFormula===""&&af.aclFormulaParsed===""&&af.permissionsText===""&&af.userAttributes===""&&af.memo===""&&
+    (af.rulePos===null||af.rulePos===undefined);
+}

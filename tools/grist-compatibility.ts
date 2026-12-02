@@ -5970,6 +5970,9 @@ async function run(): Promise<void> {
         tableId:"Parents",columnId:reverse}),"native_relation_reciprocal");
       assert(reciprocal.status==="paired"&&reciprocal.reverseColumnId==="Parent","native_relation_identity_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,columnId:"Other"});
+      // A custom read policy cannot let absence masquerade as an empty table.
+      await callTool(bridgeBaseUrl,"grist_change_structure",{action:"ensure_owner_schema_guard",documentId:doc});
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,columnId:"Other"});
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
