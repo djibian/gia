@@ -6,14 +6,21 @@ function object(value: unknown): Record<string, unknown> | undefined {
     ? value as Record<string, unknown> : undefined;
 }
 
-export function classifyNativeCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
+/** Reject unexpected and duplicate native rows before projecting any cell. */
+export function selectNativeRows(response:unknown,ids:readonly number[]) {
   const rows=object(response)?.records;
   if (!Array.isArray(rows) || rows.some(row=>!ids.includes(object(row)?.id as number)) ||
       new Set(rows.map(row=>object(row)?.id)).size!==rows.length) return undefined;
+  return new Map<number,Record<string,unknown>|undefined>(
+    rows.map(row=>[object(row)!.id as number,object(object(row)?.fields)]));
+}
+
+export function classifyNativeCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
+  const rows=selectNativeRows(response,ids);
+  if (!rows) return undefined;
   return ids.map(recordId=>{
-    const row=rows.find(row=>object(row)?.id===recordId);
-    if (!row) return {recordId,observation:"not_returned" as const};
-    const fields=object(object(row)?.fields);
+    if (!rows.has(recordId)) return {recordId,observation:"not_returned" as const};
+    const fields=rows.get(recordId);
     return {recordId,observation:"returned" as const,results:helperIds.map(id=>{
       if (!id || !fields || !Object.hasOwn(fields,id)) return "unknown";
       const value=fields[id];
@@ -27,21 +34,30 @@ export function classifyNativeCalculation(response:unknown,ids:readonly number[]
   });
 }
 
-/** One bounded native observation, never an evaluator or a raw cell projection. */
-export async function observeNativeCalculation(
-  readRows: () => Promise<unknown>, readMetadata: () => Promise<unknown>,
-  before: unknown, ids: readonly number[], columnIds: readonly (string | undefined)[]
+/** Bind a bounded native projection to unchanged metadata, never evaluate it. */
+export async function observeNativeResult<T extends object>(
+  project: () => Promise<T|undefined>, readMetadata: () => Promise<unknown>, before: unknown
 ) {
   try {
-    const rows = classifyNativeCalculation(await readRows(), ids, columnIds);
-    if (!rows || !isDeepStrictEqual(await readMetadata(), before)) {
+    const result = await project();
+    if (!result || !isDeepStrictEqual(await readMetadata(), before)) {
       return { status: "unknown" as const };
     }
-    return { status: "observed" as const, rows };
+    return { status: "observed" as const, ...result };
   } catch (error) {
     return { status: error instanceof GristApiError && error.status === 403
       ? "http_403" as const : "unknown" as const };
   }
+}
+
+export async function observeNativeCalculation(
+  readRows: () => Promise<unknown>, readMetadata: () => Promise<unknown>,
+  before: unknown, ids: readonly number[], columnIds: readonly (string | undefined)[]
+) {
+  return observeNativeResult(async()=>{
+    const rows=classifyNativeCalculation(await readRows(),ids,columnIds);
+    return rows ? {rows} : undefined;
+  },readMetadata,before);
 }
 
 export function assertCalculationRecordIds(ids: readonly number[], limit: number): void {
