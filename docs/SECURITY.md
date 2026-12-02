@@ -438,3 +438,11 @@ are exposed; other record IDs, values and native error payloads are omitted.
 Missing, censored, erroneous or invalid cells never establish non-membership.
 Separate reads are not an atomic snapshot, propagation proof or cross-user
 access qualification.
+
+Native summary drill-down uses the existing UI schema-write boundary and
+fixed section-link action, not data access grants. Only independently verified
+ordinary source/summary identities with complete visible scalar grouping
+provenance and same-page native grids are eligible. Cross-table links from
+custom widgets, hidden or unsupported grouping keys and cycles are refused.
+Readback checks unchanged native grouping/schema and untargeted widget state;
+native row filtering remains Grist's responsibility, not an ACL.
