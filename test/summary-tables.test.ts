@@ -6,7 +6,7 @@ import {
   findSummaryTableRef,
   resolveSummaryCreationPlan,
   verifySummaryCreation,
-  withNativeSummaryColumns
+  withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership
 } from "../src/grist/summaryTables.js";
 
 const metadata = {
@@ -94,4 +94,35 @@ test("native hidden grouping cannot be mistaken for a grand total", () => {
   assert.throws(() => withNativeSummaryColumns(visible, {
     records: [...records, { id: 34, fields: { colId: "", parentId: 0 } }]
   }, 20), /incomplete or ambiguous/);
+});
+
+test("native summary grouping identifies the canonical group without exposing internal references",()=>{
+  const visible=structuredClone(metadata);
+  visible.tables[1]!.columns.push({id:"group",fields:{colRef:34,type:"RefList:Orders",summarySourceCol:0,
+    isFormula:true,formula:"table.getSummarySourceGroup(rec)"}} as never);
+  const records=visible.tables.flatMap(table=>table.columns.map(column=>({
+    id:column.fields.colRef,fields:{summarySourceCol:0,...column.fields,parentId:table.fields.tableRef,colId:column.id}
+  })));
+  const complete=withNativeSummaryColumns(visible,{records},100);
+  const tableId="Orders_summary_Region_Status";
+  assert.deepEqual(readNativeSummaryGroup(visible,complete,tableId),{status:"observed",sourceTableId:"Orders",
+    groupByColumnIds:["Region","Status"],nativeGroupSupported:true});
+  assert.deepEqual(readNativeSummaryGroup(visible,complete,"Orders"),{status:"unsupported"});
+  const changed=structuredClone(visible);
+  Object.assign(changed.tables[1]!.columns.find(c=>c.id==="group")!.fields,{formula:"Orders.all"});
+  assert.equal(readNativeSummaryGroup(changed,complete,tableId).nativeGroupSupported,false);
+});
+
+test("native summary membership requires returned source rows and exact typed group cells",()=>{
+  const pairs=[{sourceRecordId:1,targetRecordId:2},{sourceRecordId:2,targetRecordId:2},
+    {sourceRecordId:9,targetRecordId:2},{sourceRecordId:1,targetRecordId:3},
+    {sourceRecordId:1,targetRecordId:4},{sourceRecordId:1,targetRecordId:5}];
+  const source={records:[{id:1,fields:{Secret:"hidden"}},{id:2,fields:{}}]};
+  const summary={records:[{id:2,fields:{group:["r","Orders",[1,9,888]]}},
+    {id:3,fields:{group:["C"]}},{id:4,fields:{group:["E","secret"]}}]};
+  const result=classifySummaryMembership(source,summary,"Orders",pairs,8)!;
+  assert.deepEqual(result.map(p=>p.membership),["member","not_member","not_returned","censored","error","not_returned"]);
+  assert(!JSON.stringify(result).includes("888")&&!JSON.stringify(result).includes("secret"));
+  assert.equal(classifySummaryMembership({records:[...source.records,{id:99}]},summary,"Orders",pairs,8),undefined);
+  assert.throws(()=>classifySummaryMembership(source,summary,"Orders",pairs,1));
 });
