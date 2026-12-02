@@ -41,7 +41,7 @@ import type {
   UpdateGristRecord
 } from "./client.js";
 import type { GristChartType } from "./chartTypes.js";
-import { resolveChartConfigUpdate, verifyChartFieldPreservation, type ChartConfigInput } from "./chartConfig.js";
+import { resolveChartConfigUpdate, verifyChartFieldPreservation, resolveChartAppearanceUpdate, type ChartConfigInput, type ChartAppearanceInput } from "./chartConfig.js";
 import {
   resolveCalendarConfigUpdate,
   sameCalendarConfig,
@@ -145,6 +145,7 @@ export interface PageWidgetUpdateInput {
   description?: string;
   chartType?: GristChartType;
   chartConfig?: ChartConfigInput;
+  chartAppearance?: ChartAppearanceInput;
   sort?: readonly WidgetSortInput[] | null;
   selectBy?: (ColumnSelectByInput & { trustedSourceKey?: string | undefined }) | null;
   customWidgetSettings?: CustomWidgetSettingsUpdateInput;
@@ -1736,6 +1737,7 @@ export class AuthorizedGristService {
       update.description === undefined &&
       update.chartType === undefined &&
       update.chartConfig === undefined &&
+      update.chartAppearance === undefined &&
       update.sort === undefined &&
       update.selectBy === undefined &&
       update.customWidgetSettings === undefined &&
@@ -1752,8 +1754,9 @@ export class AuthorizedGristService {
         "visibleFields and cardLayout are separate bounded intentions; update visible fields first, then set the card layout."
       );
     }
-    if(update.chartConfig!==undefined&&Object.entries(update).some(([key,value])=>key!=="chartConfig"&&value!==undefined)) {
-      throw new Error("Chart role configuration is a separate bounded intention.");
+    const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
+    if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&value!==undefined)) {
+      throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
     const grantsWidgetData = update.customWidgetSettings?.access !== undefined &&
       update.customWidgetSettings.access !== "none";
@@ -1783,7 +1786,7 @@ export class AuthorizedGristService {
           update.sort !== undefined ||
           update.customWidgetSettings !== undefined ||
           update.calendarConfig !== undefined ||
-          update.chartConfig !== undefined ||
+          chartIntention !== undefined ||
           update.visibleFields !== undefined ||
           update.cardLayout !== undefined ||
           update.filters !== undefined
@@ -1791,7 +1794,7 @@ export class AuthorizedGristService {
       const before = await this.loadDocumentUi(
         id,
         tableResponse,
-        update.visibleFields !== undefined || update.cardLayout !== undefined || update.chartConfig !== undefined,
+        update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined,
         update.filters !== undefined
       );
       assertCompleteUiSnapshot(before);
@@ -1867,6 +1870,9 @@ export class AuthorizedGristService {
 
       const expectedChartConfig=update.chartConfig!==undefined?
         resolveChartConfigUpdate(target,tableResponse,before[SECTION_FIELDS_METADATA],update.chartConfig):undefined;
+      const expectedChartAppearance=update.chartAppearance!==undefined?
+        resolveChartAppearanceUpdate(target,update.chartAppearance):undefined;
+      const expectedChart=expectedChartConfig??expectedChartAppearance;
       const expectedCalendarConfig =
         update.calendarConfig !== undefined
           ? resolveCalendarConfigUpdate(
@@ -1883,7 +1889,7 @@ export class AuthorizedGristService {
               update.customWidgetSettings,
               approvedDirect
             )
-          : expectedChartConfig??expectedCalendarConfig;
+          : expectedChart??expectedCalendarConfig;
       if (update.gridOptions !== undefined) {
         expectedOptions = resolveGridOptionsUpdate(
           expectedOptions !== undefined
@@ -1892,7 +1898,7 @@ export class AuthorizedGristService {
           update.gridOptions
         );
       }
-      if (expectedOptions !== undefined && expectedChartConfig?.optionsChanged!==false) {
+      if (expectedOptions !== undefined && expectedChart?.optionsChanged!==false) {
         adapterUpdate.optionsJson = expectedOptions.optionsJson;
       }
 
@@ -2020,7 +2026,7 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChartConfig) {
+      if(expectedChart) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
         const fresh=await this.loadDocumentUi(id,freshTables,true,false);
         assertCompleteUiSnapshot(fresh);
@@ -2031,9 +2037,9 @@ export class AuthorizedGristService {
         }
       }
       try {
-        await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate);
+        if(expectedChartAppearance?.changed!==false)await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate);
       } catch(error) {
-        if(expectedChartConfig)throw new UiWriteVerificationError("update_page_widget",
+        if(expectedChart)throw new UiWriteVerificationError("update_page_widget",
           "Native chart configuration effect may be uncertain; inspect before retry.");
         throw error;
       }
@@ -2041,7 +2047,7 @@ export class AuthorizedGristService {
         const afterTableResponse =
           update.customWidgetSettings !== undefined ||
           update.calendarConfig !== undefined ||
-          update.chartConfig !== undefined ||
+          chartIntention !== undefined ||
           update.visibleFields !== undefined ||
           update.cardLayout !== undefined ||
           update.filters !== undefined
@@ -2050,7 +2056,7 @@ export class AuthorizedGristService {
         const after = await this.loadDocumentUi(
           id,
           afterTableResponse,
-          update.visibleFields !== undefined || update.cardLayout !== undefined || update.chartConfig !== undefined,
+          update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined,
           update.filters !== undefined
         );
         assertCompleteUiSnapshot(after);
@@ -2105,8 +2111,17 @@ export class AuthorizedGristService {
             `Updated widget ${widgetId} did not preserve the exact expected options on re-read.`
           );
         }
-        if(expectedChartConfig&&(widget.type!==target.type||widget.tableId!==target.tableId||
-          widget.tableRef!==target.tableRef||widget.chartType!==target.chartType||widget.chartConfigNormalizationIncomplete||
+        if(expectedChart&&(widget.type!==target.type||widget.tableId!==target.tableId||
+          widget.tableRef!==target.tableRef||widget.chartType!==target.chartType)) {
+          throw new Error("Updated native chart identity differs on re-read.");
+        }
+        if(expectedChartAppearance&&(!isDeepStrictEqual(after[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
+          !isDeepStrictEqual({...widget,options:target.options,chartAppearance:target.chartAppearance,
+            chartAppearanceNormalizationIncomplete:target.chartAppearanceNormalizationIncomplete},
+          {...target,chartAppearance:target.chartAppearance,chartAppearanceNormalizationIncomplete:target.chartAppearanceNormalizationIncomplete}))) {
+          throw new Error("Updated native chart appearance did not preserve fields and untargeted widget state.");
+        }
+        if(expectedChartConfig&&(widget.chartConfigNormalizationIncomplete||
           !isDeepStrictEqual(widget.chartConfig,expectedChartConfig.chartConfig)||
           !verifyChartFieldPreservation(widget,after[SECTION_FIELDS_METADATA],expectedChartConfig))) {
           throw new Error("Updated native chart roles or retained field metadata differ on re-read.");
@@ -2161,7 +2176,8 @@ export class AuthorizedGristService {
           throw new Error(`Updated widget ${widgetId} did not match the requested select-by link on re-read.`);
         }
         return { documentId: id, pageId, widget: projectPublicWidget(widget),
-          ...(expectedChartConfig?{changed:expectedChartConfig.changed,persistedChartConfigVerified:true,nativeRenderingQualified:false}:{}) };
+          ...(expectedChartConfig?{changed:expectedChartConfig.changed,persistedChartConfigVerified:true,nativeRenderingQualified:false}:{}),
+          ...(expectedChartAppearance?{changed:expectedChartAppearance.changed,persistedChartAppearanceVerified:true,nativeRenderingQualified:false}:{}) };
       } catch (error) {
         throw new UiWriteVerificationError(
           "update_page_widget",

@@ -564,6 +564,14 @@ function widgetUpdateSchema() {
           ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
         return new Set(ids).size===ids.length;
       },"Chart role columns must be distinct.").optional(),
+      chartAppearance:z.object({
+        orientation:z.enum(["h","v"]).nullable().optional(),
+        invertYAxis:z.boolean().nullable().optional(),logYAxis:z.boolean().nullable().optional(),
+        stacked:z.boolean().nullable().optional(),lineMarkers:z.boolean().nullable().optional(),
+        lineConnectGaps:z.boolean().nullable().optional(),showTotal:z.boolean().nullable().optional(),
+        donutHoleSize:z.number().finite().min(0).max(0.99).nullable().optional(),
+        textSize:z.number().finite().min(1).max(96).nullable().optional()
+      }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"Supply a chart appearance key.").optional(),
       sort: widgetSortSchema.nullable().optional(),
       selectBy: z
         .object({
@@ -589,6 +597,7 @@ function widgetUpdateSchema() {
         value.description !== undefined ||
         value.chartType !== undefined ||
         value.chartConfig !== undefined ||
+        value.chartAppearance !== undefined ||
         value.sort !== undefined ||
         value.selectBy !== undefined ||
         value.customWidgetSettings !== undefined ||
@@ -603,9 +612,10 @@ function widgetUpdateSchema() {
       (value) =>
         !(value.visibleFields !== undefined && value.cardLayout !== undefined),
       "visibleFields and cardLayout must be updated in separate calls."
-    ).refine(value=>value.chartConfig===undefined||
-      Object.entries(value).every(([key,field])=>key==="chartConfig"||field===undefined),
-      "Chart role configuration must be a separate bounded intention.");
+    ).refine(value=>{
+      const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
+      return !key||Object.entries(value).every(([name,field])=>name===key||field===undefined);
+    },"Chart roles and appearance must be separate bounded intentions.");
 }
 
 function normalizeWidgetUpdate(
@@ -618,6 +628,7 @@ function normalizeWidgetUpdate(
       : {}),
     ...(update.chartType !== undefined ? { chartType: update.chartType } : {}),
     ...(update.chartConfig !== undefined ? { chartConfig: update.chartConfig } : {}),
+    ...(update.chartAppearance !== undefined ? { chartAppearance: update.chartAppearance } : {}),
     ...(update.sort !== undefined ? { sort: update.sort } : {}),
     ...(update.selectBy !== undefined ? { selectBy: update.selectBy } : {}),
     ...(update.customWidgetSettings !== undefined

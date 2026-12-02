@@ -5902,7 +5902,37 @@ async function run(): Promise<void> {
       }
       await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",
         update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount","Second"]}}});
-      assert(isDeepStrictEqual(await readValues(),before),"native_chart_roles_changed_values");
+      const nativeFields=async()=>(await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true") as MetaRecords)
+        .records.filter(row=>row.fields.parentId===widget.widget.id);
+      const fieldsBefore=await nativeFields();
+      const lastSection=await section();
+      assert(lastSection,"native_chart_appearance_section_missing");
+      const oldOptions=JSON.parse(String(lastSection.fields.options));
+      const appearance={donutHoleSize:0.4,showTotal:true,textSize:24};
+      const configured=resultJson(await patch({chartAppearance:appearance}),"native_chart_appearance") as
+        {changed:boolean;persistedChartAppearanceVerified:boolean;widget:{chartAppearance:unknown}};
+      assert(configured.changed&&configured.persistedChartAppearanceVerified&&
+        isDeepStrictEqual(configured.widget.chartAppearance,appearance),"native_chart_appearance_wrong");
+      const updatedSection=await section();
+      assert(updatedSection&&isDeepStrictEqual(JSON.parse(String(updatedSection.fields.options)),{...oldOptions,...appearance}),
+        "native_chart_appearance_options_not_preserved");
+      assert(resultJson(await patch({chartAppearance:appearance}),"native_chart_appearance_replay").changed===false,
+        "native_chart_appearance_replay_not_noop");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",update:{chartAppearance:{stacked:true}}});
+      // Existing native error bar configuration protects roles, not independent appearance.
+      await patch({chartType:"bar"});
+      await gristApi(gristBaseUrl,apiKey,docPath+"/apply",{method:"POST",body:JSON.stringify([
+        ["UpdateRecord","_grist_Views_section",widget.widget.id,{options:JSON.stringify({...oldOptions,errorBars:"symmetric"})}]
+      ])});
+      const independent=resultJson(await patch({chartAppearance:{orientation:"h"}}),"native_chart_protected_role_appearance") as
+        {widget:{chartConfigNormalizationIncomplete:boolean;chartAppearance:unknown}};
+      assert(independent.widget.chartConfigNormalizationIncomplete&&isDeepStrictEqual(independent.widget.chartAppearance,
+        {stacked:true,orientation:"h"}),"native_chart_appearance_not_independent");
+      const protectedSection=await section();
+      assert(protectedSection&&isDeepStrictEqual(JSON.parse(String(protectedSection.fields.options)),{...oldOptions,errorBars:"symmetric",orientation:"h"}),
+        "native_chart_protected_options_changed");
+      await patch({chartAppearance:{orientation:null}});
+      assert(isDeepStrictEqual(await nativeFields(),fieldsBefore)&&isDeepStrictEqual(await readValues(),before),"native_chart_appearance_changed_fields_or_values");
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.

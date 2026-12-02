@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native chart configuration
-
-- Assess differential chart presentation options where applicability and
-  bounded native effects are demonstrated; protect error-bar pairing,
-  generated table regrouping and opaque presentation.
-- Absorb durable constraints and remove the selection on convergence.
+No selected unfinished work.
 
 ## Deferred work
 

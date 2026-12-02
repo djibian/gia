@@ -57,6 +57,8 @@ and differential edits preserve protected neighboring native filters.
 Native bar/line/area, unsplit pie/donut and labelled unsplit scatter chart
 role configuration uses existing ordered widget fields and differential
 section options with stable axis, series, label and split identities.
+Differential native chart appearance preserves even protected field roles
+and other section options, with disposable native plot qualification.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

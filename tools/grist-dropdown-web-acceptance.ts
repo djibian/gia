@@ -454,7 +454,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         action:"update_widget",documentId:docId,pageId:chartPageId,widgetId:chartWidgetId,update});
       const chartRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+chartTable+"/records");
       const chartBefore=await chartRows();
-      const observeChart=async(id:string,chartType:string,expected:unknown)=>{
+      const observeChart=async(id:string,chartType:string,expected:unknown,appearance=false)=>{
         await navigate(driverBase,sessionId,chartUrl.toString());
         let last:unknown;
         for(let attempt=0;attempt<80;attempt++){
@@ -474,6 +474,18 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
               !Array.isArray(plot.data)||!Array.isArray(plot._fullData)||
               plot.data.length!==plot._fullData.length||
               plot._fullData.some(trace=>trace.visible===false||trace.visible==="legendonly"))return null;
+            if(arguments[8]){
+              const traces=plot.data.map(trace=>({name:trace.name,type:trace.type,
+                ...(arguments[7]==="donut"?{hole:trace.hole}:arguments[7]==="line"?
+                  {mode:trace.mode,connectgaps:trace.connectgaps,stackgroup:trace.stackgroup}:
+                  {orientation:trace.orientation,x:Array.from(trace.x??[]),y:Array.from(trace.y??[])})}));
+              const layout=plot._fullLayout;
+              if(!layout)return null;
+              if(arguments[7]==="donut")return {traces,annotations:(layout.annotations??[]).map(a=>({text:a.text,size:a.font?.size}))};
+              if(arguments[7]==="line")return {traces};
+              return {traces,barmode:layout.barmode,yType:layout.yaxis?.type,
+                reversed:layout.yaxis?.range?.[0]>layout.yaxis?.range?.[1]};
+            }
             return plot.data.map(trace=>{
               if(arguments[7]==="pie"||arguments[7]==="donut"){
                 return {name:trace.name,type:trace.type,points:Array.from(trace.labels??[]).map((x,i)=>[x,trace.values?.[i]])
@@ -486,14 +498,14 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
                 ...(arguments[7]==="area"?{fill:trace.fill,shape:trace.line?.shape}:{}),
                 ...(arguments[7]==="scatter"?{mode:trace.mode}:{})};
             });
-          `,[chartUrl.origin,routeId,chartPageId,docId,ownerEmail,chartWidgetId,chartTable,chartType]).catch(()=>undefined);
+          `,[chartUrl.origin,routeId,chartPageId,docId,ownerEmail,chartWidgetId,chartTable,chartType,appearance]).catch(()=>undefined);
           if(isDeepStrictEqual(last,expected)){
-            console.log(JSON.stringify({version,surface:"web",scope:"native_chart_roles",id,status:"PASS"}));
+            console.log(JSON.stringify({version,surface:"web",scope:appearance?"native_chart_appearance":"native_chart_roles",id,status:"PASS"}));
             return;
           }
           await delay(250);
         }
-        console.log(JSON.stringify({version,surface:"web",scope:"native_chart_roles",id,status:last?"FAIL":"UNKNOWN",observed:last}));
+        console.log(JSON.stringify({version,surface:"web",scope:appearance?"native_chart_appearance":"native_chart_roles",id,status:last?"FAIL":"UNKNOWN",observed:last}));
         throw new Error("native_chart_trace_mismatch");
       };
       await chartPatch({chartType:"bar"});
@@ -524,6 +536,29 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await chartPatch({chartType:"donut"});
       await chartPatch({chartConfig:{xColumnId:"Group",seriesColumnIds:[]}});
       await observeChart("count_donut","donut",[{name:"Count",type:"pie",hole:0.75,points:[["One",1],["One",1],["Two",1]]}]);
+      await chartPatch({chartAppearance:{donutHoleSize:0.4,showTotal:true,textSize:24}});
+      await observeChart("donut_total","donut",{traces:[{name:"Count",type:"pie",hole:0.4}],annotations:[{text:"3",size:24}]},true);
+      await chartPatch({chartAppearance:{showTotal:false,donutHoleSize:null,textSize:null}});
+      await observeChart("donut_clear","donut",{traces:[{name:"Count",type:"pie",hole:0.75}],annotations:[]},true);
+      await chartPatch({chartType:"bar"});
+      await chartPatch({chartConfig});
+      await chartPatch({chartAppearance:{orientation:"h",stacked:true}});
+      await observeChart("horizontal_stacked_bar","bar",{traces:[
+        {name:"Second",type:"bar",orientation:"h",x:[100,200,300],y:["A","B","C"]},
+        {name:"Value",type:"bar",orientation:"h",x:[10,20,30],y:["A","B","C"]}
+      ],barmode:"relative",yType:"category",reversed:false},true);
+      await chartPatch({chartAppearance:{orientation:"v",stacked:false,logYAxis:true,invertYAxis:true}});
+      await observeChart("log_reversed_bar","bar",{traces:[
+        {name:"Second",type:"bar",orientation:"v",x:["A","B","C"],y:[100,200,300]},
+        {name:"Value",type:"bar",orientation:"v",x:["A","B","C"],y:[10,20,30]}
+      ],barmode:"group",yType:"log",reversed:true},true);
+      await chartPatch({chartAppearance:{logYAxis:null,invertYAxis:null,orientation:null}});
+      await chartPatch({chartType:"line"});
+      await chartPatch({chartAppearance:{stacked:true,lineMarkers:true,lineConnectGaps:true}});
+      await observeChart("line_display","line",{traces:[
+        {name:"Second",type:"scatter",mode:"lines+markers",connectgaps:true,stackgroup:"A"},
+        {name:"Value",type:"scatter",mode:"lines+markers",connectgaps:true,stackgroup:"A"}
+      ]},true);
       assertThat(isDeepStrictEqual(await chartRows(),chartBefore),"native_chart_roles_changed_records");
 
       for (const column of ["Single", "Multiple"]) {

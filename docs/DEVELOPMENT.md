@@ -98,8 +98,11 @@ separate local settings and restored inheritance. It observes only synthetic
 fixture cells; it is not a production rendering API.
 The same disposable browser harness observes native chart traces from the
 verified chart section's live Plotly view, including split and ordered series,
-area fill, scatter labels, weighted pie and occurrence-count donut. Only
-synthetic fixture values enter the evidence.
+area fill, scatter labels, weighted pie and occurrence-count donut, as well
+as chart appearance through the actual trace and layout options, including
+horizontal/stacked bars, logarithmic and reversed Y axes, line marker/gap
+settings and donut total annotations. Only synthetic fixture values enter
+the evidence.
 
 | Workflow / tool | Current purpose |
 | --- | --- |
