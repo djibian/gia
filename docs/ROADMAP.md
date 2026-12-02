@@ -4,7 +4,16 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native summary groups
+
+- Expose stable native source/grouping identity and bounded current-credential
+  membership of explicitly supplied source/summary row pairs, using the native
+  `group` calculation and shared typed observation; never infer membership from
+  grouping keys or return unrelated record IDs.
+- Qualify actual native grouping, including list-valued keys, missing rows and
+  source edits. Reuse existing native summary construction and reconciliation;
+  assess regrouping only if untargeted shared summary state can be preserved.
+- Absorb durable constraints and remove the selection on convergence.
 
 ## Deferred work
 
