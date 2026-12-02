@@ -1597,3 +1597,25 @@ ACL and navigation visibility resolution also reject duplicate metadata identiti
 
 Read-back and internal fingerprints detect divergence; they do not provide native
 compare-and-set, transaction isolation or simultaneous-writer guarantees.
+
+### Native reciprocal references
+
+`grist_inspect(action="reference_relation")` accepts documentId, tableId and
+columnId. Owner-visible expanded native schema projects unbound or reciprocal
+paired stored Ref/RefList columns on distinct ordinary tables, returning stable
+target and counterpart IDs and cardinality types, not numeric metadata refs.
+Unresolved or unsupported state is not a negative relation proof.
+`grist_change_structure(action="ensure_reverse_reference")` accepts the same
+identity, explicit targetTableId and confirmBidirectional:true. Requires native
+Owner and doc:read, doc:write and doc.schema:write grants. Creates only through
+Grist's AddReverseColumn on two verified empty ordinary tables in an
+unrestricted bootstrap document (no custom ACL resources/rules or native
+shares; the native legacy blank ACL seed is recognized). Grist chooses
+the new visible RefList column ID, adds it to native views and may create its
+display helper. Existing verified reciprocal pairs on that target replay as
+no-op. Exact preflight and readback check emptiness, stable native mutual
+references, unchanged bootstrap policy and preservation of preexisting visible
+schema, not atomic CAS.
+Native subsequent writes may propagate automatically in both directions;
+no local relation engine, populated-table migration, cardinality change,
+implicit relinking, detachment or effective-access claim.

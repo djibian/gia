@@ -116,6 +116,9 @@ const documentIdSchema = z.string().trim().min(1);
 const tableIdSchema = z.string().trim().min(1);
 const columnIdSchema = z.string().trim().min(1);
 const positiveIdSchema = z.number().int().positive();
+// Shared closed identifier definitions keep the advertised MCP contract compact.
+const publicStableIdSchema = z.string().regex(PUBLIC_FORMULA_COLUMN_ID).meta({id:"GiaPublicId"});
+const accessRuleIdentifierSchema = z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/).meta({id:"GiaAclId"});
 const groupByColumnIdsSchema = z.array(columnIdSchema)
   .max(MAX_SUMMARY_GROUP_BY_COLUMNS)
   .refine(ids => new Set(ids).size === ids.length, "Summary group-by column IDs must be unique.");
@@ -126,20 +129,13 @@ const accessRuleLinkKeyNameSchema = z
   .min(1)
   .max(MAX_ACCESS_RULE_LINK_KEY_NAME_LENGTH)
   .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "LinkKey names must be safe identifiers.");
-const accessRuleTargetSchema = z
-  .object({
-    tableId: tableIdSchema,
-    columnIds: z
-      .array(columnIdSchema)
-      .min(1)
-      .max(MAX_ACCESS_RULE_COLUMNS)
-      .refine(
-        (ids) => new Set(ids).size === ids.length,
-        "Access-rule target column IDs must be unique."
-      )
-      .optional()
-  })
-  .strict();
+const accessRuleTargetColumnIdsSchema = z.array(columnIdSchema)
+  .min(1).max(MAX_ACCESS_RULE_COLUMNS)
+  .refine(ids=>new Set(ids).size===ids.length,"Access-rule target column IDs must be unique.")
+  .meta({id:"GiaAclCols"});
+const accessRuleTargetSchema = z.object({
+  tableId:tableIdSchema,columnIds:accessRuleTargetColumnIdsSchema.optional()
+}).strict();
 
 const accessRuleSchemaIdentity = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("table"), tableId: tableIdSchema }).strict(),
@@ -155,8 +151,8 @@ const accessUserAttributeTargetSchema = z.object({
   userAttributeName: accessRuleLinkKeyNameSchema
 }).strict();
 const accessUserAttributeDefinitionSchema = z.object({
-  tableId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
-  lookupColId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+  tableId: accessRuleIdentifierSchema,
+  lookupColId: accessRuleIdentifierSchema,
   source: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("user_property"),
       property: z.enum(ACCESS_USER_ATTRIBUTE_PROPERTIES) }).strict(),
@@ -188,14 +184,14 @@ const accessRuleLeafConditionVariants = [
   z.object({
     kind: z.literal("user_attribute_flag"),
     attributeName: accessRuleLinkKeyNameSchema,
-    attributeColumnId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
+    attributeColumnId: accessRuleIdentifierSchema
   }).strict(),
   z.object({
     kind: z.literal("record_in_user_attribute_ref_list"),
     operator: z.enum(["in", "not_in"]),
-    columnId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+    columnId: accessRuleIdentifierSchema,
     attributeName: accessRuleLinkKeyNameSchema,
-    attributeColumnId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+    attributeColumnId: accessRuleIdentifierSchema,
     record: z.literal("newRec").optional()
   }).strict(),
   z
@@ -219,9 +215,9 @@ const accessRuleLeafConditionVariants = [
   z.object({
     kind: z.literal("match_user_attribute"),
     operator: z.enum(["equals", "not_equals"]),
-    columnId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+    columnId: accessRuleIdentifierSchema,
     attributeName: accessRuleLinkKeyNameSchema,
-    attributeColumnId: z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+    attributeColumnId: accessRuleIdentifierSchema,
     record: z.literal("newRec").optional()
   }).strict(),
   z.object({
@@ -555,10 +551,10 @@ function widgetUpdateSchema() {
       description: z.string().optional(),
       chartType: z.enum(GRIST_CHART_TYPES).optional(),
       chartConfig:z.object({
-        xColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
-        seriesColumnIds:z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(MAX_CHART_SERIES),
-        splitColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional(),
-        labelColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional()
+        xColumnId:publicStableIdSchema,
+        seriesColumnIds:z.array(publicStableIdSchema).max(MAX_CHART_SERIES),
+        splitColumnId:publicStableIdSchema.optional(),
+        labelColumnId:publicStableIdSchema.optional()
       }).strict().refine(config=>{
         const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),
           ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
@@ -762,7 +758,7 @@ export function registerLeanTools(
       "Nonempty Grist formula without null characters required.");
   const triggerRecalculationSchema = z.object({
     mode: z.enum(RECALC_MODES),
-    dependencyColumnIds: z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(100)
+    dependencyColumnIds: z.array(publicStableIdSchema).max(100)
       .refine(ids=>new Set(ids).size===ids.length,"Dependencies must be distinct.")
   }).strict().refine(policy=>policy.mode==="default"||policy.dependencyColumnIds.length===0,
     "Only DEFAULT accepts dependencies.");
@@ -870,31 +866,35 @@ export function registerLeanTools(
           .strict(),
         z.object({
           action:z.literal("field_presentation_source"),
-          documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
           widgetId:positiveIdSchema
         }).strict(),
         z.object({
           action:z.literal("appearance_options"),
-          documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
           widgetId:positiveIdSchema.optional()
         }).strict(),
         z.object({
           action: z.literal("format_options"),
-          documentId: documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          documentId: documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
           widgetId:positiveIdSchema.optional()
         }).strict(),
         z.object({
           action: z.literal("choice_options"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
-          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          columnId: publicStableIdSchema,
           widgetId: positiveIdSchema.optional()
+        }).strict(),
+        z.object({
+          action:z.literal("reference_relation"),documentId:documentIdSchema,
+          tableId:publicStableIdSchema,columnId:publicStableIdSchema
         }).strict(),
         z.object({
           action: z.literal("column_formula"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
-          columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+          columnId: publicStableIdSchema,
           includeDependencies: z.boolean().optional(),
           recordIds: z.array(positiveIdSchema).min(1).max(8)
             .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
@@ -940,6 +940,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
+          case "reference_relation":
+            return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId));
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
@@ -1277,6 +1279,11 @@ export function registerLeanTools(
             columns: boundedArray(columnUpdateSchema, limits.maxSchemaItems)
           })
           .strict(),
+        z.object({
+            action:z.literal("ensure_reverse_reference"),documentId:documentIdSchema,
+            tableId:publicStableIdSchema,columnId:publicStableIdSchema,
+            targetTableId:publicStableIdSchema,confirmBidirectional:z.literal(true)
+          }).strict(),
         z
           .object({
             action: z.literal("replace_column_formula"),
@@ -1293,7 +1300,7 @@ export function registerLeanTools(
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
             action:z.literal("set_field_presentation_source"),
-            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema,
             change:z.discriminatedUnion("source",[
               z.object({source:z.literal("field"),confirmExcludeInheritedRules:z.literal(true).optional()}).strict(),
@@ -1302,7 +1309,7 @@ export function registerLeanTools(
           }).strict(),
         z.object({
             action:z.literal("patch_appearance_options"),
-            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             update:z.object({
               textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
@@ -1318,7 +1325,7 @@ export function registerLeanTools(
           }).strict(),
         z.object({
             action:z.literal("patch_format_options"),
-            documentId:documentIdSchema,tableId:tableIdSchema,columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             update:z.object({
               numMode:z.enum(NUMBER_MODES).nullable().optional(),
@@ -1333,7 +1340,7 @@ export function registerLeanTools(
             action: z.literal("remove_choice_option"),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
-            columnId: z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            columnId: publicStableIdSchema,
             widgetId: positiveIdSchema.optional(),
             label: z.string().min(1).max(120).refine(value => value.trim() === value &&
               !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded label only."),
@@ -1644,6 +1651,8 @@ export function registerLeanTools(
                 input.columns
               )
             );
+          case "ensure_reverse_reference":
+            return textResult(await grist.ensureReverseReference(input.documentId,input.tableId,input.columnId,input.targetTableId,input.confirmBidirectional));
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation

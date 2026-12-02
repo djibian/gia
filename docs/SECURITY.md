@@ -420,3 +420,12 @@ Chart appearance edits share the chart UI authority and exact preflight,
 change only applicable closed presentation keys, and verify all native field
 metadata and untargeted widget state. Opaque role mappings and error-bar
 pairings remain untouched; no renderer or additional authority is exposed.
+
+Native reciprocal reference creation requires explicit bidirectional intent,
+read/write/schema capabilities and native Owner. Only two verified empty
+ordinary tables in unrestricted bootstrap documents (no custom ACL or shares)
+are eligible for new binding. Refuse masked-emptiness risk; compare native
+policy pre/post. No data migration or arbitrary
+reverseCol metadata edits; Grist owns subsequent reciprocal propagation and
+permission enforcement. Exact readback is not atomic CAS. Private numeric
+metadata identities are never returned by the relation operation.

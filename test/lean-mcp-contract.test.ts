@@ -1180,3 +1180,16 @@ test("chart appearance is a separate closed differential intention",()=>{
     {chartAppearance:{orientation:"horizontal"}},{chartAppearance:{errorBars:"symmetric"}}])
     assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
 });
+
+
+test("native reciprocal relation intentions are closed and explicit",()=>{
+  const registrations=capture({});
+  const inspect=registrations.find(entry=>entry.name==="grist_inspect")!;
+  const write=registrations.find(entry=>entry.name==="grist_change_structure")!;
+  const identity={documentId:"doc-1",tableId:"Children",columnId:"Parent"};
+  const request={action:"ensure_reverse_reference",...identity,targetTableId:"Parents",confirmBidirectional:true};
+  assert.deepEqual(inspect.options.inputSchema!.parse({action:"reference_relation",...identity}),{action:"reference_relation",...identity});
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  for(const bad of [{...request,confirmBidirectional:false},{...request,columnId:"gristHelper_Private"},
+    {...request,rawAction:["AddReverseColumn"]}])assert.throws(()=>write.options.inputSchema!.parse(bad));
+});
