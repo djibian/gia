@@ -5935,6 +5935,58 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(await nativeFields(),fieldsBefore)&&isDeepStrictEqual(await readValues(),before),"native_chart_appearance_changed_fields_or_values");
     }
 
+    // Native ChoiceList summary membership is many-to-many; Grist alone groups the rows.
+    {
+      const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Summary Membership"}),"native_summary_group_doc"),"create_document");
+      await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_tables",documentId:doc,tables:[
+        {id:"Orders",columns:[{id:"Name",fields:{type:"Text",isFormula:false}},
+          {id:"Tags",fields:{type:"ChoiceList",isFormula:false}},
+          {id:"Amount",fields:{type:"Numeric",isFormula:false}}]}
+      ]});
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"ensure_page",documentId:doc,tableId:"Orders",name:"Summary membership"}),"native_summary_group_page") as {page:{id:number}};
+      const summary=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"ensure_widget",documentId:doc,pageId:page.page.id,tableId:"Orders",type:"record",groupByColumnIds:["Tags"]
+      }),"native_summary_group_create") as {summary:{summaryTableId:string}};
+      const tableId=summary.summary.summaryTableId;
+      await callTool(bridgeBaseUrl,"grist_add_records",{documentId:doc,tableId:"Orders",records:[
+        {fields:{Name:"Both",Tags:["L","A","B"],Amount:5}},
+        {fields:{Name:"A only",Tags:["L","A"],Amount:1}},
+        {fields:{Name:"B only",Tags:["L","B"],Amount:2}}
+      ]});
+      const root="/api/docs/"+encodeURIComponent(doc)+"/tables/";
+      const rows=async(table:string)=>(await gristApi(gristBaseUrl,apiKey,root+encodeURIComponent(table)+"/records") as MetaRecords).records;
+      const sourceId=positiveResultId((await rows("Orders")).find(row=>row.fields.Name==="Both")?.id,"native_summary_source_id");
+      const summaryRows=await rows(tableId);
+      const a=positiveResultId(summaryRows.find(row=>row.fields.Tags==="A")?.id,"native_summary_a_id");
+      const b=positiveResultId(summaryRows.find(row=>row.fields.Tags==="B")?.id,"native_summary_b_id");
+      const request={action:"summary_group",documentId:doc,tableId,pairs:[
+        {sourceRecordId:sourceId,targetRecordId:a},{sourceRecordId:sourceId,targetRecordId:b},
+        {sourceRecordId:999,targetRecordId:a}]};
+      const qualify=()=>callTool(bridgeBaseUrl,"grist_inspect",request).then(value=>resultJson(value,"native_summary_qualification") as {
+        status:string;sourceTableId:string;groupByColumnIds:string[];nativeGroupSupported:boolean;
+        qualification:{status:string;pairs:unknown[];atomicSnapshot:boolean;groupingEventQualified:boolean}
+      });
+      const first=await qualify();
+      assert(first.status==="observed"&&first.sourceTableId==="Orders"&&first.nativeGroupSupported&&
+        isDeepStrictEqual(first.groupByColumnIds,["Tags"])&&first.qualification.status==="observed"&&
+        !first.qualification.atomicSnapshot&&!first.qualification.groupingEventQualified&&
+        isDeepStrictEqual(first.qualification.pairs,[
+          {sourceRecordId:sourceId,targetRecordId:a,membership:"member"},
+          {sourceRecordId:sourceId,targetRecordId:b,membership:"member"},
+          {sourceRecordId:999,targetRecordId:a,membership:"not_returned"}
+        ]),"native_summary_membership_initial_wrong");
+      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:doc,tableId:"Orders",
+        records:[{id:sourceId,fields:{Tags:["L","B"]}}]});
+      const moved=await qualify();
+      assert(moved.qualification.status==="observed"&&isDeepStrictEqual(moved.qualification.pairs,[
+        {sourceRecordId:sourceId,targetRecordId:a,membership:"not_member"},
+        {sourceRecordId:sourceId,targetRecordId:b,membership:"member"},
+        {sourceRecordId:999,targetRecordId:a,membership:"not_returned"}
+      ]),"native_summary_membership_after_update_wrong");
+    }
+
     // Native reciprocal relation bootstrap and actual propagation in both directions.
     {
       const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
