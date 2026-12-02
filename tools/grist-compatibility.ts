@@ -1835,6 +1835,53 @@ async function run(): Promise<void> {
     const clearedSummaryLink = await gristApi(gristBaseUrl, apiKey, pairPath) as MetaRecords;
     assert(isDeepStrictEqual(clearedSummaryLink, summaryLinkBefore), "summary_link_clear_unverified");
 
+    // Native grouped summary -> ordinary detail grid, using the zero-column main-node link.
+    {
+      const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Summary Drill-down"}),"summary_drill_doc"),"create_document");
+      await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_tables",documentId:doc,tables:[
+        {id:"Orders",columns:[{id:"Region",fields:{type:"Text",isFormula:false}},
+          {id:"State",fields:{type:"Text",isFormula:false}},{id:"Amount",fields:{type:"Numeric",isFormula:false}}]},
+        {id:"Other",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]}
+      ]});
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{action:"ensure_page",documentId:doc,
+        tableId:"Orders",name:"Drill Down"}),"summary_drill_page") as {page:{id:number}};
+      const pageId=page.page.id;
+      const add=async(tableId:string,groupByColumnIds?:string[])=>{
+        const result=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+          action:"ensure_widget",documentId:doc,pageId,tableId,type:"record",
+          ...(groupByColumnIds===undefined?{}:{groupByColumnIds})}),"summary_drill_widget") as {widget:{id:number}};
+        return result.widget.id;
+      };
+      const detail=await add("Orders"),summary=await add("Orders",["Region","State"]),
+        other=await add("Other"),total=await add("Orders",[]);
+      await callTool(bridgeBaseUrl,"grist_add_records",{documentId:doc,tableId:"Orders",records:[
+        {fields:{Region:"West",State:"Open",Amount:10}},{fields:{Region:"West",State:"Closed",Amount:20}},
+        {fields:{Region:"East",State:"Open",Amount:30}}]});
+      const readSections=()=>gristApi(gristBaseUrl,apiKey,
+        "/api/docs/"+encodeURIComponent(doc)+"/tables/_grist_Views_section/records?hidden=true") as Promise<MetaRecords>;
+      const inspect=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"page_widgets",documentId:doc,pageId}),
+        "summary_drill_options") as {widgets:Array<{id:number;directSelectByOptions:Array<{sourceWidgetId:number}>}>};
+      const offered=inspect.widgets.find(widget=>widget.id===detail)?.directSelectByOptions??[];
+      assert(offered.some(option=>option.sourceWidgetId===summary)&&
+        !offered.some(option=>option.sourceWidgetId===total||option.sourceWidgetId===other),"summary_drill_options_wrong");
+      const before=await readSections();
+      const request=(widgetId:number,sourceWidgetId:number|null)=>({action:"update_widget",documentId:doc,pageId,widgetId,
+        update:{selectBy:sourceWidgetId===null?null:{sourceWidgetId}}});
+      for(const invalid of [request(detail,total),request(summary,detail),request(other,summary)])
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",invalid);
+      assert(isDeepStrictEqual(await readSections(),before),"summary_drill_refusal_changed_state");
+      await callTool(bridgeBaseUrl,"grist_change_ui",request(detail,summary));
+      const after=await readSections(),linked=after.records.find(row=>row.id===detail);
+      assert(linked?.fields.linkSrcSectionRef===summary&&linked.fields.linkSrcColRef===0&&linked.fields.linkTargetColRef===0&&
+        isDeepStrictEqual(after.records.filter(row=>row.id!==detail),before.records.filter(row=>row.id!==detail)),
+        "summary_drill_native_link_wrong");
+      await callTool(bridgeBaseUrl,"grist_change_ui",request(detail,summary));
+      assert(isDeepStrictEqual(await readSections(),after),"summary_drill_replay_changed_state");
+      await callTool(bridgeBaseUrl,"grist_change_ui",request(detail,null));
+      assert(isDeepStrictEqual(await readSections(),before),"summary_drill_clear_changed_state");
+    }
+
     const configuredCustom = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_widget", documentId, pageId, widgetId: customWidgetId,
       update: { customWidgetSettings: { access: "none", columnsMapping: { title: "Name" } } }
