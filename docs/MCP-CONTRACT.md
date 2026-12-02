@@ -1459,6 +1459,27 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   bounded section-aware membership; Gia neither exposes that export channel
   nor evaluates relative dates or other saved-filter predicates locally.
   Filters remain presentation, not authorization.
+- `chartConfig` on `grist_change_ui(action="update_widget")` is a separate
+  complete role mapping for an existing native bar or line chart (Grist's
+  absent chart-type default is bar). Supply `{xColumnId,seriesColumnIds,splitColumnId?}`
+  with 1–12 ordered distinct Numeric/Int series and a distinct ordinary
+  scalar X and optional split column on the current table. Supported X/split
+  types are Text, Choice, Numeric, Int, Bool, Date and DateTime. Omission of
+  split clears it. Gia translates roles into Grist's ordered fields and native
+  multiseries/isXAxisUndefined flags in one existing UI action bundle.
+  No regrouping, table creation, implicit chart-type change, reference/list
+  display inference or error-bar reinterpretation. Fields omitted from the
+  mapping may be removed only when their separate presentation and display/rule
+  dependencies are verified empty; retained field identity and metadata other
+  than position, full section options and the stable target are checked on
+  readback. Exact preflight refuses changed metadata (not atomic CAS).
+  `page_widgets` independently projects supported role mappings as
+  `chartConfig`, with `chartConfigNormalizationIncomplete:true` for unsupported
+  or unresolved mapping. No defaults guessed beyond native bar/false flags;
+  persisted role configuration is not rendered-output proof. Retained
+  disposable browser tests check actual native Plotly traces and stable section
+  identity on synthetic split bar and ordered bar/line series. No model-facing
+  browser or chart rendering channel is exposed.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
 - Card/Card List layout is a complete tree over current visible fields, bounded

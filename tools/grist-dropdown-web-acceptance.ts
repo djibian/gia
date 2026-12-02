@@ -432,6 +432,78 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await patchAppearance(appearanceTarget,Object.fromEntries(Object.keys(baseAppearance).map(key=>[key,null])));
       assertThat(isDeepStrictEqual(await readAppearanceRows(),appearanceRowsBefore),"native_appearance_changed_records");
 
+      // Actual Plotly traces in the native disposable Grist chart view.
+      // No reconstruction of grouping, row filtering or plotted values in Gia.
+      const chartTable="NativeChartRows";
+      await applyActions(baseUrl,ownerKey,docId,[
+        ["AddTable",chartTable,[{id:"Label",type:"Text"},{id:"Group",type:"Text"},
+          {id:"Value",type:"Numeric"},{id:"Second",type:"Int"}]],
+        ["AddRecord",chartTable,1,{Label:"A",Group:"One",Value:10,Second:100}],
+        ["AddRecord",chartTable,2,{Label:"B",Group:"Two",Value:20,Second:200}],
+        ["AddRecord",chartTable,3,{Label:"C",Group:"One",Value:30,Second:300}]
+      ]);
+      const chartPage=await callTool(bridge.baseUrl,"grist_add_ui",{action:"create_page",documentId:docId,
+        tableId:chartTable,name:"Native chart qualification"}) as {page:{id:number}};
+      const chartPageId=chartPage.page.id;
+      const chartWidget=await callTool(bridge.baseUrl,"grist_add_ui",{action:"add_widget",documentId:docId,
+        tableId:chartTable,pageId:chartPageId,type:"chart"}) as {widget:{id:number}};
+      const chartWidgetId=chartWidget.widget.id;
+      assertThat(Number.isSafeInteger(chartPageId)&&Number.isSafeInteger(chartWidgetId),"native_chart_fixture_identity_missing");
+      const chartUrl=new URL("/o/"+encodeURIComponent(org.domain||"docs")+"/doc/"+encodeURIComponent(docId)+"/p/"+chartPageId,baseUrl);
+      const chartPatch=(update:Record<string,unknown>)=>callTool(bridge.baseUrl,"grist_change_ui",{
+        action:"update_widget",documentId:docId,pageId:chartPageId,widgetId:chartWidgetId,update});
+      const chartRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+chartTable+"/records");
+      const chartBefore=await chartRows();
+      const observeChart=async(id:string,chartType:string,expected:unknown)=>{
+        await navigate(driverBase,sessionId,chartUrl.toString());
+        let last:unknown;
+        for(let attempt=0;attempt<80;attempt++){
+          last=await execute(`
+            const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
+            if(location.origin!==arguments[0]||!path.includes(arguments[1])||
+              path.at(-2)!=="p"||path.at(-1)!==String(arguments[2])||
+              model?.currentDocId.get()!==arguments[3]||model.user.get()?.Email!==arguments[4]||
+              model.isReadonly.get())return null;
+            const section=model.gristDoc.get()?.docModel.viewSections.getRowModel(arguments[5]);
+            if(section?.id()!==arguments[5]||section.parentId()!==arguments[2]||
+              section.table().tableId()!==arguments[6]||section.parentKey()!=="chart"||
+              section.chartTypeDef()!==arguments[7])return null;
+            const plot=section.viewInstance()?.viewPane;
+            if(!plot?.isConnected||!plot.getClientRects().length||
+              !plot.classList.contains("js-plotly-plot")||!plot.querySelector(".main-svg")||
+              !Array.isArray(plot.data)||!Array.isArray(plot._fullData)||
+              plot.data.length!==plot._fullData.length||
+              plot._fullData.some(trace=>trace.visible===false||trace.visible==="legendonly"))return null;
+            return plot.data.map(trace=>({name:trace.name,type:trace.type,
+              points:Array.from(trace.x??[]).map((x,i)=>[x,trace.y?.[i]]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))}));
+          `,[chartUrl.origin,routeId,chartPageId,docId,ownerEmail,chartWidgetId,chartTable,chartType]).catch(()=>undefined);
+          if(isDeepStrictEqual(last,expected)){
+            console.log(JSON.stringify({version,surface:"web",scope:"native_chart_roles",id,status:"PASS"}));
+            return;
+          }
+          await delay(250);
+        }
+        console.log(JSON.stringify({version,surface:"web",scope:"native_chart_roles",id,status:last?"FAIL":"UNKNOWN",observed:last}));
+        throw new Error("native_chart_trace_mismatch");
+      };
+      await chartPatch({chartType:"bar"});
+      await chartPatch({chartConfig:{xColumnId:"Label",seriesColumnIds:["Value"],splitColumnId:"Group"}});
+      await observeChart("split_bar","bar",[
+        {name:"One",type:"bar",points:[["A",10],["C",30]]},
+        {name:"Two",type:"bar",points:[["B",20]]}
+      ]);
+      const chartConfig={xColumnId:"Label",seriesColumnIds:["Second","Value"]};
+      await chartPatch({chartConfig});
+      const traces=(type:string)=>[
+        {name:"Second",type,points:[["A",100],["B",200],["C",300]]},
+        {name:"Value",type,points:[["A",10],["B",20],["C",30]]}
+      ];
+      await observeChart("ordered_bar_series","bar",traces("bar"));
+      await chartPatch({chartType:"line"});
+      await chartPatch({chartConfig});
+      await observeChart("ordered_line_series","line",traces("scatter"));
+      assertThat(isDeepStrictEqual(await chartRows(),chartBefore),"native_chart_roles_changed_records");
+
       for (const column of ["Single", "Multiple"]) {
         await qualify(column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
         await qualify(column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);

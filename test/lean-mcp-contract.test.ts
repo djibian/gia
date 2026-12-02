@@ -1148,3 +1148,18 @@ test("saved date filters accept bounded native relative periods without acceptin
     assert.throws(()=>write.options.inputSchema!.parse({...request,update:{filters:[{columnId:"Day",mode:"range",min}]}}));
   }
 });
+
+
+test("chart role configuration is a separate closed stable-ID intention",()=>{
+  const write=capture({}).find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount"],splitColumnId:"Group"}}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  for(const update of [{...request.update,chartType:"line"},{...request.update,visibleFields:[]},
+    {chartConfig:{xColumnId:"Category",seriesColumnIds:[]}},
+    {chartConfig:{xColumnId:"Category",seriesColumnIds:["Category"]}},
+    {chartConfig:{xColumnId:"gristHelper_Private",seriesColumnIds:["Amount"]}},
+    {chartConfig:{...request.update.chartConfig,rawOptions:"{}"}}]) {
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
+  }
+});

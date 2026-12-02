@@ -38,6 +38,7 @@ import {
   normalizeWidgetFields,
   type NormalizedWidgetField
 } from "./widgetFields.js";
+import { normalizeChartConfig, type ChartConfigInput } from "./chartConfig.js";
 import {
   normalizeWidgetFilters,
   type NormalizedWidgetFilter
@@ -61,6 +62,8 @@ export interface GristPageWidget {
   title: string;
   description?: string;
   chartType?: string;
+  chartConfig?: ChartConfigInput;
+  chartConfigNormalizationIncomplete?: true;
   options?: unknown;
   layoutSpec?: unknown;
   formShareOptions?: unknown;
@@ -339,6 +342,7 @@ export class DocumentUiService {
           widget,
           normalizeWidgetFields(widget, tableResponse, sectionFieldsResponse)
         );
+        if (widget.type === "chart") Object.assign(widget,normalizeChartConfig(widget,tableResponse,sectionFieldsResponse));
         if (widget.type === "single" || widget.type === "detail") {
           Object.assign(
             widget,
