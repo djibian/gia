@@ -888,7 +888,9 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action:z.literal("reference_relation"),documentId:documentIdSchema,
-          tableId:publicStableIdSchema,columnId:publicStableIdSchema
+          tableId:publicStableIdSchema,columnId:publicStableIdSchema,
+          pairs:z.array(z.object({sourceRecordId:positiveIdSchema,targetRecordId:positiveIdSchema}).strict())
+            .min(1).max(8).refine(pairs=>new Set(pairs.map(p=>p.sourceRecordId+":"+p.targetRecordId)).size===pairs.length).optional()
         }).strict(),
         z.object({
           action: z.literal("column_formula"),
@@ -941,7 +943,7 @@ export function registerLeanTools(
           case "choice_options":
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
           case "reference_relation":
-            return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId));
+            return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds

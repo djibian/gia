@@ -1619,3 +1619,20 @@ schema, not atomic CAS.
 Native subsequent writes may propagate automatically in both directions;
 no local relation engine, populated-table migration, cardinality change,
 implicit relinking, detachment or effective-access claim.
+
+The optional `pairs` argument to `reference_relation` contains one to eight
+distinct explicit {sourceRecordId, targetRecordId} pairs. With the same native
+Owner and doc:read authority, two deduplicated bounded current-credential
+typed REST record reads classify each supplied pair in both directions:
+`member`, `not_member`, `not_returned`, `censored`, `error` or `unknown`.
+Only correctly typed native Ref/RefList values for the expected table
+establish membership or non-membership. Missing rows do not prove absence.
+No unrelated record IDs, raw cell values or error payloads are returned.
+Unexpected or duplicate response rows, metadata divergence or failed reads
+produce unknown qualification (403 is reported separately); an unpaired or
+unsupported relation is not qualified. The two reads are not an atomic
+snapshot and do not establish a propagation event, global consistency or
+another user's effective access.
+Populated creation remains unsupported: native reverse-column initialization
+may recalculate across all target rows, and bounded visible observations
+cannot establish a complete native migration or guarantee its effects.

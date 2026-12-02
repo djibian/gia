@@ -189,7 +189,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
-      "reference_relation: {action,documentId,tableId,columnId}; Owner-visible native reciprocal reference status and stable counterpart identity, no private refs.",
+      "reference_relation: {action,documentId,tableId,columnId,pairs?:[{sourceRecordId,targetRecordId}]}; Owner-visible stable reciprocal identity. Optional 1..8 distinct pairs classify both directions using current-credential typed REST: member/not_member/not_returned/censored/error/unknown; no raw values, private refs, atomic snapshot or propagation proof.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
       "choice_options: {action,documentId,tableId,columnId,widgetId?}; observe common or persisted field-local configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses. Field edits require existing separate settings and Owner; inherited settings are not activated.",
       "field_presentation_source: {action,documentId,tableId,columnId,widgetId}; observe persisted owner, bounded transition support and common rule count when verified, no raw options.",
@@ -209,6 +209,10 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     examples: [
       { purpose: "Read ordered native column styles", arguments: {
         action: "style_rules", documentId: "synthetic-doc", tableId: "Items", columnId: "Name"
+      } },
+      { purpose: "Observe both directions of a native reciprocal reference", arguments: {
+        action: "reference_relation", documentId: "synthetic-doc", tableId: "Children", columnId: "Parent",
+        pairs: [{ sourceRecordId: 1, targetRecordId: 2 }]
       } },
       { purpose: "Inspect affected references for a column", arguments: {
         action: "access_rules", documentId: "synthetic-doc",

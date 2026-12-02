@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
+import { assertCalculationRecordIds, selectNativeRows } from "./nativeCalculation.js";
 
 type Fields=Record<string,unknown>;
 type Column={id:string;fields:Fields};
@@ -92,4 +93,48 @@ export function bootstrapPolicyUnrestricted(resources:unknown,rules:unknown,shar
     af.resource===1&&af.permissions===63&&af.principals==="[1]"&&af.aclColumn===0&&
     af.aclFormula===""&&af.aclFormulaParsed===""&&af.permissionsText===""&&af.userAttributes===""&&af.memo===""&&
     (af.rulePos===null||af.rulePos===undefined);
+}
+
+export type ReferenceRowPair={sourceRecordId:number;targetRecordId:number};
+type PairedRelation=Extract<ReturnType<typeof readReferenceRelation>,{status:"paired"}>;
+
+export function referencePairRecordIds(pairs:readonly ReferenceRowPair[],limit:number){
+  if(!Array.isArray(pairs)||pairs.length<1||pairs.length>8||
+      pairs.some(pair=>!pair||!ref(pair.sourceRecordId)||!ref(pair.targetRecordId))||
+      new Set(pairs.map(pair=>pair.sourceRecordId+":"+pair.targetRecordId)).size!==pairs.length)
+    throw Error("Provide one to eight distinct positive record pairs.");
+  const sourceIds=[...new Set(pairs.map(pair=>pair.sourceRecordId))];
+  const targetIds=[...new Set(pairs.map(pair=>pair.targetRecordId))];
+  assertCalculationRecordIds(sourceIds,limit);
+  assertCalculationRecordIds(targetIds,limit);
+  return {sourceIds,targetIds};
+}
+
+function membership(rows:Map<number,Fields|undefined>,recordId:number,columnId:string,
+    type:"Ref"|"RefList",targetTableId:string,targetId:number){
+  if(!rows.has(recordId))return "not_returned";
+  const fields=rows.get(recordId);
+  if(!fields||!Object.hasOwn(fields,columnId))return "unknown";
+  const value=fields[columnId];
+  if(!Array.isArray(value))return "unknown";
+  if(value[0]==="C"&&value.length===1)return "censored";
+  if(value[0]==="E")return "error";
+  if(value.length!==3||value[1]!==targetTableId)return "unknown";
+  if(type==="Ref"&&value[0]==="R"&&(value[2]===0||ref(value[2])))
+    return value[2]===targetId?"member":"not_member";
+  if(type==="RefList"&&value[0]==="r"&&Array.isArray(value[2])&&
+      value[2].every(ref)&&new Set(value[2]).size===value[2].length)
+    return value[2].includes(targetId)?"member":"not_member";
+  return "unknown";
+}
+
+/** Current-credential typed cells only; never return another relation or raw value. */
+export function classifyReferencePairs(source:unknown,target:unknown,tableId:string,columnId:string,
+    relation:PairedRelation,pairs:readonly ReferenceRowPair[],limit:number){
+  const {sourceIds,targetIds}=referencePairRecordIds(pairs,limit);
+  const a=selectNativeRows(source,sourceIds),b=selectNativeRows(target,targetIds);
+  if(!a||!b)return undefined;
+  return pairs.map(({sourceRecordId,targetRecordId})=>({sourceRecordId,targetRecordId,
+    forward:membership(a,sourceRecordId,columnId,relation.sourceType,relation.targetTableId,targetRecordId),
+    reverse:membership(b,targetRecordId,relation.reverseColumnId,relation.reverseType,tableId,sourceRecordId)}));
 }

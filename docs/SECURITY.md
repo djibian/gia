@@ -429,3 +429,12 @@ policy pre/post. No data migration or arbitrary
 reverseCol metadata edits; Grist owns subsequent reciprocal propagation and
 permission enforcement. Exact readback is not atomic CAS. Private numeric
 metadata identities are never returned by the relation operation.
+
+Optional reciprocal pair qualification retains native Owner and doc:read
+authority, bounds and deduplicates both current-credential typed REST
+queries, rejects unexpected or duplicate rows and checks native metadata
+before/after. Only classifications for explicitly supplied record pairs
+are exposed; other record IDs, values and native error payloads are omitted.
+Missing, censored, erroneous or invalid cells never establish non-membership.
+Separate reads are not an atomic snapshot, propagation proof or cross-user
+access qualification.

@@ -451,6 +451,8 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   }
   const inspect = payload.tools.find((entry: any) => entry.name === "grist_inspect");
   assert(inspect.guide.request.some((value: string) => value.includes("schemaImpact")));
+  assert(inspect.guide.request.some((value: string) => value.startsWith("reference_relation:") && value.includes("pairs?") && value.includes("current-credential")));
+  assert(inspect.guide.examples.some((example: any) => example.arguments.action === "reference_relation" && example.arguments.pairs?.length === 1));
   assert(inspect.guide.examples.some((example: any) => example.arguments.policyCoverage));
   const change = payload.tools.find((entry: any) => entry.name === "grist_change_structure");
   assert(change.guide.actions.includes("access_rule_group"));
@@ -1189,6 +1191,11 @@ test("native reciprocal relation intentions are closed and explicit",()=>{
   const identity={documentId:"doc-1",tableId:"Children",columnId:"Parent"};
   const request={action:"ensure_reverse_reference",...identity,targetTableId:"Parents",confirmBidirectional:true};
   assert.deepEqual(inspect.options.inputSchema!.parse({action:"reference_relation",...identity}),{action:"reference_relation",...identity});
+  const observe={action:"reference_relation",...identity,pairs:[{sourceRecordId:1,targetRecordId:2}]};
+  assert.deepEqual(inspect.options.inputSchema!.parse(observe),observe);
+  for(const pairs of [[],[{sourceRecordId:0,targetRecordId:2}],
+    [{sourceRecordId:1,targetRecordId:2,raw:true}],[observe.pairs[0],observe.pairs[0]]])
+    assert.throws(()=>inspect.options.inputSchema!.parse({...observe,pairs}));
   assert.deepEqual(write.options.inputSchema!.parse(request),request);
   for(const bad of [{...request,confirmBidirectional:false},{...request,columnId:"gristHelper_Private"},
     {...request,rawAction:["AddReverseColumn"]}])assert.throws(()=>write.options.inputSchema!.parse(bad));
