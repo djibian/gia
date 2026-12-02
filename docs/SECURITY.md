@@ -402,3 +402,10 @@ verified after write. URL, HTML/script, credential-like option names, nested
 JSON and absent widget identity are rejected. This does not install or
 approve a publisher, grant access, or verify remote widget execution. Lost
 responses require read/reconciliation, not a blind replay.
+
+Saved widget filter updates require complete stable native identity inventory.
+Unsupported encodings remain protected: only public column IDs are projected,
+not opaque filter values or private refs. Exact protected records are checked
+on readback; protected targets and ambiguous inventory refuse mutations.
+Saved filters are presentation rather than authorization; no unbounded
+section export or local predicate evaluation is exposed for qualification.

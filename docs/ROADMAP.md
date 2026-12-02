@@ -4,17 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native saved date filters
-
-- Generalize persisted saved range filters to bounded native relative-date
-  periods for Date/DateTime columns, reusing stable widget identity,
-  differential filter planning and readback. Preserve numeric compatibility.
-- Qualify actual native filtering on disposable synthetic rows and assess
-  whether bounded current-credential saved-filter observations are possible.
-  Assess independent projection and differential preservation of protected
-  neighboring filters, without returning opaque values or adding a local
-  filter evaluator.
-- Absorb durable constraints and remove the selection on convergence.
+No selected unfinished work.
 
 ## Deferred work
 

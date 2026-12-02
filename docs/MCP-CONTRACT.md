@@ -1447,7 +1447,17 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   the existing stable-column filter projection. Exact replay compares the
   normalized periods, retaining pinning and other filters. Omitted pinning is
   preserved; new filters default to pinned. Final persisted state is also bounded
-  to 200 filters. Unsupported native encodings or incomplete state refuse writes.
+  to 200 filters. When stable native filter identity and inventory are complete,
+  supported neighbors remain independently visible and editable; unsupported
+  encodings are reported only by stable `protectedFilterColumnIds` with
+  `filtersNormalizationIncomplete:true`. Their exact private records are
+  preserved and checked on readback. Targeting a protected filter, including
+  removal, or ambiguous/incomplete inventory refuses the write. A complete
+  supported projection is not inferred from partial inspection.
+  Native disposable CSV verifies saved-filter selection; it fetches the
+  complete table before filtering. Current REST record reads do not expose
+  bounded section-aware membership; Gia neither exposes that export channel
+  nor evaluates relative dates or other saved-filter predicates locally.
   Filters remain presentation, not authorization.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.

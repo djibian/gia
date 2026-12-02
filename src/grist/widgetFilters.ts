@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { tableColumnMaps } from "./tableColumnMaps.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -48,6 +49,8 @@ export type WidgetFilterUpdateInput =
 
 export interface WidgetFilterMutationPlan {
   expected: NormalizedWidgetFilter[];
+  /** Internal exact snapshots of protected neighbors, never projected. */
+  protectedNeighbors?: ExistingWidgetFilter[];
   removeFilterIds: number[];
   update: Array<{
     filterId: number;
@@ -70,7 +73,8 @@ interface ExistingWidgetFilter {
   filterId: number;
   columnId: string;
   columnRef: number;
-  normalized: NormalizedWidgetFilter;
+  normalized: NormalizedWidgetFilter | null;
+  fields: JsonRecord;
 }
 
 function record(value: unknown): JsonRecord | null {
@@ -203,7 +207,9 @@ function existingWidgetFilters(
   for (const value of root.records) {
     const item = record(value);
     const fields = record(item?.fields);
-    if (positiveInteger(fields?.viewSectionRef) !== widget.id) continue;
+    const sectionRef=positiveInteger(fields?.viewSectionRef);
+    if(!sectionRef||!fields)return null;
+    if(sectionRef!==widget.id)continue;
 
     const filterId = positiveInteger(item?.id);
     const columnRef = positiveInteger(fields?.colRef);
@@ -215,10 +221,12 @@ function existingWidgetFilters(
       return null;
     }
     const normalized = parseNativeFilter(columnId, filterJson, pinned,maps.fieldsById.get(columnId)?.type);
-    if (!normalized) return null;
+    // Do not change the existing supported stable-ID contract. The new
+    // protected projection must not disclose a private helper identity.
+    if(!normalized&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))return null;
     seenIds.add(filterId);
     seenColumns.add(columnId);
-    result.push({ filterId, columnId, columnRef, normalized });
+    result.push({ filterId, columnId, columnRef, normalized,fields:structuredClone(fields) });
   }
   if (result.length > MAX_WIDGET_FILTERS) return null;
   result.sort((a, b) => a.columnId.localeCompare(b.columnId));
@@ -280,10 +288,23 @@ export function normalizeWidgetFilters(
   widget: WidgetIdentity,
   tableResponse: unknown,
   filtersResponse: unknown
-): { filters: NormalizedWidgetFilter[] } | { filtersNormalizationIncomplete: true } {
+): { filters: NormalizedWidgetFilter[]; protectedFilterColumnIds?: string[]; filtersNormalizationIncomplete?: true } |
+   { filtersNormalizationIncomplete: true } {
   const current = existingWidgetFilters(widget, tableResponse, filtersResponse);
   if (!current) return { filtersNormalizationIncomplete: true };
-  return { filters: current.map((filter) => filter.normalized) };
+  const filters=current.flatMap(filter=>filter.normalized?[filter.normalized]:[]);
+  const protectedFilterColumnIds=current.filter(filter=>!filter.normalized).map(filter=>filter.columnId);
+  return {filters,...(protectedFilterColumnIds.length?{protectedFilterColumnIds,filtersNormalizationIncomplete:true as const}:{})};
+}
+
+/** Compare the supported projection and exact protected native records after a differential write. */
+export function verifyWidgetFiltersUpdate(widget:WidgetIdentity,tableResponse:unknown,filtersResponse:unknown,
+  plan:WidgetFilterMutationPlan):boolean {
+  const current=existingWidgetFilters(widget,tableResponse,filtersResponse);
+  if(!current)return false;
+  const supported=current.flatMap(filter=>filter.normalized?[filter.normalized]:[]);
+  const protectedNeighbors=current.filter(filter=>!filter.normalized);
+  return isDeepStrictEqual(supported,plan.expected)&&isDeepStrictEqual(protectedNeighbors,plan.protectedNeighbors??[]);
 }
 
 export function resolveWidgetFiltersUpdate(
@@ -309,7 +330,8 @@ export function resolveWidgetFiltersUpdate(
 
   const requestedColumns = new Set<string>();
   const currentByColumn = new Map(current.map((filter) => [filter.columnId, filter]));
-  const expectedByColumn = new Map(current.map((filter) => [filter.columnId, filter.normalized]));
+  const protectedNeighbors=current.filter(filter=>!filter.normalized);
+  const expectedByColumn = new Map(current.flatMap(filter=>filter.normalized?[[filter.columnId,filter.normalized] as const]:[]));
   const removeFilterIds: number[] = [];
   const update: WidgetFilterMutationPlan["update"] = [];
   const add: WidgetFilterMutationPlan["add"] = [];
@@ -327,6 +349,7 @@ export function resolveWidgetFiltersUpdate(
       throw new Error(`Widget filter column "${columnId}" does not exist in the widget table.`);
     }
     const existing = currentByColumn.get(columnId);
+    if(existing&&!existing.normalized)throw new Error("Targeted native filter is protected; refusing to replace or remove it.");
 
     if (input.mode === "remove") {
       if (existing) {
@@ -336,7 +359,7 @@ export function resolveWidgetFiltersUpdate(
       continue;
     }
 
-    const pinned = input.pinned ?? existing?.normalized.pinned ?? true;
+    const pinned = input.pinned ?? existing?.normalized?.pinned ?? true;
     const requestedForColumn = { ...input, columnId } as Exclude<
       WidgetFilterUpdateInput,
       { mode: "remove" }
@@ -350,13 +373,13 @@ export function resolveWidgetFiltersUpdate(
     }
 
     const change: WidgetFilterMutationPlan["update"][number] = { filterId: existing.filterId };
-    const existingAtRequestedPin = { ...existing.normalized, pinned } as NormalizedWidgetFilter;
+    const existingAtRequestedPin = { ...existing.normalized!, pinned } as NormalizedWidgetFilter;
     if (!sameFilterState(existingAtRequestedPin, next.normalized)) change.filterJson = next.filterJson;
-    if (input.pinned !== undefined && existing.normalized.pinned !== pinned) change.pinned = pinned;
+    if (input.pinned !== undefined && existing.normalized!.pinned !== pinned) change.pinned = pinned;
     if (change.filterJson !== undefined || change.pinned !== undefined) update.push(change);
   }
 
-  if (expectedByColumn.size > MAX_WIDGET_FILTERS) {
+  if (expectedByColumn.size + protectedNeighbors.length > MAX_WIDGET_FILTERS) {
     throw new Error(
       `Widget persistent-filter state may contain at most ${MAX_WIDGET_FILTERS} columns after the update.`
     );
@@ -364,6 +387,7 @@ export function resolveWidgetFiltersUpdate(
 
   return {
     expected: [...expectedByColumn.values()].sort((a, b) => a.columnId.localeCompare(b.columnId)),
+    ...(protectedNeighbors.length?{protectedNeighbors}:{}),
     removeFilterIds,
     update,
     add
