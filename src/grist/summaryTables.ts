@@ -1,3 +1,7 @@
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
+import { classifyNativeReferenceMembership, referencePairRecordIds, type ReferenceRowPair } from "./referenceRelation.js";
+import { selectNativeRows } from "./nativeCalculation.js";
+
 type JsonRecord = Record<string, unknown>;
 
 export const MAX_SUMMARY_GROUP_BY_COLUMNS = 20;
@@ -267,4 +271,45 @@ export function findSummaryTableRef(tableResponse: unknown, plan: SummaryCreatio
     throw new Error("Native summary table identity is ambiguous or incomplete.");
   }
   return ref;
+}
+
+/** Observe a native summary's identity and complete public grouping independently of membership. */
+export function readNativeSummaryGroup(visible:unknown, complete:unknown, summaryTableId:string) {
+  const all=tables(visible), full=tables(complete);
+  const unsupported={status:"unsupported" as const};
+  const incomplete={status:"incomplete" as const};
+  if(new Set(all.map(tableId)).size!==all.length||new Set(all.map(tableRef)).size!==all.length||
+      all.some(t=>!tableId(t)||!tableRef(t))) return incomplete;
+  const summary=findTableById(all,summaryTableId);
+  const sourceRef=positiveInteger(record(summary?.fields)?.summarySourceTable);
+  if(!summary||!sourceRef||!PUBLIC_FORMULA_COLUMN_ID.test(summaryTableId))return unsupported;
+  const source=findTableByRef(all,sourceRef), sourceId=source&&tableId(source);
+  if(!source||!sourceId||sourceId===summaryTableId||!PUBLIC_FORMULA_COLUMN_ID.test(sourceId)||
+      record(source.fields)?.summarySourceTable!==0)return incomplete;
+  const fullSource=findTableById(full,sourceId),fullSummary=findTableById(full,summaryTableId);
+  if(!fullSource||!fullSummary||tableRef(fullSource)!==sourceRef||tableRef(fullSummary)!==tableRef(summary))return incomplete;
+  const sourceIds=columnMaps(source).byId;
+  const grouping=[...summaryGroupByColumns(fullSummary,columnMaps(fullSource).byRef)].sort();
+  if(grouping.length>MAX_SUMMARY_GROUP_BY_COLUMNS||
+      grouping.some(id=>!PUBLIC_FORMULA_COLUMN_ID.test(id)||!sourceIds.has(id)))return incomplete;
+  // The canonical native group formula, not a same-named arbitrary calculation.
+  const group=Array.isArray(summary.columns)?summary.columns.map(record).find(c=>c?.id==="group"):undefined;
+  const fields=record(group?.fields);
+  const fullGroup=Array.isArray(fullSummary.columns)?fullSummary.columns.map(record).find(c=>c?.id==="group"):undefined;
+  const fullFields=record(fullGroup?.fields);
+  const groupRef=columnMaps(summary).byId.get("group");
+  const nativeGroupSupported=!!groupRef&&fullFields?.colRef===groupRef&&fullFields?.summarySourceCol===0&&
+    fields?.isFormula===true&&fields.type==="RefList:"+sourceId&&fields.formula==="table.getSummarySourceGroup(rec)";
+  return {status:"observed" as const,sourceTableId:sourceId,groupByColumnIds:grouping,nativeGroupSupported};
+}
+
+/** Observe only explicit pairs whose source row is returned to the current credential. */
+export function classifySummaryMembership(source:unknown,summary:unknown,sourceTableId:string,
+    pairs:readonly ReferenceRowPair[],limit:number){
+  const {sourceIds,targetIds}=referencePairRecordIds(pairs,limit);
+  const a=selectNativeRows(source,sourceIds),b=selectNativeRows(summary,targetIds);
+  if(!a||!b)return undefined;
+  return pairs.map(({sourceRecordId,targetRecordId})=>({sourceRecordId,targetRecordId,
+    membership:!a.has(sourceRecordId)?"not_returned":!a.get(sourceRecordId)?"unknown":
+      classifyNativeReferenceMembership(b,targetRecordId,"group","RefList",sourceTableId,sourceRecordId)}));
 }
