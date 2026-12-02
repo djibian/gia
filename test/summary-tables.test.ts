@@ -110,7 +110,9 @@ test("native summary grouping identifies the canonical group without exposing in
   assert.deepEqual(readNativeSummaryGroup(visible,complete,"Orders"),{status:"unsupported"});
   const changed=structuredClone(visible);
   Object.assign(changed.tables[1]!.columns.find(c=>c.id==="group")!.fields,{formula:"Orders.all"});
-  assert.equal(readNativeSummaryGroup(changed,complete,tableId).nativeGroupSupported,false);
+  const unsupportedGroup=readNativeSummaryGroup(changed,complete,tableId);
+  assert.equal(unsupportedGroup.status,"observed");
+  if(unsupportedGroup.status==="observed")assert.equal(unsupportedGroup.nativeGroupSupported,false);
 });
 
 test("native summary membership requires returned source rows and exact typed group cells",()=>{
