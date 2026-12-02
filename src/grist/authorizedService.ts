@@ -77,7 +77,9 @@ import {
   findSummaryTableRef,
   resolveSummaryCreationPlan,
   verifySummaryCreation,
-  withNativeSummaryColumns
+  withNativeSummaryColumns,
+  hasSummaryDrillDownCandidate,
+  summaryDrillDownPairs
 } from "./summaryTables.js";
 import {
   assertDirectSelectByAllowed,
@@ -102,7 +104,7 @@ import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
 import { readFormFieldOptions, resolveFormFieldOptions, type FormFieldOptionsInput } from "./formFieldOptions.js";
 import { DocumentContextService } from "./documentContext.js";
-import { DocumentUiService, type DocumentUiContext } from "./documentUi.js";
+import { DocumentUiService, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
 import {
   projectPublicColumns,
   projectPublicPage,
@@ -581,10 +583,20 @@ export class AuthorizedGristService {
       const ui = await this.loadDocumentUi(id, tableResponse, true, true);
       const fields = ui[SECTION_FIELDS_METADATA];
       const metadataLimit = this.inner.maxReadRecords || 5000;
+      let summaryPairs:ReadonlyMap<number,number>|undefined;
+      const grids=ui.pages.find(page=>page.id===pageId)?.widgets.filter(widget=>widget.type==="record")??[];
+      try {
+        if(hasSummaryDrillDownCandidate(tableResponse,grids.map(widget=>widget.tableRef))) {
+          summaryPairs=(await this.loadSummaryDrillDownState(id,tableResponse)).pairs;
+        }
+      } catch {
+        // Unavailable group provenance does not suppress existing direct links.
+      }
       return exposeUiSnapshotCompleteness(
         this.documentUi.getPageWidgets(
           ui, pageId, tableResponse,
-          fields && !metadataResponseReachedLimit(fields, metadataLimit) ? fields : undefined
+          fields && !metadataResponseReachedLimit(fields, metadataLimit) ? fields : undefined,
+          summaryPairs
         ),
         ui
       );
@@ -1977,6 +1989,7 @@ export class AuthorizedGristService {
       }
 
       let reciprocalCursorPair = false;
+      let summaryLinkState:Awaited<ReturnType<AuthorizedGristService["loadSummaryDrillDownState"]>>|undefined;
       let expectedSourceWidgetId: number | null | undefined;
       let expectedSourceColumnRef: number | undefined;
       let expectedTargetColumnRef: number | undefined;
@@ -2030,13 +2043,18 @@ export class AuthorizedGristService {
                 allowTrustedCustomCursorPair = true;
               }
             }
+            if(source.tableRef!==target.tableRef && !trustedSource && source.type==="record" && target.type==="record"){
+              if(Object.entries(update).some(([key,value])=>key!=="selectBy"&&value!==undefined))
+                throw Error("Summary drill-down requires a separate direct select-by update.");
+              summaryLinkState=await this.loadSummaryDrillDownState(id);
+            }
             assertDirectSelectByAllowed(before, source, target, trustedSource !== undefined,
-              allowTrustedCustomCursorPair);
+              allowTrustedCustomCursorPair,summaryLinkState?.pairs);
             reciprocalCursorPair = source.selectBy?.sourceSectionId === widgetId;
             if (reciprocalCursorPair && Object.entries(update).some(([key, value]) => key !== "selectBy" && value !== undefined)) {
               throw new Error("Reciprocal cursor links require a separate direct select-by update.");
             }
-            if ((trustedSource || reciprocalCursorPair) && target.selectBy?.sourceSectionId === sourceWidgetId &&
+            if ((trustedSource || reciprocalCursorPair || summaryLinkState) && target.selectBy?.sourceSectionId === sourceWidgetId &&
                 target.selectBy.sourceColumnRef === undefined && target.selectBy.targetColumnRef === undefined) {
               return { documentId: id, pageId, widget: projectPublicWidget(target) };
             }
@@ -2046,13 +2064,15 @@ export class AuthorizedGristService {
         }
       }
 
-      if (trustedSource || reciprocalCursorPair) {
+      if (trustedSource || reciprocalCursorPair || summaryLinkState) {
         const fresh = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(fresh);
         if (!isDeepStrictEqual(fresh.pages.find(candidate => candidate.id === pageId), page)) {
           throw new Error("Native select-by page changed before writing; reconcile first.");
         }
       }
+      if(summaryLinkState && !isDeepStrictEqual(summaryLinkState,await this.loadSummaryDrillDownState(id)))
+        throw Error("Native summary drill-down provenance changed before writing; reconcile first.");
       if (needsStandingGrant) {
         const fresh = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(fresh);
@@ -2076,8 +2096,8 @@ export class AuthorizedGristService {
       try {
         if(expectedChartAppearance?.changed!==false)await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate);
       } catch(error) {
-        if(expectedChart)throw new UiWriteVerificationError("update_page_widget",
-          "Native chart configuration effect may be uncertain; inspect before retry.");
+        if(expectedChart||summaryLinkState)throw new UiWriteVerificationError("update_page_widget",
+          "Native widget configuration effect may be uncertain; inspect before retry.");
         throw error;
       }
       try {
@@ -2107,6 +2127,15 @@ export class AuthorizedGristService {
               page.widgets.filter(candidate => candidate.id !== widgetId)) ||
             !sameJsonValue(widget.options, target.options))) {
           throw new Error("Reciprocal cursor link did not preserve the counterpart or other widgets.");
+        }
+        if(summaryLinkState){
+          const withoutLink=(w:GristPageWidget)=>({...w,selectBy:undefined,selectByNormalized:undefined,
+            selectByNormalizationIncomplete:undefined,nativeCursorCycleEligible:undefined});
+          if(!updatedPage||!isDeepStrictEqual(summaryLinkState,await this.loadSummaryDrillDownState(id))||
+              !isDeepStrictEqual(updatedPage.widgets.filter(candidate=>candidate.id!==widgetId),
+                page.widgets.filter(candidate=>candidate.id!==widgetId))||
+              !isDeepStrictEqual(withoutLink(widget),withoutLink(target)))
+            throw Error("Native summary drill-down did not preserve provenance or untargeted widget state.");
         }
         if (trustedSource) {
           const source = updatedPage?.widgets.find(candidate => candidate.id === expectedSourceWidgetId);
@@ -3504,6 +3533,14 @@ export class AuthorizedGristService {
       );
     }
     return normalizePageOrderSnapshot(pages, views, tables);
+  }
+
+  private async loadSummaryDrillDownState(documentId:string,visibleResponse?:unknown){
+    const limit=this.inner.maxReadRecords||5000;
+    const visible=visibleResponse??await this.inner.listTables(documentId,{expandColumns:true});
+    const columns=await this.inner.queryRecords(documentId,"_grist_Tables_column",{limit,hidden:true});
+    const complete=withNativeSummaryColumns(visible,columns,limit);
+    return {visible,complete,pairs:summaryDrillDownPairs(visible,complete)};
   }
 
   private async loadDocumentUi(
