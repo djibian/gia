@@ -77,7 +77,7 @@ import {
   findSummaryTableRef,
   resolveSummaryCreationPlan,
   verifySummaryCreation,
-  withNativeSummaryColumns
+  withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership
 } from "./summaryTables.js";
 import {
   assertDirectSelectByAllowed,
@@ -462,6 +462,44 @@ export class AuthorizedGristService {
     });
   }
 
+  private async readSummaryState(id:string) {
+    const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+    const [visible,columns]=await Promise.all([
+      this.inner.listTables(id,{expandColumns:true}),
+      this.inner.queryRecords(id,"_grist_Tables_column",{limit,hidden:true})
+    ]);
+    return {visible,complete:withNativeSummaryColumns(visible,columns,limit)};
+  }
+
+  async inspectSummaryGroup(documentIdOrUrl:string,tableId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
+    return this.execute("inspect_summary_group",documentIdOrUrl,undefined,async id=>{
+      assertPublicTableId(tableId);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId))throw Error("Public stable table ID required.");
+      await this.inner.assertDocumentOwner(id);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const ids=pairs===undefined?undefined:referencePairRecordIds(pairs,limit);
+      const read=()=>this.readSummaryState(id);
+      const before=await read(),group=readNativeSummaryGroup(before.visible,before.complete,tableId);
+      const base={documentId:id,tableId,...group};
+      if(!ids||pairs===undefined)return base;
+      const context={channel:"native_rest_api",identity:"current_grist_credential",atomicSnapshot:false,
+        groupingEventQualified:false};
+      if(group.status!=="observed"||!group.nativeGroupSupported)
+        return {...base,qualification:{...context,status:"unsupported"}};
+      const readRows=(table:string,recordIds:number[])=>this.inner.queryRecords(id,table,{
+        filter:{id:recordIds},limit:recordIds.length,hidden:false,cellFormat:"typed"
+      });
+      const observed=await observeNativeResult(async()=>{
+        const [source,summary]=await Promise.all([
+          readRows(group.sourceTableId,ids.sourceIds),readRows(tableId,ids.targetIds)
+        ]);
+        const results=classifySummaryMembership(source,summary,group.sourceTableId,pairs,limit);
+        return results?{pairs:results}:undefined;
+      },read,before);
+      return {...base,qualification:{...context,...observed}};
+    });
+  }
+
   async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
     return this.execute("inspect_reference_relation",documentIdOrUrl,undefined,async id=>{
       assertPublicTableId(tableId);
@@ -703,14 +741,7 @@ export class AuthorizedGristService {
     }
     return this.execute("ensure_page_widget", documentIdOrUrl, 1, async id => {
       if (groupByColumnIds !== undefined) await this.inner.assertDocumentOwner(id);
-      const readSummaryState = async () => {
-        const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-        const [visible, columns] = await Promise.all([
-          this.inner.listTables(id, { expandColumns: true }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { limit, hidden: true })
-        ]);
-        return { visible, complete: withNativeSummaryColumns(visible, columns, limit) };
-      };
+      const readSummaryState = () => this.readSummaryState(id);
       const tables = groupByColumnIds === undefined ? undefined : await readSummaryState();
       const summaryPlan = groupByColumnIds === undefined ? undefined :
         resolveSummaryCreationPlan(tables?.visible, tableId, groupByColumnIds);
