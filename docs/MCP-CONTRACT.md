@@ -1524,6 +1524,19 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   column/filter cycles, unverified metadata and unapproved custom-widget
   cycles remain refused. This verifies persisted links, not interactive
   cursor behavior.
+  A grouped native summary grid can also select a native detail grid on its
+  ordinary source table through the existing direct `{sourceWidgetId}` link.
+  `page_widgets.directSelectByOptions` advertises only independently proven
+  candidates with complete native grouping provenance: one to twenty visible
+  scalar keys (Text, Choice, Int, Numeric, Bool, Date or DateTime with matching
+  native type), exact source and summary metadata identities, same page and
+  no cycles. Grand totals, hidden/list/attachment keys, custom widgets and
+  unverified groups are outside this subset. Missing group evidence does not
+  suppress ordinary direct options. Use a standalone selectBy update; the
+  fixed native zero-column link is verified with exact schema/grouping and
+  page preflight and preservation readback. Replay is a no-op; null clears.
+  No local filter evaluation, atomic CAS or interactive filtering/access
+  claim.
   A native record selector may also filter a native summary grid by one
   explicit group-by column whose source and generated column both have the
   exact single-Ref type pointing to the selector's verified ordinary table.
