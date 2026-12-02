@@ -453,6 +453,7 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   assert(inspect.guide.request.some((value: string) => value.includes("schemaImpact")));
   assert(inspect.guide.request.some((value: string) => value.startsWith("reference_relation:") && value.includes("pairs?") && value.includes("current-credential")));
   assert(inspect.guide.examples.some((example: any) => example.arguments.action === "reference_relation" && example.arguments.pairs?.length === 1));
+  assert(inspect.guide.examples.some((example: any) => example.arguments.action === "summary_group" && example.arguments.pairs?.length === 1));
   assert(inspect.guide.examples.some((example: any) => example.arguments.policyCoverage));
   const change = payload.tools.find((entry: any) => entry.name === "grist_change_structure");
   assert(change.guide.actions.includes("access_rule_group"));
@@ -1199,4 +1200,15 @@ test("native reciprocal relation intentions are closed and explicit",()=>{
   assert.deepEqual(write.options.inputSchema!.parse(request),request);
   for(const bad of [{...request,confirmBidirectional:false},{...request,columnId:"gristHelper_Private"},
     {...request,rawAction:["AddReverseColumn"]}])assert.throws(()=>write.options.inputSchema!.parse(bad));
+});
+
+test("summary qualification uses closed bounded pairs and public summary identity",()=>{
+  const inspect=capture({}).find(entry=>entry.name==="grist_inspect")!;
+  const request={action:"summary_group",documentId:"doc-1",tableId:"Orders_summary_Region",
+    pairs:[{sourceRecordId:1,targetRecordId:2}]};
+  assert.deepEqual(inspect.options.inputSchema!.parse(request),request);
+  for(const bad of [{...request,tableId:"_grist_Tables"},{...request,pairs:[]},
+    {...request,pairs:[request.pairs[0],request.pairs[0]]},{...request,columnId:"group"},
+    {...request,pairs:[{sourceRecordId:1,targetRecordId:2,hidden:true}]}])
+    assert.throws(()=>inspect.options.inputSchema!.parse(bad));
 });

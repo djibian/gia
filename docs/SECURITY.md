@@ -438,3 +438,13 @@ are exposed; other record IDs, values and native error payloads are omitted.
 Missing, censored, erroneous or invalid cells never establish non-membership.
 Separate reads are not an atomic snapshot, propagation proof or cross-user
 access qualification.
+
+Native summary-group inspection requires fresh native Owner and doc:read,
+complete stable public grouping metadata and canonical native group calculation
+for membership. Both explicit row-ID sets are queried with the current
+credential, no hidden columns or identity override. A missing source row
+cannot establish membership, even if its ID appears in a native group cell.
+Only requested pairs and classifications are exposed; unrelated IDs, raw
+cells and native errors remain internal. Metadata stability does not establish
+atomicity or effective access in another context. No regrouping, detachment,
+arbitrary group formula evaluation or additional write authority is introduced.

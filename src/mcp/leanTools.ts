@@ -116,6 +116,9 @@ const documentIdSchema = z.string().trim().min(1);
 const tableIdSchema = z.string().trim().min(1);
 const columnIdSchema = z.string().trim().min(1);
 const positiveIdSchema = z.number().int().positive();
+const nativeRecordPairsSchema=z.array(z.object({sourceRecordId:positiveIdSchema,targetRecordId:positiveIdSchema}).strict())
+  .min(1).max(8).refine(pairs=>new Set(pairs.map(p=>p.sourceRecordId+":"+p.targetRecordId)).size===pairs.length)
+  .meta({id:"GiaRecordPairs"});
 // Shared closed identifier definitions keep the advertised MCP contract compact.
 const publicStableIdSchema = z.string().regex(PUBLIC_FORMULA_COLUMN_ID).meta({id:"GiaPublicId"});
 const accessRuleIdentifierSchema = z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/).meta({id:"GiaAclId"});
@@ -889,8 +892,11 @@ export function registerLeanTools(
         z.object({
           action:z.literal("reference_relation"),documentId:documentIdSchema,
           tableId:publicStableIdSchema,columnId:publicStableIdSchema,
-          pairs:z.array(z.object({sourceRecordId:positiveIdSchema,targetRecordId:positiveIdSchema}).strict())
-            .min(1).max(8).refine(pairs=>new Set(pairs.map(p=>p.sourceRecordId+":"+p.targetRecordId)).size===pairs.length).optional()
+          pairs:nativeRecordPairsSchema.optional()
+        }).strict(),
+        z.object({
+          action:z.literal("summary_group"),documentId:documentIdSchema,
+          tableId:publicStableIdSchema,pairs:nativeRecordPairsSchema.optional()
         }).strict(),
         z.object({
           action: z.literal("column_formula"),
@@ -942,6 +948,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
+          case "summary_group":
+            return textResult(await grist.inspectSummaryGroup(input.documentId,input.tableId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "reference_relation":
             return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "column_formula":
