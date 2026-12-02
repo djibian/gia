@@ -38,7 +38,7 @@ import {
   normalizeWidgetFields,
   type NormalizedWidgetField
 } from "./widgetFields.js";
-import { normalizeChartConfig, type ChartConfigInput } from "./chartConfig.js";
+import { normalizeChartConfig, normalizeChartAppearance, type ChartConfigInput, type ChartAppearanceInput } from "./chartConfig.js";
 import {
   normalizeWidgetFilters,
   type NormalizedWidgetFilter
@@ -64,6 +64,8 @@ export interface GristPageWidget {
   chartType?: string;
   chartConfig?: ChartConfigInput;
   chartConfigNormalizationIncomplete?: true;
+  chartAppearance?: ChartAppearanceInput;
+  chartAppearanceNormalizationIncomplete?: true;
   options?: unknown;
   layoutSpec?: unknown;
   formShareOptions?: unknown;
@@ -335,6 +337,8 @@ export class DocumentUiService {
       if (normalizedCalendarConfig) {
         Object.assign(widget, normalizedCalendarConfig);
       }
+      const normalizedChartAppearance=normalizeChartAppearance(widget);
+      if(normalizedChartAppearance)Object.assign(widget,normalizedChartAppearance);
       const normalizedGridOptions = normalizeGridOptions(widget);
       if (normalizedGridOptions) Object.assign(widget, normalizedGridOptions);
       if (sectionFieldsResponse !== undefined && hasExpandedColumns(tableResponse)) {

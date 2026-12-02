@@ -22,9 +22,12 @@ interface ChartWidgetTarget {
 function record(value:unknown):JsonRecord|undefined {
   return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:undefined;
 }
-function chartOptions(widget:ChartWidgetTarget):JsonRecord|undefined {
+function supportedChartOptions(widget:ChartWidgetTarget):JsonRecord|undefined {
   if(widget.type!=="chart"||!["bar","line","area","pie","donut","scatter"].includes(widget.chartType??"bar"))return undefined;
-  const options=record(widget.options);
+  return record(widget.options);
+}
+function chartOptions(widget:ChartWidgetTarget):JsonRecord|undefined {
+  const options=supportedChartOptions(widget);
   if(!options||(options.errorBars!==undefined&&options.errorBars!=="")||
     ["multiseries","isXAxisUndefined"].some(key=>options[key]!==undefined&&typeof options[key]!=="boolean"))return undefined;
   return options;
@@ -134,4 +137,60 @@ export function verifyChartFieldPreservation(widget:ChartWidgetTarget,sectionFie
     const current=native.get(row.id);
     return current!==undefined&&isDeepStrictEqual(withoutPosition(current),row.fields);
   });
+}
+
+
+export type ChartAppearanceInput=Partial<Record<"invertYAxis"|"logYAxis"|"stacked"|"lineMarkers"|"lineConnectGaps"|"showTotal",boolean|null|undefined>>&{
+  orientation?:"h"|"v"|null|undefined;
+  donutHoleSize?:number|null|undefined;
+  textSize?:number|null|undefined;
+};
+type ChartAppearanceKey=keyof ChartAppearanceInput;
+const AXIS_KEYS=["orientation","invertYAxis","logYAxis"] as const;
+function appearanceKeys(widget:ChartWidgetTarget):readonly ChartAppearanceKey[] {
+  switch(widget.chartType??"bar"){
+    case "bar":return [...AXIS_KEYS,"stacked"];
+    case "line":return [...AXIS_KEYS,"stacked","lineMarkers","lineConnectGaps"];
+    case "area":case "scatter":return AXIS_KEYS;
+    case "donut":return ["donutHoleSize","showTotal","textSize"];
+    default:return [];
+  }
+}
+function validAppearanceValue(key:ChartAppearanceKey,value:unknown):boolean {
+  if(key==="orientation")return value==="h"||value==="v";
+  if(key==="donutHoleSize")return typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=0.99;
+  if(key==="textSize")return typeof value==="number"&&Number.isFinite(value)&&value>=1&&value<=96;
+  return typeof value==="boolean";
+}
+/** Observe only applicable persisted display keys, independently of chart role support. */
+export function normalizeChartAppearance(widget:ChartWidgetTarget) {
+  if(widget.type!=="chart")return undefined;
+  const options=supportedChartOptions(widget);
+  if(!options)return {chartAppearanceNormalizationIncomplete:true as const};
+  const chartAppearance:ChartAppearanceInput={};
+  let incomplete=false;
+  for(const key of appearanceKeys(widget)){
+    if(!Object.hasOwn(options,key))continue;
+    const value=options[key];
+    if(validAppearanceValue(key,value))Object.assign(chartAppearance,{[key]:value});
+    else incomplete=true;
+  }
+  return {chartAppearance,...(incomplete?{chartAppearanceNormalizationIncomplete:true as const}:{})};
+}
+export function resolveChartAppearanceUpdate(widget:ChartWidgetTarget,update:ChartAppearanceInput) {
+  const options=supportedChartOptions(widget);
+  const input=record(update),keys=appearanceKeys(widget);
+  const entries=Object.entries(input??{}).filter(([,value])=>value!==undefined);
+  if(!options||!entries.length)throw new Error("Native chart appearance requires supported chart options and a nonempty patch.");
+  const next=structuredClone(options);
+  for(const [key,value] of entries){
+    if(!keys.includes(key as ChartAppearanceKey)||(value!==null&&!validAppearanceValue(key as ChartAppearanceKey,value)))
+      throw new Error("Chart appearance key or value is not supported for the current chart type.");
+    if(value===null)delete next[key];
+    else next[key]=value;
+  }
+  const optionsJson=JSON.stringify(next);
+  if(optionsJson.length>16_384)throw new Error("Native chart options exceed the metadata bound.");
+  const changed=!isDeepStrictEqual(options,next);
+  return {options:next,optionsJson,optionsChanged:changed,changed};
 }

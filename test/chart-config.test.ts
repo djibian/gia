@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeChartConfig,resolveChartConfigUpdate,verifyChartFieldPreservation } from "../src/grist/chartConfig.js";
+import { normalizeChartConfig,resolveChartConfigUpdate,verifyChartFieldPreservation,normalizeChartAppearance,resolveChartAppearanceUpdate } from "../src/grist/chartConfig.js";
 
 const widget={id:7,tableRef:1,tableId:"Items",type:"chart",chartType:"bar",options:{stacked:true,opaque:{keep:true}}};
 const tables={tables:[{id:"Items",fields:{tableRef:1},columns:[
@@ -63,4 +63,25 @@ test("area, pie, donut and scatter reuse ordered roles with distinct native card
   assert.throws(()=>resolveChartConfigUpdate(scatter,tables,fields,{...points,splitColumnId:"Group"}),/supported chart roles/);
   assert.throws(()=>resolveChartConfigUpdate(area,tables,fields,points),/supported chart roles/);
   assert.deepEqual(normalizeChartConfig({...widget,chartType:"kaplan_meier"},tables,fields),{chartConfigNormalizationIncomplete:true});
+});
+
+
+test("chart appearance patches independently of unsupported roles and preserves opaque options",()=>{
+  const target={...widget,options:{errorBars:"symmetric",multiseries:true,opaque:{keep:true},
+    stacked:true,orientation:"v",logYAxis:"invalid",lineMarkers:true}};
+  assert.deepEqual(normalizeChartAppearance(target),{chartAppearance:{orientation:"v",stacked:true},chartAppearanceNormalizationIncomplete:true});
+  assert.deepEqual(normalizeChartConfig(target,tables,fields),{chartConfigNormalizationIncomplete:true});
+  const patch={orientation:"h" as const,stacked:false,logYAxis:null};
+  const plan=resolveChartAppearanceUpdate(target,patch);
+  assert.deepEqual(plan.options,{errorBars:"symmetric",multiseries:true,opaque:{keep:true},stacked:false,orientation:"h",lineMarkers:true});
+  assert.equal(resolveChartAppearanceUpdate({...target,options:plan.options},patch).changed,false);
+  assert.throws(()=>resolveChartAppearanceUpdate(target,{lineMarkers:true}),/current chart type/);
+  assert.throws(()=>resolveChartAppearanceUpdate(target,{orientation:"x" as never}),/current chart type/);
+  assert.throws(()=>resolveChartAppearanceUpdate({...target,chartType:"kaplan_meier"},{invertYAxis:true}),/supported chart options/);
+  assert.throws(()=>resolveChartAppearanceUpdate({...target,options:"malformed"},{stacked:true}),/supported chart options/);
+  const donut={...widget,chartType:"donut"};
+  assert.deepEqual(resolveChartAppearanceUpdate(donut,{donutHoleSize:0.4,showTotal:true,textSize:24}).options,
+    {...widget.options,donutHoleSize:0.4,showTotal:true,textSize:24});
+  assert.throws(()=>resolveChartAppearanceUpdate(donut,{donutHoleSize:1}),/current chart type/);
+  assert.throws(()=>resolveChartAppearanceUpdate(donut,{textSize:97}),/current chart type/);
 });

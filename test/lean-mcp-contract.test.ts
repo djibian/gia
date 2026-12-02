@@ -1167,3 +1167,16 @@ test("chart role configuration is a separate closed stable-ID intention",()=>{
     assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
   }
 });
+
+
+test("chart appearance is a separate closed differential intention",()=>{
+  const write=capture({}).find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{chartAppearance:{orientation:"h",stacked:false,logYAxis:null}}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  for(const update of [{...request.update,chartType:"line"},
+    {...request.update,chartConfig:{xColumnId:"A",seriesColumnIds:["B"]}},
+    {chartAppearance:{}},{chartAppearance:{donutHoleSize:1}},{chartAppearance:{textSize:97}},
+    {chartAppearance:{orientation:"horizontal"}},{chartAppearance:{errorBars:"symmetric"}}])
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
+});

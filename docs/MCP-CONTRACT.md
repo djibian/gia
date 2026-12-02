@@ -1486,6 +1486,22 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   identity on synthetic split bar, ordered bar/line/area series, labelled
   scatter, weighted pie and native occurrence-count donut. No model-facing
   browser or chart rendering channel is exposed.
+- `chartAppearance` is a separate differential `update_widget` intention.
+  `orientation:"h"|"v"`, `invertYAxis` and `logYAxis` apply to bar/line/area/
+  scatter; the latter two refer to the native physical Y axis even when
+  orientation is horizontal. `stacked` applies to bar/line, `lineMarkers` and
+  `lineConnectGaps` to line, `donutHoleSize` (0..0.99), `showTotal` and
+  `textSize` (1..96 px) to donut. Flags are Boolean; null removes an applicable
+  persisted override. Omitted keys remain unchanged. Inspection projects
+  applicable valid persisted keys independently of role configuration; malformed
+  applicable values are omitted with `chartAppearanceNormalizationIncomplete:true`.
+  No inferred defaults, no raw options, error-bar or survival-specific edits.
+  Exact preflight and native readback verify all section fields, positions and
+  other widget state, with no role normalization prerequisite. Exact replay
+  is a no-op; no atomic CAS or runtime rendering claim. Disposable browser
+  tests observe native orientation, stacking, Y-axis log/reversal, line markers
+  and gap connection, donut hole and total annotation without exposing a
+  production renderer.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
 - Card/Card List layout is a complete tree over current visible fields, bounded

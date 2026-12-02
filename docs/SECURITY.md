@@ -415,3 +415,8 @@ public stable columns on the current table, and preserve retained field
 metadata and unrelated section options. Omitted fields with local presentation
 or display/rule dependencies are protected. No regrouping or production chart
 renderer is exposed. Persisted configuration is not access or rendering proof.
+
+Chart appearance edits share the chart UI authority and exact preflight,
+change only applicable closed presentation keys, and verify all native field
+metadata and untargeted widget state. Opaque role mappings and error-bar
+pairings remain untouched; no renderer or additional authority is exposed.
