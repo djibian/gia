@@ -5935,6 +5935,43 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(await nativeFields(),fieldsBefore)&&isDeepStrictEqual(await readValues(),before),"native_chart_appearance_changed_fields_or_values");
     }
 
+    // Native reciprocal relation bootstrap and actual propagation in both directions.
+    {
+      const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Reciprocal References"}),"native_relation_doc"),"create_document");
+      await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_tables",documentId:doc,tables:[
+        {id:"Parents",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]},
+        {id:"Children",columns:[{id:"Name",fields:{type:"Text",isFormula:false}},
+          {id:"Parent",fields:{type:"Ref:Parents",isFormula:false}},
+          {id:"Other",fields:{type:"Ref:Parents",isFormula:false}}]}
+      ]});
+      const identity={documentId:doc,tableId:"Children",columnId:"Parent"};
+      const inspect=()=>callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",...identity});
+      assert(resultJson(await inspect(),"native_relation_unbound").status==="unbound","native_relation_initial_wrong");
+      const request={action:"ensure_reverse_reference",...identity,targetTableId:"Parents",confirmBidirectional:true};
+      const pair=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_relation_created") as
+        {status:string;reverseColumnId:string;changed:boolean;persistedRelationVerified:boolean};
+      assert(pair.status==="paired"&&pair.changed&&pair.persistedRelationVerified,"native_relation_create_wrong");
+      const reverse=pair.reverseColumnId;
+      const add=(tableId:string,fields:Record<string,unknown>)=>callTool(bridgeBaseUrl,"grist_add_records",{documentId:doc,tableId,records:[{fields}]});
+      await add("Parents",{Name:"First"});await add("Parents",{Name:"Second"});
+      await add("Children",{Name:"Child",Parent:1});
+      const path="/api/docs/"+encodeURIComponent(doc)+"/tables/";
+      const rows=async(tableId:string)=>(await gristApi(gristBaseUrl,apiKey,path+tableId+"/records?cellFormat=typed") as MetaRecords).records;
+      assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["L",1]),
+        "native_relation_forward_wrong");
+      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:doc,tableId:"Parents",
+        records:[{id:2,fields:{[reverse]:["L",1]}}]});
+      assert((await rows("Children"))[0]?.fields.Parent===2&&
+        isDeepStrictEqual((await rows("Parents")).find(row=>row.id===2)?.fields[reverse],["L",1]),"native_relation_reverse_wrong");
+      const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_relation_replay");
+      assert(replay.changed===false&&replay.reverseColumnId===reverse,"native_relation_replay_wrong");
+      const reciprocal=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",documentId:doc,
+        tableId:"Parents",columnId:reverse}),"native_relation_reciprocal");
+      assert(reciprocal.status==="paired"&&reciprocal.reverseColumnId==="Parent","native_relation_identity_wrong");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,columnId:"Other"});
+    }
+
     // An actual anonymous submission through a link assembled only from stable native IDs.
     {
       const publicDoc = createdDocumentId(resultJson(await callTool(bridgeBaseUrl, "grist_add_structure", {

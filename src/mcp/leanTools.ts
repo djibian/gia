@@ -891,6 +891,10 @@ export function registerLeanTools(
           widgetId: positiveIdSchema.optional()
         }).strict(),
         z.object({
+          action:z.literal("reference_relation"),documentId:documentIdSchema,
+          tableId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID)
+        }).strict(),
+        z.object({
           action: z.literal("column_formula"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
@@ -940,6 +944,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectFormatOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "choice_options":
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
+          case "reference_relation":
+            return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId));
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
@@ -1277,6 +1283,11 @@ export function registerLeanTools(
             columns: boundedArray(columnUpdateSchema, limits.maxSchemaItems)
           })
           .strict(),
+        z.object({
+            action:z.literal("ensure_reverse_reference"),documentId:documentIdSchema,
+            tableId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),columnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+            targetTableId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),confirmBidirectional:z.literal(true)
+          }).strict(),
         z
           .object({
             action: z.literal("replace_column_formula"),
@@ -1644,6 +1655,8 @@ export function registerLeanTools(
                 input.columns
               )
             );
+          case "ensure_reverse_reference":
+            return textResult(await grist.ensureReverseReference(input.documentId,input.tableId,input.columnId,input.targetTableId,input.confirmBidirectional));
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation

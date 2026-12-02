@@ -4,7 +4,15 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native reciprocal references
+
+- Observe stable native reciprocal reference pairs independently of display
+  configuration; create the native counterpart during empty-table bootstrap
+  with explicit intent and exact native schema readback.
+- Qualify actual bidirectional propagation via ordinary native record operations,
+  and assess a bounded current-credential paired-row observation and populated
+  table creation only if safe native semantics and data effects can be verified.
+- Absorb durable constraints and remove the selection on convergence.
 
 ## Deferred work
 

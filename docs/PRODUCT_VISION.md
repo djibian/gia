@@ -59,6 +59,8 @@ role configuration uses existing ordered widget fields and differential
 section options with stable axis, series, label and split identities.
 Differential native chart appearance preserves even protected field roles
 and other section options, with disposable native plot qualification.
+Native reciprocal references expose stable mutual identity and explicit native
+counterpart creation during empty-table bootstrap, without a Gia relation engine.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

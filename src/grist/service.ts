@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
+import { emptyNativeRows, readReferenceRelation, verifyCreatedReferenceRelation } from "./referenceRelation.js";
 import { AccessPolicy } from "./accessPolicy.js";
 import {
   GristApiError,
@@ -771,6 +772,35 @@ export class GristService {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
     return this.client.listColumns(documentId, tableId, options);
+  }
+
+  /** Native visible reciprocal column, restricted to an empty ordinary table pair. */
+  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string):Promise<unknown>{
+    const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    await this.assertDocumentOwner(documentId);
+    this.assertSchemaCount(1);
+    for(const id of [tableId,columnId,targetTableId]){
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(id))throw Error("Public stable table and column IDs required.");
+    }
+    const read=()=>this.client.listTables(documentId,{expandColumns:true});
+    const before=await read();
+    const state=readReferenceRelation(before,tableId,columnId);
+    if((state.status!=="unbound"&&state.status!=="paired")||state.targetTableId!==targetTableId)
+      throw Error("Native stored reference or target identity is unsupported, incomplete or changed.");
+    const result={documentId,tableId,columnId};
+    if(state.status==="paired")return {...result,...state,changed:false,persistedRelationVerified:true};
+    const empty=async()=>emptyNativeRows(await this.queryRecords(documentId,tableId,{limit:1}))&&
+      emptyNativeRows(await this.queryRecords(documentId,targetTableId,{limit:1}));
+    if(!await empty()||!isDeepStrictEqual(before,await read())||!await empty())
+      throw Error("Reciprocal reference creation requires two verified empty ordinary tables and unchanged schema.");
+    try {
+      await this.client.applyUserActions(documentId,[["AddReverseColumn",tableId,columnId]]);
+      const pair=verifyCreatedReferenceRelation(before,await read(),tableId,columnId,targetTableId);
+      if(!await empty())throw Error("Native table emptiness changed during creation.");
+      return {...result,...pair,changed:true,persistedRelationVerified:true};
+    } catch {
+      throw new SchemaWriteVerificationError("ensure_reverse_reference","Native reciprocal reference effect may be uncertain; inspect before retry.");
+    }
   }
 
   async createColumns(

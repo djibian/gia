@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { readReferenceRelation } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
 import type { GristCapability, Principal } from "../auth/principal.js";
@@ -458,6 +459,23 @@ export class AuthorizedGristService {
         filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
       }), read, before, recordIds, selected.helperIds);
       return {...base,calculation:{...context,...calculation}};
+    });
+  }
+
+  async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string):Promise<unknown>{
+    return this.execute("inspect_reference_relation",documentIdOrUrl,undefined,async id=>{
+      assertPublicTableId(tableId);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw Error("Public stable IDs required.");
+      await this.inner.assertDocumentOwner(id);
+      return {documentId:id,tableId,columnId,...readReferenceRelation(await this.inner.listTables(id,{expandColumns:true}),tableId,columnId)};
+    });
+  }
+
+  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string,confirmBidirectional:true):Promise<unknown>{
+    return this.execute("ensure_reverse_reference",documentIdOrUrl,1,async id=>{
+      if(confirmBidirectional!==true)throw Error("Explicit bidirectional reference confirmation required.");
+      for(const capability of ["doc:read","doc:write"] as const)await this.authorization.assertDocumentAllowed(this.principal,id,capability);
+      return this.inner.ensureReverseReference(id,tableId,columnId,targetTableId);
     });
   }
 

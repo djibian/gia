@@ -185,10 +185,11 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "reference_relation", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
+      "reference_relation: {action,documentId,tableId,columnId}; Owner-visible native reciprocal reference status and stable counterpart identity, no private refs.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
       "choice_options: {action,documentId,tableId,columnId,widgetId?}; observe common or persisted field-local configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses. Field edits require existing separate settings and Owner; inherited settings are not activated.",
       "field_presentation_source: {action,documentId,tableId,columnId,widgetId}; observe persisted owner, bounded transition support and common rule count when verified, no raw options.",
@@ -291,11 +292,12 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     ]
   },
   grist_change_structure: {
-    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "remove_choice_option", "patch_format_options", "patch_appearance_options", "set_field_presentation_source", "update_dropdown_condition",
+    actions: ["update_document", "update_tables", "delete_table", "update_columns", "replace_column_formula", "ensure_reverse_reference", "update_form_column_options", "append_choice_options", "reorder_choice_options", "set_choice_colors", "remove_choice_option", "patch_format_options", "patch_appearance_options", "set_field_presentation_source", "update_dropdown_condition",
       "patch_style_rules", "style_rules", "append_style_rule", "reorder_column_style_rules", "remove_column_style_rule", "append_row_style_rule", "update_row_style_rule", "reorder_row_style_rules", "remove_row_style_rule", "replace_row_style_formula", "replace_style_formula", "rename_column", "delete_columns", "access_rule_group", "retarget_access_rule_columns", "patch_access_rule_permissions", "patch_access_rule_condition", "swap_access_rule_order", "insert_access_rule_before", "remove_access_rule", "ensure_owner_schema_guard", "grant_document_user", "revoke_document_user", "change_document_user_role"],
     request: [
       "update_document: {action,documentId,update:{name?,type?:'normal'|'template'|'tutorial'}|{timezone:'UTC'|'Europe/Paris'}|{locale:'fr-FR'|'en-US'}}",
       "update_columns: {action,documentId,tableId,columns:[{id,fields:{visibleColumnId?:stableRelatedColumnId,...}}]}; relation display is update-only.",
+      "ensure_reverse_reference: {action,documentId,tableId,columnId,targetTableId,confirmBidirectional:true}; create Grist's native visible RefList counterpart for an existing stored Ref/RefList between two empty ordinary tables. Owner + read/write/schema grants. Existing verified reciprocal pair is a no-op; no migration or implicit relinking.",
       "replace_column_formula: {action,documentId,tableId,columnId,formula:boundedGristPython,formulaKind?:'calculated'|'trigger',recalculation?:{mode:'default'|'never'|'manual_updates',dependencyColumnIds:[stable same-table IDs]}}; calculated by default. Existing supported trigger formula may preserve its current policy or explicitly set a complete policy; DEFAULT permits multiple/self dependencies, other modes require empty dependencies. Exact native schema readback, identical replay no-op.",
       "update_form_column_options: {action,documentId,tableId,columnId,update:{question?:string|null,required?:boolean,acceptFromUrl?:boolean}}; preserves other native options.",
       "append_choice_options: {action,documentId,tableId,columnId,widgetId?,values:[unique choice labels]}; appends only missing labels on Choice/ChoiceList columns, preserving order, colors, Form and other settings; max 64, replay no-op.",
