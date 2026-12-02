@@ -5958,12 +5958,19 @@ async function run(): Promise<void> {
       await add("Children",{Name:"Child",Parent:1});
       const path="/api/docs/"+encodeURIComponent(doc)+"/tables/";
       const rows=async(tableId:string)=>(await gristApi(gristBaseUrl,apiKey,path+tableId+"/records?cellFormat=typed") as MetaRecords).records;
-      assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["L",1]),
-        "native_relation_forward_wrong");
-      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:doc,tableId:"Parents",
-        records:[{id:2,fields:{[reverse]:["L",1]}}]});
-      assert((await rows("Children"))[0]?.fields.Parent===2&&
-        isDeepStrictEqual((await rows("Parents")).find(row=>row.id===2)?.fields[reverse],["L",1]),"native_relation_reverse_wrong");
+      assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["r","Children",[1]])&&
+        isDeepStrictEqual((await rows("Children"))[0]?.fields.Parent,["R","Parents",1]),"native_relation_forward_wrong");
+      // A single-valued Ref prevents contradictory reciprocal assignments.
+      const move={action:"update",documentId:doc,tableId:"Parents",records:[{id:2,fields:{[reverse]:["L",1]}}]};
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",move);
+      assert(isDeepStrictEqual((await rows("Children"))[0]?.fields.Parent,["R","Parents",1]),"native_relation_conflict_changed_source");
+      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:doc,tableId:"Children",
+        records:[{id:1,fields:{Parent:0}}]});
+      assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["r","Children",[]]),
+        "native_relation_clear_wrong");
+      await callTool(bridgeBaseUrl,"grist_change_records",move);
+      assert(isDeepStrictEqual((await rows("Children"))[0]?.fields.Parent,["R","Parents",2])&&
+        isDeepStrictEqual((await rows("Parents")).find(row=>row.id===2)?.fields[reverse],["r","Children",[1]]),"native_relation_reverse_wrong");
       const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_relation_replay");
       assert(replay.changed===false&&replay.reverseColumnId===reverse,"native_relation_replay_wrong");
       const reciprocal=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",documentId:doc,
