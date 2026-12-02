@@ -62,6 +62,9 @@ and other section options, with disposable native plot qualification.
 Native reciprocal references expose stable mutual identity, explicit native
 counterpart creation during empty-table bootstrap and bounded current-credential
 native paired-row membership observations, without a Gia relation engine.
+Native summary drill-down composes verified scalar grouping provenance and
+existing direct widget links to connect a summary grid to its ordinary source
+grid; persisted configuration is not interactive filtering evidence.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
