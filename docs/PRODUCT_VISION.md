@@ -62,6 +62,9 @@ and other section options, with disposable native plot qualification.
 Native reciprocal references expose stable mutual identity, explicit native
 counterpart creation during empty-table bootstrap and bounded current-credential
 native paired-row membership observations, without a Gia relation engine.
+Native summary groups expose stable source/grouping identity and bounded native
+membership observations, including list-valued grouping, using existing native
+summary creation and source record operations rather than a local group engine.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
