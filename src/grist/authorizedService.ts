@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
-import { readReferenceRelation } from "./referenceRelation.js";
+import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
 import type { GristCapability, Principal } from "../auth/principal.js";
@@ -93,7 +93,7 @@ import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdat
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
-import { assertCalculationRecordIds, observeNativeCalculation } from "./nativeCalculation.js";
+import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
@@ -462,12 +462,31 @@ export class AuthorizedGristService {
     });
   }
 
-  async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string):Promise<unknown>{
+  async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
     return this.execute("inspect_reference_relation",documentIdOrUrl,undefined,async id=>{
       assertPublicTableId(tableId);
       if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw Error("Public stable IDs required.");
       await this.inner.assertDocumentOwner(id);
-      return {documentId:id,tableId,columnId,...readReferenceRelation(await this.inner.listTables(id,{expandColumns:true}),tableId,columnId)};
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const ids=pairs===undefined?undefined:referencePairRecordIds(pairs,limit);
+      const read=()=>this.inner.listTables(id,{expandColumns:true});
+      const before=await read(),relation=readReferenceRelation(before,tableId,columnId);
+      const base={documentId:id,tableId,columnId,...relation};
+      if(!ids||pairs===undefined)return base;
+      const context={channel:"native_rest_api",identity:"current_grist_credential",
+        propagationEventQualified:false,atomicSnapshot:false};
+      if(relation.status!=="paired")return {...base,qualification:{...context,status:"unsupported"}};
+      const readRows=(table:string,recordIds:number[])=>this.inner.queryRecords(id,table,{
+        filter:{id:recordIds},limit:recordIds.length,hidden:false,cellFormat:"typed"
+      });
+      const observed=await observeNativeResult(async()=>{
+        const [source,target]=await Promise.all([
+          readRows(tableId,ids.sourceIds),readRows(relation.targetTableId,ids.targetIds)
+        ]);
+        const results=classifyReferencePairs(source,target,tableId,columnId,relation,pairs,limit);
+        return results?{pairs:results}:undefined;
+      },read,before);
+      return {...base,qualification:{...context,...observed}};
     });
   }
 
