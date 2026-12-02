@@ -268,3 +268,53 @@ export function findSummaryTableRef(tableResponse: unknown, plan: SummaryCreatio
   }
   return ref;
 }
+
+/** A summary drill-down is a native main-node link, not a local predicate.
+ * Use the same complete group-key inventory as summary creation. Only visible
+ * scalar keys with matching native provenance are supported in this slice.
+ */
+export function hasSummaryDrillDownCandidate(visible:unknown,gridTableRefs:readonly number[]):boolean {
+  const refs=new Set(gridTableRefs);
+  return tables(visible).some(table=>{
+    const ref=tableRef(table),source=positiveInteger(record(table.fields)?.summarySourceTable);
+    return ref!==undefined&&source!==undefined&&ref!==source&&refs.has(ref)&&refs.has(source);
+  });
+}
+
+export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<number,number> {
+  const all=tables(visible),full=tables(complete);
+  const refs=all.map(tableRef),ids=all.map(tableId);
+  if(refs.some(ref=>ref===undefined)||ids.some(id=>id===undefined)||
+      new Set(refs).size!==all.length||new Set(ids).size!==all.length||
+      full.length!==all.length||new Set(full.map(tableRef)).size!==full.length)
+    throw Error("Native summary table identity is ambiguous.");
+  const pairs=new Map<number,number>();
+  const scalar=(type:unknown):boolean=>typeof type==="string"&&
+    (/^(?:Text|Choice|Int|Numeric|Bool|Date)$/.test(type)||/^DateTime:[^:]+$/.test(type));
+  for(const summary of all){
+    const summaryRef=tableRef(summary)!,sourceRef=positiveInteger(record(summary.fields)?.summarySourceTable);
+    if(sourceRef===undefined||sourceRef===summaryRef)continue;
+    const source=findTableByRef(all,sourceRef),native=findTableByRef(full,summaryRef);
+    if(!source||record(source.fields)?.summarySourceTable!==0||!native||
+        tableId(native)!==tableId(summary)||record(native.fields)?.summarySourceTable!==sourceRef)continue;
+    try{
+      const sourceIds=columnMaps(source).byRef,summaryIds=columnMaps(summary).byRef;
+      columnMaps(native);
+      const groups=summaryGroupByColumns(native,sourceIds);
+      if(!groups.size||groups.size>MAX_SUMMARY_GROUP_BY_COLUMNS||
+          !sameGrouping(summaryGroupByColumns(summary,sourceIds),[...groups]))continue;
+      const sourceColumns=source.columns as JsonRecord[],summaryColumns=summary.columns as JsonRecord[];
+      const keys=(native.columns as JsonRecord[]).filter(col=>positiveInteger(record(col.fields)?.summarySourceCol));
+      if(keys.every(key=>{
+        const fields=record(key.fields),ref=positiveInteger(fields?.colRef),group=positiveInteger(fields?.summarySourceCol);
+        if(!ref||!group||summaryIds.get(ref)!==key.id)return false;
+        const a=record(sourceColumns.find(col=>col.id===sourceIds.get(group))?.fields);
+        const b=record(summaryColumns.find(col=>col.id===key.id)?.fields);
+        return scalar(a?.type)&&a?.type===b?.type&&b?.summarySourceCol===group;
+      }))pairs.set(summaryRef,sourceRef);
+    }catch{
+      // One unsupported group does not hide independently proven neighbors.
+    }
+  }
+  return pairs;
+}
