@@ -409,3 +409,9 @@ not opaque filter values or private refs. Exact protected records are checked
 on readback; protected targets and ambiguous inventory refuse mutations.
 Saved filters are presentation rather than authorization; no unbounded
 section export or local predicate evaluation is exposed for qualification.
+
+Native chart role changes retain existing UI mutation authority, resolve only
+public stable columns on the current table, and preserve retained field
+metadata and unrelated section options. Omitted fields with local presentation
+or display/rule dependencies are protected. No regrouping or production chart
+renderer is exposed. Persisted configuration is not access or rendering proof.

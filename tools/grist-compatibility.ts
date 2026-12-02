@@ -5841,6 +5841,55 @@ async function run(): Promise<void> {
         "native_protected_filter_not_preserved");
     }
 
+    // Native chart roles compose existing field ordering and section options.
+    {
+      const chartDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Chart Roles"}),"native_chart_doc"),"create_document");
+      const chartTarget={documentId:chartDoc,tableId:"ChartData"};
+      await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"ensure_tables",documentId:chartDoc,tables:[{id:"ChartData",columns:[
+          {id:"Category",fields:{type:"Text",isFormula:false}},{id:"Group",fields:{type:"Choice",isFormula:false}},
+          {id:"Amount",fields:{type:"Numeric",isFormula:false}},{id:"Second",fields:{type:"Int",isFormula:false}}
+        ]}]
+      });
+      await callTool(bridgeBaseUrl,"grist_add_records",{...chartTarget,records:[
+        {fields:{Category:"A",Group:"One",Amount:10,Second:100}},
+        {fields:{Category:"B",Group:"Two",Amount:20,Second:200}}
+      ]});
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"create_page",...chartTarget,name:"Chart roles"}),"native_chart_page") as {page:{id:number}};
+      const widget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",...chartTarget,pageId:page.page.id,type:"chart"}),"native_chart_widget") as {widget:{id:number}};
+      const target={documentId:chartDoc,pageId:page.page.id,widgetId:widget.widget.id};
+      const patch=(update:Record<string,unknown>)=>callTool(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",update});
+      await patch({chartType:"bar"});
+      const docPath="/api/docs/"+encodeURIComponent(chartDoc);
+      const readValues=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/ChartData/records");
+      const before=await readValues();
+      const section=async()=>(await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section/records?hidden=true") as MetaRecords)
+        .records.find(row=>row.id===widget.widget.id);
+      const initial=await section();
+      assert(initial,"native_chart_section_missing");
+      const options=JSON.parse(String(initial.fields.options||"{}"));
+      await gristApi(gristBaseUrl,apiKey,docPath+"/apply",{method:"POST",body:JSON.stringify([
+        ["UpdateRecord","_grist_Views_section",widget.widget.id,{options:JSON.stringify({...options,stacked:true})}]
+      ])});
+      const chartConfig={xColumnId:"Category",seriesColumnIds:["Amount","Second"],splitColumnId:"Group"};
+      const first=resultJson(await patch({chartConfig}),"native_chart_roles") as {changed:boolean;persistedChartConfigVerified:boolean;widget:{chartConfig:unknown}};
+      assert(first.changed&&first.persistedChartConfigVerified&&isDeepStrictEqual(first.widget.chartConfig,chartConfig),"native_chart_roles_wrong");
+      const reread=await section();
+      assert(reread&&isDeepStrictEqual(JSON.parse(String(reread.fields.options)),{...options,stacked:true,multiseries:true,isXAxisUndefined:false}),
+        "native_chart_options_not_preserved");
+      const replay=resultJson(await patch({chartConfig}),"native_chart_roles_replay");
+      assert(replay.changed===false,"native_chart_roles_replay_not_noop");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",
+        update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Group"]}}});
+      const simple={xColumnId:"Category",seriesColumnIds:["Amount"]};
+      const changed=resultJson(await patch({chartConfig:simple}),"native_chart_remove_split") as {widget:{chartConfig:unknown}};
+      assert(isDeepStrictEqual(changed.widget.chartConfig,simple),"native_chart_split_not_removed");
+      assert(isDeepStrictEqual(await readValues(),before),"native_chart_roles_changed_values");
+    }
+
     // An actual anonymous submission through a link assembled only from stable native IDs.
     {
       const publicDoc = createdDocumentId(resultJson(await callTool(bridgeBaseUrl, "grist_add_structure", {

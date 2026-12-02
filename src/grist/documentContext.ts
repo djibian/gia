@@ -81,6 +81,8 @@ function compactWidget(widget: GristPageWidget) {
       ? { description: widget.description }
       : {}),
     ...(widget.chartType !== undefined ? { chartType: widget.chartType } : {}),
+    ...(widget.chartConfig !== undefined ? { chartConfig: widget.chartConfig } : {}),
+    ...(widget.chartConfigNormalizationIncomplete ? { chartConfigNormalizationIncomplete: true as const } : {}),
     ...(widget.sort !== undefined ? { sort: widget.sort } : {}),
     ...(widget.sortNormalizationIncomplete
       ? { sortNormalizationIncomplete: true as const }
@@ -149,6 +151,7 @@ function hasIncompleteUiNormalization(ui: CompletenessAwareDocumentUiContext): b
       page.layoutNormalizationIncomplete ||
       page.widgets.some(
         (widget) =>
+          widget.chartConfigNormalizationIncomplete ||
           widget.sortNormalizationIncomplete ||
           widget.selectByNormalizationIncomplete ||
           widget.customWidgetSettingsNormalizationIncomplete ||

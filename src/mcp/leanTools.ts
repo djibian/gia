@@ -26,6 +26,7 @@ import {
 } from "../grist/cardLayout.js";
 import { MAX_PAGE_ORDER_PAGES } from "../grist/pageOrder.js";
 import { GRIST_CHART_TYPES } from "../grist/chartTypes.js";
+import { MAX_CHART_SERIES } from "../grist/chartConfig.js";
 import {
   MAX_CUSTOM_WIDGET_MAPPED_COLUMNS,
   MAX_CUSTOM_WIDGET_MAPPING_KEYS
@@ -553,6 +554,14 @@ function widgetUpdateSchema() {
       title: z.string().optional(),
       description: z.string().optional(),
       chartType: z.enum(GRIST_CHART_TYPES).optional(),
+      chartConfig:z.object({
+        xColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
+        seriesColumnIds:z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).min(1).max(MAX_CHART_SERIES),
+        splitColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional()
+      }).strict().refine(config=>{
+        const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[])];
+        return new Set(ids).size===ids.length;
+      },"Chart role columns must be distinct.").optional(),
       sort: widgetSortSchema.nullable().optional(),
       selectBy: z
         .object({
@@ -577,6 +586,7 @@ function widgetUpdateSchema() {
         value.title !== undefined ||
         value.description !== undefined ||
         value.chartType !== undefined ||
+        value.chartConfig !== undefined ||
         value.sort !== undefined ||
         value.selectBy !== undefined ||
         value.customWidgetSettings !== undefined ||
@@ -591,7 +601,9 @@ function widgetUpdateSchema() {
       (value) =>
         !(value.visibleFields !== undefined && value.cardLayout !== undefined),
       "visibleFields and cardLayout must be updated in separate calls."
-    );
+    ).refine(value=>value.chartConfig===undefined||
+      Object.entries(value).every(([key,field])=>key==="chartConfig"||field===undefined),
+      "Chart role configuration must be a separate bounded intention.");
 }
 
 function normalizeWidgetUpdate(
@@ -603,6 +615,7 @@ function normalizeWidgetUpdate(
       ? { description: update.description }
       : {}),
     ...(update.chartType !== undefined ? { chartType: update.chartType } : {}),
+    ...(update.chartConfig !== undefined ? { chartConfig: update.chartConfig } : {}),
     ...(update.sort !== undefined ? { sort: update.sort } : {}),
     ...(update.selectBy !== undefined ? { selectBy: update.selectBy } : {}),
     ...(update.customWidgetSettings !== undefined
