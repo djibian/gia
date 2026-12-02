@@ -331,3 +331,27 @@ test("grid reference dropdown inspection distinguishes persisted column inherita
   const missing = service.getPageWidgets(context, 101, expanded).widgets.find(w => w.id === 202);
   assert.deepEqual(missing?.referenceDropdowns, {status: "incomplete", fields: []});
 });
+
+test("summary drill-down shares direct-link discovery and rejects reverse, cyclic and custom targets",()=>{
+  const service=new DocumentUiService();
+  const native={tables:[
+    {id:"Orders",fields:{tableRef:1,summarySourceTable:0}},
+    {id:"Orders_summary_Region",fields:{tableRef:2,summarySourceTable:1}},
+    {id:"Other",fields:{tableRef:3,summarySourceTable:0}}
+  ]};
+  const widget=(id:number,tableRef:number,type="record",source=0)=>({id,fields:{
+    parentId:101,tableRef,parentKey:type,linkSrcSectionRef:source,linkSrcColRef:0,linkTargetColRef:0}});
+  const build=(source=0)=>service.build("doc-1",native,pages,views,{records:[
+    widget(1,1),widget(2,2,"record",source),widget(3,3),widget(4,1,"custom")]});
+  const context=build(),[detail,summary,other,custom]=context.pages[0]!.widgets;
+  const pairs=new Map([[2,1]]);
+  assert.doesNotThrow(()=>assertDirectSelectByAllowed(context,summary!,detail!,false,false,pairs));
+  for(const [a,b] of [[detail,summary],[summary,other],[summary,custom]])
+    assert.throws(()=>assertDirectSelectByAllowed(context,a!,b!,false,false,pairs));
+  assert.throws(()=>assertDirectSelectByAllowed(context,summary!,detail!));
+  const cyclic=build(1);
+  assert.throws(()=>assertDirectSelectByAllowed(cyclic,cyclic.pages[0]!.widgets[1]!,cyclic.pages[0]!.widgets[0]!,false,false,pairs),/cycle/);
+  const projected=service.getPageWidgets(context,101,undefined,undefined,pairs);
+  assert(projected.widgets.find(w=>w.id===1)?.directSelectByOptions.some(option=>option.sourceWidgetId===2));
+  assert(!projected.widgets.find(w=>w.id===2)?.directSelectByOptions.some(option=>option.sourceWidgetId===1));
+});
