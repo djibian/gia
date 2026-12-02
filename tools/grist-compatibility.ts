@@ -5887,6 +5887,21 @@ async function run(): Promise<void> {
       const simple={xColumnId:"Category",seriesColumnIds:["Amount"]};
       const changed=resultJson(await patch({chartConfig:simple}),"native_chart_remove_split") as {widget:{chartConfig:unknown}};
       assert(isDeepStrictEqual(changed.widget.chartConfig,simple),"native_chart_split_not_removed");
+      const shapes=[
+        {chartType:"area",chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount","Second"]}},
+        {chartType:"scatter",chartConfig:{labelColumnId:"Category",xColumnId:"Amount",seriesColumnIds:["Second"]}},
+        {chartType:"pie",chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount"]}},
+        {chartType:"donut",chartConfig:{xColumnId:"Category",seriesColumnIds:[]}}
+      ];
+      for(const {chartType,chartConfig} of shapes){
+        await patch({chartType});
+        const configured=resultJson(await patch({chartConfig}),"native_chart_shape_roles") as {widget:{chartConfig:unknown};persistedChartConfigVerified:boolean};
+        assert(configured.persistedChartConfigVerified&&isDeepStrictEqual(configured.widget.chartConfig,chartConfig),"native_chart_shape_roles_wrong_"+chartType);
+        const repeat=resultJson(await patch({chartConfig}),"native_chart_shape_replay");
+        assert(repeat.changed===false,"native_chart_shape_replay_wrong_"+chartType);
+      }
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",
+        update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount","Second"]}}});
       assert(isDeepStrictEqual(await readValues(),before),"native_chart_roles_changed_values");
     }
 

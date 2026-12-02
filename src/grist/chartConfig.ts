@@ -8,6 +8,7 @@ export interface ChartConfigInput {
   xColumnId:string;
   seriesColumnIds:readonly string[];
   splitColumnId?:string|undefined;
+  labelColumnId?:string|undefined;
 }
 type JsonRecord=Record<string,unknown>;
 interface ChartWidgetTarget {
@@ -22,33 +23,40 @@ function record(value:unknown):JsonRecord|undefined {
   return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as JsonRecord:undefined;
 }
 function chartOptions(widget:ChartWidgetTarget):JsonRecord|undefined {
-  if(widget.type!=="chart"||!["bar","line"].includes(widget.chartType??"bar"))return undefined;
+  if(widget.type!=="chart"||!["bar","line","area","pie","donut","scatter"].includes(widget.chartType??"bar"))return undefined;
   const options=record(widget.options);
   if(!options||(options.errorBars!==undefined&&options.errorBars!=="")||
     ["multiseries","isXAxisUndefined"].some(key=>options[key]!==undefined&&typeof options[key]!=="boolean"))return undefined;
   return options;
 }
 function roleColumns(config:ChartConfigInput):string[] {
-  return [...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),config.xColumnId,...config.seriesColumnIds];
+  return [...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),
+    ...(config.labelColumnId!==undefined?[config.labelColumnId]:[]),config.xColumnId,...config.seriesColumnIds];
 }
 function categoryType(type:unknown):boolean {
   return typeof type==="string"&&(["Text","Choice","Numeric","Int","Bool","Date"].includes(type)||
     /^DateTime:[A-Za-z0-9_+/-]+$/.test(type));
 }
 function validConfig(widget:ChartWidgetTarget,tableResponse:unknown,config:ChartConfigInput):boolean {
-  if(!config||!Array.isArray(config.seriesColumnIds)||config.seriesColumnIds.length<1||
-    config.seriesColumnIds.length>MAX_CHART_SERIES)return false;
+  if(!config||!Array.isArray(config.seriesColumnIds)||config.seriesColumnIds.length>MAX_CHART_SERIES)return false;
+  const typeName=widget.chartType??"bar";
+  const pie=typeName==="pie"||typeName==="donut",scatter=typeName==="scatter";
+  if(pie?(config.seriesColumnIds.length>1||config.splitColumnId!==undefined):
+    config.seriesColumnIds.length<1)return false;
+  if(scatter?(config.labelColumnId===undefined||config.splitColumnId!==undefined):config.labelColumnId!==undefined)return false;
   const maps=tableColumnMaps(widget,tableResponse);
   const ids=roleColumns(config);
   if(!maps||ids.some(id=>typeof id!=="string"||!PUBLIC_FORMULA_COLUMN_ID.test(id)||!maps.byId.has(id))||
     new Set(ids).size!==ids.length)return false;
   const type=(id:string)=>maps.fieldsById.get(id)?.type;
-  return categoryType(type(config.xColumnId))&&
+  const numeric=(id:string)=>type(id)==="Numeric"||type(id)==="Int";
+  return (scatter?numeric(config.xColumnId):categoryType(type(config.xColumnId)))&&
+    (config.labelColumnId===undefined||categoryType(type(config.labelColumnId)))&&
     (config.splitColumnId===undefined||categoryType(type(config.splitColumnId)))&&
-    config.seriesColumnIds.every(id=>["Numeric","Int"].includes(String(type(id))));
+    config.seriesColumnIds.every(numeric);
 }
 
-/** Native ChartView interprets the first field as split (if enabled), then X, then ordered Y fields. */
+/** Native ChartView consumes optional split, scatter labels, X/category, then ordered numeric series. */
 export function normalizeChartConfig(widget:ChartWidgetTarget,tableResponse:unknown,sectionFields:unknown):
   {chartConfig:ChartConfigInput}|{chartConfigNormalizationIncomplete:true}|undefined {
   if(widget.type!=="chart")return undefined;
@@ -56,9 +64,12 @@ export function normalizeChartConfig(widget:ChartWidgetTarget,tableResponse:unkn
   const fields=existingWidgetFields(widget,tableResponse,sectionFields);
   if(!options||options.isXAxisUndefined===true||!fields)return {chartConfigNormalizationIncomplete:true};
   const ids=fields.map(field=>field.columnId);
-  const offset=options.multiseries===true?1:0;
+  const split=options.multiseries===true;
+  const scatter=widget.chartType==="scatter";
+  const offset=Number(split)+Number(scatter);
   const config={xColumnId:ids[offset]??"",seriesColumnIds:ids.slice(offset+1),
-    ...(offset?{splitColumnId:ids[0]!}:{})};
+    ...(split?{splitColumnId:ids[0]??""}:{}),
+    ...(scatter?{labelColumnId:ids[Number(split)]??""}:{})};
   return validConfig(widget,tableResponse,config)?{chartConfig:config}:{chartConfigNormalizationIncomplete:true};
 }
 
@@ -89,7 +100,7 @@ function removableField(fields:JsonRecord):boolean {
 
 export function resolveChartConfigUpdate(widget:ChartWidgetTarget,tableResponse:unknown,sectionFields:unknown,config:ChartConfigInput) {
   const options=chartOptions(widget);
-  if(!options||!validConfig(widget,tableResponse,config))throw new Error("Chart configuration requires a supported bar or line chart, distinct stable axis/series columns and compatible types, without error bars.");
+  if(!options||!validConfig(widget,tableResponse,config))throw new Error("Chart configuration requires supported chart roles, distinct stable columns and compatible types, without error bars.");
   const current=existingWidgetFields(widget,tableResponse,sectionFields);
   if(!current)throw new Error("Native chart field inventory is incomplete.");
   const native=nativeFieldRows(widget,sectionFields);
@@ -110,7 +121,8 @@ export function resolveChartConfigUpdate(widget:ChartWidgetTarget,tableResponse:
   if(optionsJson.length>16_384)throw new Error("Native chart options exceed the metadata bound.");
   const optionsChanged=!isDeepStrictEqual(options,expectedOptions);
   return {chartConfig:{xColumnId:config.xColumnId,seriesColumnIds:[...config.seriesColumnIds],
-    ...(config.splitColumnId!==undefined?{splitColumnId:config.splitColumnId}:{})},
+    ...(config.splitColumnId!==undefined?{splitColumnId:config.splitColumnId}:{}),
+    ...(config.labelColumnId!==undefined?{labelColumnId:config.labelColumnId}:{})},
     fields,retainedFields,options:expectedOptions,optionsJson,optionsChanged,
     changed:optionsChanged||fields.add.length>0||fields.removeFieldIds.length>0||fields.reposition.length>0};
 }

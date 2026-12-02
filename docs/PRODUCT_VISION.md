@@ -54,8 +54,9 @@ presentation machinery, independently of scalar formats and conditional rules.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.
-Native bar/line chart role configuration uses existing ordered widget fields
-and differential section options with stable axis, series and split identities.
+Native bar/line/area, unsplit pie/donut and labelled unsplit scatter chart
+role configuration uses existing ordered widget fields and differential
+section options with stable axis, series, label and split identities.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
