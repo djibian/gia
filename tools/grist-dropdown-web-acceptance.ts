@@ -474,8 +474,18 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
               !Array.isArray(plot.data)||!Array.isArray(plot._fullData)||
               plot.data.length!==plot._fullData.length||
               plot._fullData.some(trace=>trace.visible===false||trace.visible==="legendonly"))return null;
-            return plot.data.map(trace=>({name:trace.name,type:trace.type,
-              points:Array.from(trace.x??[]).map((x,i)=>[x,trace.y?.[i]]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))}));
+            return plot.data.map(trace=>{
+              if(arguments[7]==="pie"||arguments[7]==="donut"){
+                return {name:trace.name,type:trace.type,points:Array.from(trace.labels??[]).map((x,i)=>[x,trace.values?.[i]])
+                  .sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),
+                  ...(arguments[7]==="donut"?{hole:trace.hole}:{})};
+              }
+              return {name:trace.name,type:trace.type,
+                points:Array.from(trace.x??[]).map((x,i)=>arguments[7]==="scatter"?[x,trace.y?.[i],trace.text?.[i]]:[x,trace.y?.[i]])
+                  .sort((a,b)=>String(a[0]).localeCompare(String(b[0]))),
+                ...(arguments[7]==="area"?{fill:trace.fill,shape:trace.line?.shape}:{}),
+                ...(arguments[7]==="scatter"?{mode:trace.mode}:{})};
+            });
           `,[chartUrl.origin,routeId,chartPageId,docId,ownerEmail,chartWidgetId,chartTable,chartType]).catch(()=>undefined);
           if(isDeepStrictEqual(last,expected)){
             console.log(JSON.stringify({version,surface:"web",scope:"native_chart_roles",id,status:"PASS"}));
@@ -502,6 +512,18 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await chartPatch({chartType:"line"});
       await chartPatch({chartConfig});
       await observeChart("ordered_line_series","line",traces("scatter"));
+      await chartPatch({chartType:"area"});
+      await chartPatch({chartConfig});
+      await observeChart("ordered_area_series","area",traces("scatter").map(trace=>({...trace,fill:"tozeroy",shape:"spline"})));
+      await chartPatch({chartType:"scatter"});
+      await chartPatch({chartConfig:{labelColumnId:"Label",xColumnId:"Value",seriesColumnIds:["Second"]}});
+      await observeChart("labelled_scatter","scatter",[{name:"Second",type:"scatter",mode:"text+markers",points:[[10,100,"A"],[20,200,"B"],[30,300,"C"]]}]);
+      await chartPatch({chartType:"pie"});
+      await chartPatch({chartConfig:{xColumnId:"Label",seriesColumnIds:["Value"]}});
+      await observeChart("weighted_pie","pie",[{name:"Value",type:"pie",points:[["A",10],["B",20],["C",30]]}]);
+      await chartPatch({chartType:"donut"});
+      await chartPatch({chartConfig:{xColumnId:"Group",seriesColumnIds:[]}});
+      await observeChart("count_donut","donut",[{name:"Count",type:"pie",hole:0.75,points:[["One",1],["One",1],["Two",1]]}]);
       assertThat(isDeepStrictEqual(await chartRows(),chartBefore),"native_chart_roles_changed_records");
 
       for (const column of ["Single", "Multiple"]) {

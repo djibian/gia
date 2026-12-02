@@ -40,3 +40,27 @@ test("chart role mapping protects error bars, incompatible types and discarded l
   assert.deepEqual(normalizeChartConfig({...widget,options:{isXAxisUndefined:true}},tables,fields),{chartConfigNormalizationIncomplete:true});
   assert.deepEqual(normalizeChartConfig({...widget,chartType:"pie"},tables,fields),{chartConfigNormalizationIncomplete:true});
 });
+
+
+test("area, pie, donut and scatter reuse ordered roles with distinct native cardinalities",()=>{
+  const area={...widget,chartType:"area"};
+  assert.deepEqual(normalizeChartConfig(area,tables,fields),{chartConfig:baseConfig});
+  const pie={...widget,chartType:"pie"};
+  const count={xColumnId:"Category",seriesColumnIds:[]};
+  const weighted={xColumnId:"Category",seriesColumnIds:["Amount"]};
+  assert.deepEqual(resolveChartConfigUpdate(pie,tables,fields,count).fields.removeFieldIds,[32,33]);
+  assert.deepEqual(normalizeChartConfig(pie,tables,{records:[fields.records[0]]}),{chartConfig:count});
+  assert.deepEqual(resolveChartConfigUpdate({...pie,chartType:"donut"},tables,fields,weighted).fields.removeFieldIds,[33]);
+  assert.throws(()=>resolveChartConfigUpdate(pie,tables,fields,baseConfig),/supported chart roles/);
+  assert.throws(()=>resolveChartConfigUpdate(pie,tables,fields,{...weighted,splitColumnId:"Group"}),/supported chart roles/);
+  assert.throws(()=>resolveChartConfigUpdate(area,tables,fields,count),/supported chart roles/);
+  const scatter={...widget,chartType:"scatter"};
+  const points={labelColumnId:"Category",xColumnId:"Amount",seriesColumnIds:["Second"]};
+  assert.deepEqual(normalizeChartConfig(scatter,tables,fields),{chartConfig:points});
+  assert.deepEqual(resolveChartConfigUpdate(scatter,tables,fields,points).fields.expected.map(field=>field.columnId),["Category","Amount","Second"]);
+  assert.throws(()=>resolveChartConfigUpdate(scatter,tables,fields,baseConfig),/supported chart roles/);
+  assert.throws(()=>resolveChartConfigUpdate(scatter,tables,fields,{...points,xColumnId:"Group"}),/compatible types/);
+  assert.throws(()=>resolveChartConfigUpdate(scatter,tables,fields,{...points,splitColumnId:"Group"}),/supported chart roles/);
+  assert.throws(()=>resolveChartConfigUpdate(area,tables,fields,points),/supported chart roles/);
+  assert.deepEqual(normalizeChartConfig({...widget,chartType:"kaplan_meier"},tables,fields),{chartConfigNormalizationIncomplete:true});
+});

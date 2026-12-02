@@ -1155,8 +1155,12 @@ test("chart role configuration is a separate closed stable-ID intention",()=>{
   const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
     update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount"],splitColumnId:"Group"}}};
   assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  const count={...request,update:{chartConfig:{xColumnId:"Category",seriesColumnIds:[]}}};
+  assert.deepEqual(write.options.inputSchema!.parse(count),count);
+  const scatter={...request,update:{chartConfig:{labelColumnId:"Category",xColumnId:"X",seriesColumnIds:["Amount"]}}};
+  assert.deepEqual(write.options.inputSchema!.parse(scatter),scatter);
   for(const update of [{...request.update,chartType:"line"},{...request.update,visibleFields:[]},
-    {chartConfig:{xColumnId:"Category",seriesColumnIds:[]}},
+    {chartConfig:{xColumnId:"Category",seriesColumnIds:["Amount"],labelColumnId:"Category"}},
     {chartConfig:{xColumnId:"Category",seriesColumnIds:["Category"]}},
     {chartConfig:{xColumnId:"gristHelper_Private",seriesColumnIds:["Amount"]}},
     {chartConfig:{...request.update.chartConfig,rawOptions:"{}"}}]) {

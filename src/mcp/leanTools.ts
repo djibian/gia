@@ -556,10 +556,12 @@ function widgetUpdateSchema() {
       chartType: z.enum(GRIST_CHART_TYPES).optional(),
       chartConfig:z.object({
         xColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID),
-        seriesColumnIds:z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).min(1).max(MAX_CHART_SERIES),
-        splitColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional()
+        seriesColumnIds:z.array(z.string().regex(PUBLIC_FORMULA_COLUMN_ID)).max(MAX_CHART_SERIES),
+        splitColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional(),
+        labelColumnId:z.string().regex(PUBLIC_FORMULA_COLUMN_ID).optional()
       }).strict().refine(config=>{
-        const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[])];
+        const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),
+          ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
         return new Set(ids).size===ids.length;
       },"Chart role columns must be distinct.").optional(),
       sort: widgetSortSchema.nullable().optional(),
