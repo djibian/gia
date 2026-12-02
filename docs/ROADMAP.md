@@ -8,8 +8,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 - Establish stable axis, ordered numeric series and split roles for existing
   native bar/line charts, reusing verified widget fields and section options.
-- Qualify actual native plotted series on disposable synthetic rows. Assess
-  other native chart shapes and differential presentation options only where
+- Assess other native chart shapes and differential presentation options only where
   compatible semantics and bounded native effects are demonstrated; protect
   error-bar pairing, generated table regrouping and opaque presentation.
 - Absorb durable constraints and remove the selection on convergence.

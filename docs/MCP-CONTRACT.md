@@ -1476,7 +1476,10 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   `page_widgets` independently projects supported role mappings as
   `chartConfig`, with `chartConfigNormalizationIncomplete:true` for unsupported
   or unresolved mapping. No defaults guessed beyond native bar/false flags;
-  persisted role configuration is not rendered-output proof.
+  persisted role configuration is not rendered-output proof. Retained
+  disposable browser tests check actual native Plotly traces and stable section
+  identity on synthetic split bar and ordered bar/line series. No model-facing
+  browser or chart rendering channel is exposed.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
 - Card/Card List layout is a complete tree over current visible fields, bounded

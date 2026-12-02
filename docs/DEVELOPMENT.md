@@ -96,6 +96,9 @@ The retained disposable grid browser probe also checks computed native
 cell/header CSS for representative base appearance, conditional precedence,
 separate local settings and restored inheritance. It observes only synthetic
 fixture cells; it is not a production rendering API.
+The same disposable browser harness observes native chart traces from the
+verified chart section's live Plotly view, including split and ordered series
+on bar/line charts. Only synthetic fixture values enter the evidence.
 
 | Workflow / tool | Current purpose |
 | --- | --- |
