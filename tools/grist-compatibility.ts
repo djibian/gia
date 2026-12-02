@@ -5960,6 +5960,19 @@ async function run(): Promise<void> {
       const rows=async(tableId:string)=>(await gristApi(gristBaseUrl,apiKey,path+tableId+"/records?cellFormat=typed") as MetaRecords).records;
       assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["r","Children",[1]])&&
         isDeepStrictEqual((await rows("Children"))[0]?.fields.Parent,["R","Parents",1]),"native_relation_forward_wrong");
+      const qualify=async()=>{
+        const result=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",...identity,
+          pairs:[{sourceRecordId:1,targetRecordId:1},{sourceRecordId:1,targetRecordId:2},{sourceRecordId:999,targetRecordId:1}]}),
+          "native_relation_qualification");
+        return result.qualification as {status:string;pairs:unknown[];propagationEventQualified:boolean;atomicSnapshot:boolean};
+      };
+      const first=await qualify();
+      assert(first.status==="observed"&&!first.propagationEventQualified&&!first.atomicSnapshot&&
+        isDeepStrictEqual(first.pairs,[
+          {sourceRecordId:1,targetRecordId:1,forward:"member",reverse:"member"},
+          {sourceRecordId:1,targetRecordId:2,forward:"not_member",reverse:"not_member"},
+          {sourceRecordId:999,targetRecordId:1,forward:"not_returned",reverse:"not_member"}
+        ]),"native_relation_initial_qualification_wrong");
       // A single-valued Ref prevents contradictory reciprocal assignments.
       const move={action:"update",documentId:doc,tableId:"Parents",records:[{id:2,fields:{[reverse]:["L",1]}}]};
       await callToolExpectError(bridgeBaseUrl,"grist_change_records",move);
@@ -5971,6 +5984,12 @@ async function run(): Promise<void> {
       await callTool(bridgeBaseUrl,"grist_change_records",move);
       assert(isDeepStrictEqual((await rows("Children"))[0]?.fields.Parent,["R","Parents",2])&&
         isDeepStrictEqual((await rows("Parents")).find(row=>row.id===2)?.fields[reverse],["r","Children",[1]]),"native_relation_reverse_wrong");
+      const moved=await qualify();
+      assert(moved.status==="observed"&&isDeepStrictEqual(moved.pairs,[
+        {sourceRecordId:1,targetRecordId:1,forward:"not_member",reverse:"not_member"},
+        {sourceRecordId:1,targetRecordId:2,forward:"member",reverse:"member"},
+        {sourceRecordId:999,targetRecordId:1,forward:"not_returned",reverse:"not_member"}
+      ]),"native_relation_moved_qualification_wrong");
       const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_relation_replay");
       assert(replay.changed===false&&replay.reverseColumnId===reverse,"native_relation_replay_wrong");
       const reciprocal=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",documentId:doc,
