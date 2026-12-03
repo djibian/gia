@@ -1502,6 +1502,20 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   tests observe native orientation, stacking, Y-axis log/reversal, line markers
   and gap connection, donut hole and total annotation without exposing a
   production renderer.
+- Native grid row height: `page_widgets.widgets[].gridRowHeight` reports
+  `{status:"observed",mode:"auto"}` or
+  `{status:"observed",mode:"limited"|"uniform",lines}` (integer 1–100),
+  or `{status:"incomplete"}` for unsupported/malformed metadata.
+  In a standalone `update_widget` gridOptions update, supply
+  `rowHeight:{mode:"auto"}` or `rowHeight:{mode:"limited"|"uniform",lines}`.
+  Limited caps height; uniform also expands shorter rows. Auto removes the
+  active height limit, retaining the dormant expansion preference, as Grist
+  does. Unknown native values are refused when targeted; independent grid
+  options remain available. Uses the same verified grid update preflight and
+  preservation as frozen columns, exact replay, and
+  `persistedRowHeightVerified:true` with `nativeRenderingQualified:false`.
+  Disposable browser tests observe the native row-height model, DOM classes
+  and CSS line-count variable, not physical row pixel heights or access.
 - Native grid frozen columns: `page_widgets.widgets[].frozenColumns` reports
   `{status:"observed",columnIds,clamped}` from the persisted nonnegative integer
   count and complete ordered public visible field identities, or
