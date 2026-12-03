@@ -78,7 +78,7 @@ import {
   resolveSummaryCreationPlan,
   verifySummaryCreation,
   withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership,
-  hasSummaryDrillDownCandidate, summaryDrillDownPairs
+  hasSummaryDrillDownCandidate, summaryDrillDownGroups, type SummaryDrillDownGroups
 } from "./summaryTables.js";
 import {
   assertDirectSelectByAllowed,
@@ -620,13 +620,13 @@ export class AuthorizedGristService {
       const ui = await this.loadDocumentUi(id, tableResponse, true, true);
       const fields = ui[SECTION_FIELDS_METADATA];
       const metadataLimit = this.inner.maxReadRecords || 5000;
-      let summaryPairs:ReadonlyMap<number,number>|undefined;
+      let summaryGroups:SummaryDrillDownGroups|undefined;
       const grids=ui.pages.find(page=>page.id===pageId)?.widgets.filter(widget=>widget.type==="record")??[];
       try {
         if(hasSummaryDrillDownCandidate(tableResponse,grids.map(widget=>widget.tableRef))) {
           await this.inner.assertDocumentOwner(id);
           const state=await this.readSummaryState(id,tableResponse);
-          summaryPairs=summaryDrillDownPairs(state.visible,state.complete);
+          summaryGroups=summaryDrillDownGroups(state.visible,state.complete);
         }
       } catch {
         // Unavailable group provenance does not suppress existing direct links.
@@ -635,7 +635,7 @@ export class AuthorizedGristService {
         this.documentUi.getPageWidgets(
           ui, pageId, tableResponse,
           fields && !metadataResponseReachedLimit(fields, metadataLimit) ? fields : undefined,
-          summaryPairs
+          summaryGroups
         ),
         ui
       );
@@ -2082,7 +2082,7 @@ export class AuthorizedGristService {
               summaryLinkState=await this.readSummaryState(id);
             }
             assertDirectSelectByAllowed(before, source, target, trustedSource !== undefined,
-              allowTrustedCustomCursorPair,summaryLinkState&&summaryDrillDownPairs(summaryLinkState.visible,summaryLinkState.complete));
+              allowTrustedCustomCursorPair,summaryLinkState&&summaryDrillDownGroups(summaryLinkState.visible,summaryLinkState.complete));
             reciprocalCursorPair = source.selectBy?.sourceSectionId === widgetId;
             if (reciprocalCursorPair && Object.entries(update).some(([key, value]) => key !== "selectBy" && value !== undefined)) {
               throw new Error("Reciprocal cursor links require a separate direct select-by update.");

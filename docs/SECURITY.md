@@ -443,7 +443,9 @@ Native summary drill-down uses the existing UI schema-write boundary and
 fixed section-link action, not data access grants. Fresh native Owner proof
 is required before reading complete grouping provenance. Only independently verified
 ordinary source/summary identities with complete visible grouping provenance
-and same-page native grids are eligible. Native ChoiceList/RefList flattening
+and same-page native grids are eligible. Two summary grids require independently
+verified grouping sets, the same ordinary source, and a strict subset from
+selector to target. Native ChoiceList/RefList flattening
 requires exact supported generated types and public ordinary reference targets.
 Cross-table links from custom widgets, hidden or unsupported grouping keys
 and cycles are refused.

@@ -607,11 +607,13 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         assertThat(matches.length===1&&Number.isSafeInteger(matches[0]?.id),"native_drill_group_missing");
         return matches[0]!.id;
       };
-      const linkDrill=(selectBy:{sourceWidgetId:number}|null)=>callTool(bridge.baseUrl,"grist_change_ui",{
-        action:"update_widget",documentId:docId,pageId:drillPage,widgetId:drillDetail,update:{selectBy}
+      const linkDrill=(selectBy:{sourceWidgetId:number}|null,widgetId=drillDetail)=>callTool(bridge.baseUrl,"grist_change_ui",{
+        action:"update_widget",documentId:docId,pageId:drillPage,widgetId,update:{selectBy}
       });
       const drillUrl=new URL("/o/"+encodeURIComponent(org.domain||"docs")+"/doc/"+encodeURIComponent(docId)+"/p/"+drillPage,baseUrl);
-      const drillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
+      const ordinaryDrillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
+      let drillArgs=ordinaryDrillArgs;
+      let drillTarget="ordinary";
       const nativeDrillViews=`
         const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
         if(location.origin!==arguments[0]||!path.includes(arguments[1])||
@@ -638,12 +640,12 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           `,[...drillArgs,selected]).catch(()=>undefined);
           stable=isDeepStrictEqual(last,{selected,ids:expected})?stable+1:0;
           if(stable>=2){
-            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,selected,status:"PASS"}));
+            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,target:drillTarget,selected,status:"PASS"}));
             return;
           }
           await delay(250);
         }
-        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,selected,status:last?"FAIL":"UNKNOWN",observed:last}));
+        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,target:drillTarget,selected,status:last?"FAIL":"UNKNOWN",observed:last}));
         throw Error("native_drill_rows_mismatch");
       };
       const selectDrill=async(id:number,expected:number[])=>{
@@ -676,6 +678,58 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       await navigate(driverBase,sessionId,drillUrl.toString());
       await observeDrill(null,[1,2,3,4]);
       assertThat(isDeepStrictEqual(await drillRows(),drillBefore),"native_drill_changed_source_records");
+
+      // Same native cursor/row oracle for a strictly finer summary.
+      const coarse=await addDrillWidget([fixture.key]),coarseTable=coarse.summary?.summaryTableId;
+      assertThat(typeof coarseTable==="string"&&coarse.widget.id!==drillSource,"native_drill_coarse_identity_missing");
+      const levels=await callTool(bridge.baseUrl,"grist_inspect",{
+        action:"page_widgets",documentId:docId,pageId:drillPage
+      }) as typeof options;
+      assertThat(levels.widgets.find(w=>w.id===drillSource)?.directSelectByOptions.some(w=>w.sourceWidgetId===coarse.widget.id)&&
+        !levels.widgets.find(w=>w.id===coarse.widget.id)?.directSelectByOptions.some(w=>w.sourceWidgetId===drillSource),
+        "native_drill_level_options_mismatch");
+      const coarseRows=(await gristApi(baseUrl,ownerKey,docPath+"/tables/"+encodeURIComponent(coarseTable)+"/records") as MetaRecords).records;
+      const allFineIds=fixture.groups.map(([region,value])=>selectGroupId(region,value)).sort((a,b)=>a-b);
+      // Expected groups come only from the explicit synthetic fixture, not from a filtering implementation.
+      const expectedByKey=new Map<string|number,number[]>();
+      for(const [region,value] of fixture.groups){
+        const ids=expectedByKey.get(value)??[];
+        ids.push(selectGroupId(region,value));
+        expectedByKey.set(value,ids);
+      }
+      drillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,coarse.widget.id,drillSource,coarseTable,summaryTable];
+      drillTarget="summary";
+      await linkDrill({sourceWidgetId:coarse.widget.id},drillSource);
+      await navigate(driverBase,sessionId,drillUrl.toString());
+      for(const [value,expected] of expectedByKey){
+        const matches=coarseRows.filter(row=>row.fields[fixture.key]===value);
+        assertThat(matches.length===1,"native_drill_coarse_group_missing");
+        await selectDrill(matches[0]!.id,expected.sort((a,b)=>a-b));
+      }
+      if(fixture.key==="State"){
+        // Compose both native links, retaining the upper selection while moving
+        // the cursor in the finer summary. No reconstruction of a filter.
+        const levelArgs=drillArgs;
+        await linkDrill({sourceWidgetId:drillSource});
+        await navigate(driverBase,sessionId,drillUrl.toString());
+        const open=coarseRows.find(row=>row.fields.State==="Open");
+        assertThat(open&&expectedByKey.has("Open"),"native_drill_chain_group_missing");
+        await selectDrill(open.id,expectedByKey.get("Open")!);
+        drillArgs=ordinaryDrillArgs;
+        drillTarget="chained_ordinary";
+        await selectDrill(selectGroupId("West","Open"),[1,2]);
+        await selectDrill(selectGroupId("East","Open"),[4]);
+        drillArgs=levelArgs;
+        drillTarget="summary";
+        await observeDrill(open.id,expectedByKey.get("Open")!);
+        await linkDrill(null);
+      }
+      await linkDrill(null,drillSource);
+      await navigate(driverBase,sessionId,drillUrl.toString());
+      await observeDrill(null,allFineIds);
+      const fineAfter=(await gristApi(baseUrl,ownerKey,docPath+"/tables/"+encodeURIComponent(summaryTable)+"/records") as MetaRecords).records;
+      assertThat(isDeepStrictEqual(fineAfter,groups)&&isDeepStrictEqual(await drillRows(),drillBefore),
+        "native_drill_level_changed_records");
       }
 
       for (const column of ["Single", "Multiple"]) {

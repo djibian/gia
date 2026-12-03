@@ -337,14 +337,18 @@ test("summary drill-down shares direct-link discovery and rejects reverse, cycli
   const native={tables:[
     {id:"Orders",fields:{tableRef:1,summarySourceTable:0}},
     {id:"Orders_summary_Region",fields:{tableRef:2,summarySourceTable:1}},
-    {id:"Other",fields:{tableRef:3,summarySourceTable:0}}
+    {id:"Other",fields:{tableRef:3,summarySourceTable:0}},
+    {id:"Orders_summary_Region_Status",fields:{tableRef:4,summarySourceTable:1}}
   ]};
   const widget=(id:number,tableRef:number,type="record",source=0)=>({id,fields:{
     parentId:101,tableRef,parentKey:type,linkSrcSectionRef:source,linkSrcColRef:0,linkTargetColRef:0}});
   const build=(source=0)=>service.build("doc-1",native,pages,views,{records:[
-    widget(1,1),widget(2,2,"record",source),widget(3,3),widget(4,1,"custom")]});
-  const context=build(),[detail,summary,other,custom]=context.pages[0]!.widgets;
-  const pairs=new Map([[2,1]]);
+    widget(1,1),widget(2,2,"record",source),widget(3,3),widget(4,1,"custom"),widget(5,4)]});
+  const context=build(),[detail,summary,other,custom,fine]=context.pages[0]!.widgets;
+  const pairs=new Map([[2,{sourceTableRef:1,groupByColumnIds:["Region"]}],
+    [4,{sourceTableRef:1,groupByColumnIds:["Region","Status"]}]]);
+  assert.doesNotThrow(()=>assertDirectSelectByAllowed(context,summary!,fine!,false,false,pairs));
+  assert.throws(()=>assertDirectSelectByAllowed(context,fine!,summary!,false,false,pairs));
   assert.doesNotThrow(()=>assertDirectSelectByAllowed(context,summary!,detail!,false,false,pairs));
   for(const [a,b] of [[detail,summary],[summary,other],[summary,custom]])
     assert.throws(()=>assertDirectSelectByAllowed(context,a!,b!,false,false,pairs));
@@ -353,5 +357,6 @@ test("summary drill-down shares direct-link discovery and rejects reverse, cycli
   assert.throws(()=>assertDirectSelectByAllowed(cyclic,cyclic.pages[0]!.widgets[1]!,cyclic.pages[0]!.widgets[0]!,false,false,pairs),/cycle/);
   const projected=service.getPageWidgets(context,101,undefined,undefined,pairs);
   assert(projected.widgets.find(w=>w.id===1)?.directSelectByOptions.some(option=>option.sourceWidgetId===2));
-  assert(!projected.widgets.find(w=>w.id===2)?.directSelectByOptions.some(option=>option.sourceWidgetId===1));
+  assert(!projected.widgets.find(w=>w.id===2)?.directSelectByOptions.some(option=>option.sourceWidgetId===1||option.sourceWidgetId===5));
+  assert(projected.widgets.find(w=>w.id===5)?.directSelectByOptions.some(option=>option.sourceWidgetId===2));
 });

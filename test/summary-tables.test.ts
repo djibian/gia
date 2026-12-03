@@ -7,7 +7,7 @@ import {
   resolveSummaryCreationPlan,
   verifySummaryCreation,
   withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership,
-  hasSummaryDrillDownCandidate, summaryDrillDownPairs
+  hasSummaryDrillDownCandidate, summaryDrillDownGroups, canSummaryDrillDown
 } from "../src/grist/summaryTables.js";
 
 const metadata = {
@@ -104,18 +104,18 @@ test("summary drill-down requires visible scalar group provenance, not inferred 
   const complete=withNativeSummaryColumns(metadata,{records},100);
   assert(hasSummaryDrillDownCandidate(metadata,[2,4]));
   assert(!hasSummaryDrillDownCandidate(metadata,[2]));
-  assert.deepEqual([...summaryDrillDownPairs(metadata,complete)],[[4,2]]);
+  assert.deepEqual([...summaryDrillDownGroups(metadata,complete)],[[4,{sourceTableRef:2,groupByColumnIds:["Region","Status"]}]]);
   const hidden=withNativeSummaryColumns(metadata,{records:[...records,
     {id:34,fields:{parentId:4,colId:"gristHelper_Key",summarySourceCol:13}}]},100);
-  assert.deepEqual([...summaryDrillDownPairs(metadata,hidden)],[]);
+  assert.deepEqual([...summaryDrillDownGroups(metadata,hidden)],[]);
   const opaque=structuredClone(metadata);
   opaque.tables[0]!.columns[0]!.fields.type="Attachments";
   opaque.tables[1]!.columns[0]!.fields.type="Attachments";
-  assert.deepEqual([...summaryDrillDownPairs(opaque,complete)],[]);
+  assert.deepEqual([...summaryDrillDownGroups(opaque,complete)],[]);
   const mismatched=structuredClone(metadata);
   mismatched.tables[1]!.columns[0]!.fields.type="Numeric";
-  assert.deepEqual([...summaryDrillDownPairs(mismatched,complete)],[]);
-  assert.throws(()=>summaryDrillDownPairs({tables:[...metadata.tables,metadata.tables[0]]},complete),/ambiguous/);
+  assert.deepEqual([...summaryDrillDownGroups(mismatched,complete)],[]);
+  assert.throws(()=>summaryDrillDownGroups({tables:[...metadata.tables,metadata.tables[0]]},complete),/ambiguous/);
 });
 
 test("native summary grouping identifies the canonical group without exposing internal references",()=>{
@@ -171,10 +171,40 @@ test("summary drill-down verifies native list flattening and exact public refere
   ] as const){
     source.fields.type=a;
     summary.fields.type=b;
-    assert.deepEqual([...summaryDrillDownPairs(visible,complete())],accepted?[[4,2]]:[],a+" -> "+b);
+    assert.deepEqual([...summaryDrillDownGroups(visible,complete())],accepted?[[4,{sourceTableRef:2,groupByColumnIds:["Region","Status"]}]]:[],a+" -> "+b);
   }
   source.fields.type="RefList:People";
   summary.fields.type="Ref:People";
   visible.tables[2]!.fields.summarySourceTable=2;
-  assert.deepEqual([...summaryDrillDownPairs(visible,complete())],[]);
+  assert.deepEqual([...summaryDrillDownGroups(visible,complete())],[]);
+});
+
+test("summary levels require the same verified source and a strict complete group-key subset",()=>{
+  const visible=structuredClone(metadata);
+  const fine=visible.tables[1]!;
+  const add=(id:string,ref:number,cols:typeof fine.columns,source=2)=>{
+    visible.tables.push({id,fields:{tableRef:ref,summarySourceTable:source},columns:cols});
+  };
+  add("Orders_summary_Region",5,[{id:"Region",fields:{colRef:51,type:"Text",summarySourceCol:11}}]);
+  add("Orders_summary_Status",6,[{id:"Status",fields:{colRef:61,type:"Choice",summarySourceCol:12}}]);
+  add("Orders_summary_Amount",7,[{id:"Amount",fields:{colRef:71,type:"Numeric",summarySourceCol:13}}]);
+  add("Orders_summary",8,[{id:"count",fields:{colRef:81,type:"Int",summarySourceCol:0}}]);
+  add("Orders_summary_Equal",9,[{id:"Region",fields:{colRef:91,type:"Text",summarySourceCol:11}}]);
+  add("Other",10,[{id:"Region",fields:{colRef:101,type:"Text",summarySourceCol:0}},
+    {id:"Status",fields:{colRef:102,type:"Choice",summarySourceCol:0}}],0);
+  add("Other_summary_Region_Status",11,[{id:"Region",fields:{colRef:111,type:"Text",summarySourceCol:101}},
+    {id:"Status",fields:{colRef:112,type:"Choice",summarySourceCol:102}}],10);
+  const complete=()=>{
+    const records=visible.tables.flatMap(table=>table.columns.map(column=>({
+      id:column.fields.colRef,fields:{summarySourceCol:0,...column.fields,parentId:table.fields.tableRef,colId:column.id}
+    })));
+    return withNativeSummaryColumns(visible,{records},100);
+  };
+  assert(hasSummaryDrillDownCandidate(visible,[4,5]));
+  assert(!hasSummaryDrillDownCandidate(visible,[5]));
+  const groups=summaryDrillDownGroups(visible,complete());
+  for(const [a,b] of [[5,4],[6,4],[4,2],[11,10]])assert(canSummaryDrillDown(groups,a!,b!));
+  for(const [a,b] of [[4,5],[5,6],[5,7],[8,4],[5,9],[5,5],[2,4],[5,11],[11,2]])assert(!canSummaryDrillDown(groups,a!,b!));
+  fine.columns[0]!.fields.type="Numeric";
+  assert(!canSummaryDrillDown(summaryDrillDownGroups(visible,complete()),5,4));
 });

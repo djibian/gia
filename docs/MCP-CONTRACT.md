@@ -1525,24 +1525,28 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   cycles remain refused. This verifies persisted links, not interactive
   cursor behavior.
   A grouped native summary grid can also select a native detail grid on its
-  ordinary source table through the existing direct `{sourceWidgetId}` link.
+  ordinary source table or a strictly finer summary of that same ordinary table
+  through the existing direct `{sourceWidgetId}` link.
   `page_widgets.directSelectByOptions` advertises only independently proven
   candidates with complete native grouping provenance: one to twenty visible
   keys (Text, Choice, Int, Numeric, Bool, Date or DateTime with matching
   native type; ChoiceList flattened to Choice; Ref or RefList flattened to
   the exact Ref of a verified public ordinary table), exact source and summary
-  metadata identities, same page and no cycles. Grand totals, hidden or
-  attachment keys, custom widgets and unverified groups remain outside this subset. Missing group evidence does not
-  suppress ordinary direct options. Use a standalone selectBy update; fresh
+  metadata identities, same page and no cycles. For two distinct summaries,
+  both complete group-key sets must independently satisfy these bounds and
+  the selector's set must be a strict subset of the target's set. Equal or
+  incomparable sets, different ordinary sources, grand totals, hidden or
+  attachment keys, custom widgets and unverified groups remain outside this
+  subset. Missing group evidence does not suppress ordinary direct options. Use a standalone selectBy update; fresh
   native Owner proof is required for discovery and mutation of this cross-table
   subset. The fixed native zero-column link is verified with exact schema/grouping
   and page preflight and preservation readback. Replay is a no-op; null clears.
   Disposable browser regression checks native cursor selection of composite
   scalar, ChoiceList, RefList and Ref groups, including overlapping memberships
-  and blank list/reference keys, and unfiltered detail after clearing. Runtime MCP
-  verifies persisted configuration only; no local filter evaluation, atomic
-  CAS, browser channel or effective access claim. Summary-to-summary links
-  remain outside this subset.
+  and blank list/reference keys, finer summary selection, composition with a
+  detail-grid link, and unfiltered rows after clearing. Runtime MCP verifies
+  persisted configuration only; no local
+  filter evaluation, atomic CAS, browser channel or effective access claim.
   A native record selector may also filter a native summary grid by one
   explicit group-by column whose source and generated column both have the
   exact single-Ref type pointing to the selector's verified ordinary table.

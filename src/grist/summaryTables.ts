@@ -317,10 +317,27 @@ export function classifySummaryMembership(source:unknown,summary:unknown,sourceT
 /** Cheap visible candidate probe before requesting complete native provenance. */
 export function hasSummaryDrillDownCandidate(visible:unknown,gridTableRefs:readonly number[]):boolean {
   const refs=new Set(gridTableRefs);
-  return tables(visible).some(table=>{
+  const seen=new Set<number>();
+  for(const table of tables(visible)){
     const ref=tableRef(table),source=positiveInteger(record(table.fields)?.summarySourceTable);
-    return ref!==undefined&&source!==undefined&&ref!==source&&refs.has(ref)&&refs.has(source);
-  });
+    if(ref===undefined||source===undefined||ref===source||!refs.has(ref))continue;
+    if(refs.has(source)||seen.has(source))return true;
+    seen.add(source);
+  }
+  return false;
+}
+
+/** Verified grouping inventory, linear in the number of summaries, not all possible pairs. */
+export type SummaryDrillDownGroups=ReadonlyMap<number,{sourceTableRef:number;groupByColumnIds:readonly string[]}>;
+
+export function canSummaryDrillDown(groups:SummaryDrillDownGroups|undefined,sourceRef:number,targetRef:number):boolean {
+  const source=groups?.get(sourceRef);
+  if(!source||sourceRef===targetRef)return false;
+  if(source.sourceTableRef===targetRef)return true;
+  const target=groups?.get(targetRef);
+  return !!target&&source.sourceTableRef===target.sourceTableRef&&
+    source.groupByColumnIds.length<target.groupByColumnIds.length&&
+    source.groupByColumnIds.every(id=>target.groupByColumnIds.includes(id));
 }
 
 /** Native main-node link: reuse the proven summary identity, then require
@@ -328,11 +345,11 @@ export function hasSummaryDrillDownCandidate(visible:unknown,gridTableRefs:reado
  * with the original native refs.
  * The native client, not Gia, evaluates selection.
  */
-export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<number,number> {
+export function summaryDrillDownGroups(visible:unknown,complete:unknown):SummaryDrillDownGroups {
   const all=tables(visible);
   if(new Set(all.map(tableId)).size!==all.length||new Set(all.map(tableRef)).size!==all.length||
       all.some(table=>!tableId(table)||!tableRef(table))) throw Error("Native summary identity ambiguous.");
-  const pairs=new Map<number,number>();
+  const groups=new Map<number,{sourceTableRef:number;groupByColumnIds:readonly string[]}>();
   // Grist flattens ChoiceList -> Choice and RefList:T -> Ref:T for group keys.
   // Never infer a referenced table from a matching label or an opaque type.
   const keyType=(type:unknown):string|undefined=>{
@@ -361,10 +378,10 @@ export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<numb
         return expectedType!==undefined&&expectedType===b?.type&&b?.summarySourceCol===sourceRefs.get(id)&&
           nativeKeys.some(col=>col.id===id&&record(col.fields)?.colRef===summaryRefs.get(id)&&
             record(col.fields)?.summarySourceCol===sourceRefs.get(id));
-      }))pairs.set(tableRef(summary)!,tableRef(source)!);
+      }))groups.set(tableRef(summary)!,{sourceTableRef:tableRef(source)!,groupByColumnIds:group.groupByColumnIds});
     }catch{
       // An unsupported group does not hide independently proven neighbors.
     }
   }
-  return pairs;
+  return groups;
 }

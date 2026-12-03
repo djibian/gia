@@ -67,7 +67,8 @@ membership observations, including list-valued grouping, using existing native
 summary creation and source record operations rather than a local group engine.
 Native summary drill-down composes verified scalar and flattened list grouping provenance and
 existing direct widget links to connect a summary grid to its ordinary source
-grid, with disposable native cursor/row-selection regression; persisted
+grid or a strictly finer summary of that source, with disposable native
+cursor/row-selection regression; persisted
 configuration alone is not interactive filtering or effective access evidence.
 The supported subset and its limits are defined by the contract and executable tests.
 
