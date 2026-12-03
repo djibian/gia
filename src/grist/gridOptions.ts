@@ -11,7 +11,11 @@ export interface NormalizedGridOptions {
   rowNumbers?: GridRowNumbersMode;
 }
 
+export const MAX_GRID_ROW_HEIGHT_LINES=100;
+export type GridRowHeight = {mode:"auto"} | {mode:"limited"|"uniform";lines:number};
+
 export interface GridOptionsUpdateInput {
+  rowHeight?: GridRowHeight | undefined;
   verticalGridlines?: boolean | undefined;
   horizontalGridlines?: boolean | undefined;
   zebraStripes?: boolean | undefined;
@@ -118,6 +122,19 @@ export function normalizeGridOptions(
   };
 }
 
+/** Native RowHeightConfig bounds, and ViewSectionRec effective uniform mode. */
+export function inspectGridRowHeight(widget:GridWidgetTarget):
+    {status:"incomplete"} | ({status:"observed"} & GridRowHeight) {
+  const options=widget.options===undefined||widget.options===null?{}:record(widget.options);
+  if(widget.type!=="record"||!options)return {status:"incomplete"};
+  const lines=options.rowHeight===undefined?0:options.rowHeight;
+  const uniform=options.rowHeightUniform===undefined?false:options.rowHeightUniform;
+  if(typeof lines!=="number"||!Number.isSafeInteger(lines)||lines<0||
+      lines>MAX_GRID_ROW_HEIGHT_LINES||typeof uniform!=="boolean")return {status:"incomplete"};
+  return lines===0?{status:"observed",mode:"auto"}:
+    {status:"observed",mode:uniform?"uniform":"limited",lines};
+}
+
 type GridFieldMetadata = {tables:unknown;fields:unknown};
 
 /** Native ViewSectionRec.numFrozen clamps the persisted count to leave one field unfrozen. */
@@ -158,7 +175,7 @@ export function resolveGridOptionsUpdate(
     update.horizontalGridlines === undefined &&
     update.zebraStripes === undefined &&
     update.rowNumbers === undefined &&
-    update.frozenColumnIds === undefined
+    update.frozenColumnIds === undefined && update.rowHeight === undefined
   ) {
     throw new Error("At least one grid display option must be supplied.");
   }
@@ -188,6 +205,23 @@ export function resolveGridOptionsUpdate(
       throw new Error(`Unsupported row-number mode "${update.rowNumbers}".`);
     }
     options.rowNumbers = update.rowNumbers;
+  }
+
+  if(update.rowHeight!==undefined){
+    const previous=inspectGridRowHeight(widget),desired=update.rowHeight;
+    if(previous.status!=="observed"||!desired||
+      (desired.mode==="auto"?Object.keys(desired).length!==1:
+        !["limited","uniform"].includes(desired.mode)||Object.keys(desired).length!==2||
+        !Number.isSafeInteger(desired.lines)||desired.lines<1||desired.lines>MAX_GRID_ROW_HEIGHT_LINES))
+      throw Error("Row height requires a supported mode and bounded native line count; malformed current options refused.");
+    if(desired.mode==="auto"){
+      // Native auto removes the limit, retaining the dormant expansion preference.
+      if(previous.mode!=="auto")delete options.rowHeight;
+    }else{
+      if(previous.mode==="auto"||previous.lines!==desired.lines)options.rowHeight=desired.lines;
+      if((options.rowHeightUniform===true)!==(desired.mode==="uniform"))
+        options.rowHeightUniform=desired.mode==="uniform";
+    }
   }
 
   if(update.frozenColumnIds!==undefined){
