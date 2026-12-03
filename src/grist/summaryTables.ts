@@ -313,3 +313,46 @@ export function classifySummaryMembership(source:unknown,summary:unknown,sourceT
     membership:!a.has(sourceRecordId)?"not_returned":!a.get(sourceRecordId)?"unknown":
       classifyNativeReferenceMembership(b,targetRecordId,"group","RefList",sourceTableId,sourceRecordId)}));
 }
+
+/** Cheap visible candidate probe before requesting complete native provenance. */
+export function hasSummaryDrillDownCandidate(visible:unknown,gridTableRefs:readonly number[]):boolean {
+  const refs=new Set(gridTableRefs);
+  return tables(visible).some(table=>{
+    const ref=tableRef(table),source=positiveInteger(record(table.fields)?.summarySourceTable);
+    return ref!==undefined&&source!==undefined&&ref!==source&&refs.has(ref)&&refs.has(source);
+  });
+}
+
+/** Native main-node link: reuse the proven summary identity, then require
+ * exact visible scalar keys on both sides, with the original native refs.
+ * The native client, not Gia, evaluates selection.
+ */
+export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<number,number> {
+  const all=tables(visible);
+  if(new Set(all.map(tableId)).size!==all.length||new Set(all.map(tableRef)).size!==all.length||
+      all.some(table=>!tableId(table)||!tableRef(table))) throw Error("Native summary identity ambiguous.");
+  const pairs=new Map<number,number>();
+  for(const summary of all){
+    if(!positiveInteger(record(summary.fields)?.summarySourceTable))continue;
+    try{
+      const group=readNativeSummaryGroup(visible,complete,tableId(summary)!);
+      if(group.status!=="observed"||!group.groupByColumnIds.length)continue;
+      const source=findTableById(all,group.sourceTableId)!;
+      const sourceRefs=columnMaps(source).byId, summaryRefs=columnMaps(summary).byId;
+      const fullSummary=findTableById(tables(complete),tableId(summary)!)!;
+      columnMaps(fullSummary);
+      const nativeKeys=(fullSummary.columns as JsonRecord[]).filter(col=>positiveInteger(record(col.fields)?.summarySourceCol));
+      if(group.groupByColumnIds.every(id=>{
+        const a=record((source.columns as JsonRecord[]).find(col=>col.id===id)?.fields);
+        const b=record((summary.columns as JsonRecord[]).find(col=>col.id===id)?.fields);
+        return typeof a?.type==="string"&&(/^(?:Text|Choice|Int|Numeric|Bool|Date)$/.test(a.type)||/^DateTime:[^:]+$/.test(a.type))&&
+          a.type===b?.type&&b?.summarySourceCol===sourceRefs.get(id)&&
+          nativeKeys.some(col=>col.id===id&&record(col.fields)?.colRef===summaryRefs.get(id)&&
+            record(col.fields)?.summarySourceCol===sourceRefs.get(id));
+      }))pairs.set(tableRef(summary)!,tableRef(source)!);
+    }catch{
+      // An unsupported group does not hide independently proven neighbors.
+    }
+  }
+  return pairs;
+}

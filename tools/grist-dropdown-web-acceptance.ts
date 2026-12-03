@@ -561,6 +561,107 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       ]},true);
       assertThat(isDeepStrictEqual(await chartRows(),chartBefore),"native_chart_roles_changed_records");
 
+      // Exercise the real native cursor and detail grid's rendered-row model.
+      // No DOM hit-testing dependency and no local grouping predicate.
+      const drillTable="NativeDrillRows";
+      await applyActions(baseUrl,ownerKey,docId,[
+        ["AddTable",drillTable,[{id:"Region",type:"Text"},{id:"State",type:"Text"},{id:"Label",type:"Text"}]],
+        ["AddRecord",drillTable,1,{Region:"West",State:"Open",Label:"A"}],
+        ["AddRecord",drillTable,2,{Region:"West",State:"Open",Label:"B"}],
+        ["AddRecord",drillTable,3,{Region:"West",State:"Closed",Label:"C"}],
+        ["AddRecord",drillTable,4,{Region:"East",State:"Open",Label:"D"}]
+      ]);
+      const drillPage=(await callTool(bridge.baseUrl,"grist_add_ui",{
+        action:"ensure_page",documentId:docId,tableId:drillTable,name:"Native drill-down qualification"
+      }) as {page:{id:number}}).page.id;
+      const addDrillWidget=async(groupByColumnIds?:string[])=>await callTool(bridge.baseUrl,"grist_add_ui",{
+        action:"ensure_widget",documentId:docId,pageId:drillPage,tableId:drillTable,type:"record",
+        ...(groupByColumnIds===undefined?{}:{groupByColumnIds})
+      }) as {widget:{id:number};summary?:{summaryTableId:string}};
+      const drillDetail=(await addDrillWidget()).widget.id,drillSummary=await addDrillWidget(["Region","State"]);
+      const drillSource=drillSummary.widget.id,summaryTable=drillSummary.summary?.summaryTableId;
+      assertThat(Number.isSafeInteger(drillPage)&&Number.isSafeInteger(drillDetail)&&
+        Number.isSafeInteger(drillSource)&&drillDetail!==drillSource&&typeof summaryTable==="string",
+        "native_drill_identity_missing");
+      const drillRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+drillTable+"/records");
+      const drillBefore=await drillRows();
+      const groups=(await gristApi(baseUrl,ownerKey,docPath+"/tables/"+encodeURIComponent(summaryTable)+"/records") as MetaRecords).records;
+      const selectGroupId=(region:string,state:string)=>{
+        const matches=groups.filter(row=>row.fields.Region===region&&row.fields.State===state);
+        assertThat(matches.length===1&&Number.isSafeInteger(matches[0]?.id),"native_drill_group_missing");
+        return matches[0]!.id;
+      };
+      const linkDrill=(selectBy:{sourceWidgetId:number}|null)=>callTool(bridge.baseUrl,"grist_change_ui",{
+        action:"update_widget",documentId:docId,pageId:drillPage,widgetId:drillDetail,update:{selectBy}
+      });
+      const drillUrl=new URL("/o/"+encodeURIComponent(org.domain||"docs")+"/doc/"+encodeURIComponent(docId)+"/p/"+drillPage,baseUrl);
+      const drillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
+      const nativeDrillViews=`
+        const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
+        if(location.origin!==arguments[0]||!path.includes(arguments[1])||
+          path.at(-2)!=="p"||path.at(-1)!==String(arguments[2])||
+          model?.currentDocId.get()!==arguments[3]||model.user.get()?.Email!==arguments[4]||
+          model.isReadonly.get())return null;
+        const sections=model.gristDoc.get()?.docModel.viewSections;
+        const grid=(id,table)=>{
+          const s=sections?.getRowModel(id),v=s?.viewInstance();
+          return s?.id()===id&&s.parentId()===arguments[2]&&s.parentKey()==="record"&&
+            s.table().tableId()===table&&v?.viewPane?.isConnected&&v.viewPane.getClientRects().length&&
+            Number.isSafeInteger(v.viewData?.peekLength)?v:null;
+        };
+        const src=grid(arguments[5],arguments[7]),dst=grid(arguments[6],arguments[8]);
+        if(!src||!dst)return null;
+      `;
+      const observeDrill=async(selected:number|null,expected:number[])=>{
+        let stable=0,last:unknown;
+        for(let attempt=0;attempt<80;attempt++){
+          last=await execute(nativeDrillViews+`
+            const ids=Array.from({length:dst.viewData.peekLength},(_,i)=>dst.viewData.getRowId(i)).filter(id=>id!=="new");
+            if(ids.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(ids).size!==ids.length)return null;
+            return {selected:arguments[9]===null?null:src.cursor.getCursorPos().rowId,ids:ids.sort((a,b)=>a-b)};
+          `,[...drillArgs,selected]).catch(()=>undefined);
+          stable=isDeepStrictEqual(last,{selected,ids:expected})?stable+1:0;
+          if(stable>=2){
+            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",selected,status:"PASS"}));
+            return;
+          }
+          await delay(250);
+        }
+        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",selected,status:last?"FAIL":"UNKNOWN",observed:last}));
+        throw Error("native_drill_rows_mismatch");
+      };
+      const selectDrill=async(id:number,expected:number[])=>{
+        let last:unknown;
+        for(let attempt=0;attempt<60;attempt++){
+          last=await execute(nativeDrillViews+`
+            const index=src.viewData.getRowIndex(arguments[9]);
+            if(!Number.isSafeInteger(index)||index<0||src.viewData.getRowId(index)!==arguments[9])
+              return {ready:false,reason:"source_row_missing"};
+            // Cursor.setCursorPos is Grist's actual selection mechanism.
+            // It updates activeRowId and its native linking observers.
+            const accepted=src.cursor.setCursorPos({rowId:arguments[9],fieldIndex:0});
+            return {accepted,selected:src.cursor.getCursorPos().rowId,active:src.viewSection.activeRowId()};
+          `,[...drillArgs,id]).catch(()=>undefined);
+          if(isDeepStrictEqual(last,{accepted:true,selected:id,active:id})){
+            await observeDrill(id,expected);
+            return;
+          }
+          await delay(250);
+        }
+        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",
+          selected:id,status:"UNKNOWN",stage:"native_cursor_unconfirmed",observed:last}));
+        throw Error("native_drill_selection_unconfirmed");
+      };
+      await linkDrill({sourceWidgetId:drillSource});
+      await navigate(driverBase,sessionId,drillUrl.toString());
+      await selectDrill(selectGroupId("West","Open"),[1,2]);
+      await selectDrill(selectGroupId("West","Closed"),[3]);
+      await selectDrill(selectGroupId("East","Open"),[4]);
+      await linkDrill(null);
+      await navigate(driverBase,sessionId,drillUrl.toString());
+      await observeDrill(null,[1,2,3,4]);
+      assertThat(isDeepStrictEqual(await drillRows(),drillBefore),"native_drill_changed_source_records");
+
       for (const column of ["Single", "Multiple"]) {
         await qualify(column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);
         await qualify(column + "-second-context", column, contexts[1]!, [markers[1]!, markers[2]!]);

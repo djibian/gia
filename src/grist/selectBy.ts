@@ -252,14 +252,17 @@ function selectByGraphValidator(context: DocumentUiContext) {
   };
 }
 
-export function directSelectByValidator(context: DocumentUiContext) {
+export function directSelectByValidator(context: DocumentUiContext,summaryPairs?:ReadonlyMap<number,number>) {
   const assertGraphSafe = selectByGraphValidator(context);
   return (source: GristPageWidget, target: GristPageWidget, allowTrustedCustom = false,
     allowTrustedCustomCursorPair = false): void => {
     assertGraphSafe(source, target, allowTrustedCustom, true, allowTrustedCustomCursorPair);
     if (source.tableRef !== target.tableRef || source.tableId !== target.tableId) {
+      if (!allowTrustedCustom && source.type==="record" && target.type==="record" &&
+          source.tableId!==undefined && target.tableId!==undefined &&
+          summaryPairs?.get(source.tableRef)===target.tableRef) return;
       throw new Error(
-        "This tranche only allows direct select-by between widgets backed by the same Grist table."
+        "Direct select-by requires the same Grist table or a verified native summary drill-down."
       );
     }
   };
@@ -270,9 +273,10 @@ export function assertDirectSelectByAllowed(
   source: GristPageWidget,
   target: GristPageWidget,
   allowTrustedCustom = false,
-  allowTrustedCustomCursorPair = false
+  allowTrustedCustomCursorPair = false,
+  summaryPairs?:ReadonlyMap<number,number>
 ): void {
-  directSelectByValidator(context)(source, target, allowTrustedCustom, allowTrustedCustomCursorPair);
+  directSelectByValidator(context,summaryPairs)(source, target, allowTrustedCustom, allowTrustedCustomCursorPair);
 }
 
 export function discoverColumnSelectByOptions(

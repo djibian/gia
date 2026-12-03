@@ -455,7 +455,8 @@ export class DocumentUiService {
     context: DocumentUiContext,
     pageId: number,
     expandedTableResponse?: unknown,
-    sectionFields?: unknown
+    sectionFields?: unknown,
+    summaryPairs?:ReadonlyMap<number,number>
   ): unknown {
     const page = context.pages.find((candidate) => candidate.id === pageId);
     if (!page) {
@@ -465,7 +466,7 @@ export class DocumentUiService {
       );
     }
     const { widgets } = page;
-    const assertAllowed = directSelectByValidator(context);
+    const assertAllowed = directSelectByValidator(context,summaryPairs);
     let remainingOptions = 1000;
     let remainingCandidates = 10000;
     let remainingColumnOptions = 1000;

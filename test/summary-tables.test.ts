@@ -6,7 +6,8 @@ import {
   findSummaryTableRef,
   resolveSummaryCreationPlan,
   verifySummaryCreation,
-  withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership
+  withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership,
+  hasSummaryDrillDownCandidate, summaryDrillDownPairs
 } from "../src/grist/summaryTables.js";
 
 const metadata = {
@@ -94,6 +95,27 @@ test("native hidden grouping cannot be mistaken for a grand total", () => {
   assert.throws(() => withNativeSummaryColumns(visible, {
     records: [...records, { id: 34, fields: { colId: "", parentId: 0 } }]
   }, 20), /incomplete or ambiguous/);
+});
+
+test("summary drill-down requires visible scalar group provenance, not inferred names or hidden keys",()=>{
+  const records=metadata.tables.flatMap(table=>table.columns.map(column=>({
+    id:column.fields.colRef,fields:{summarySourceCol:0,...column.fields,parentId:table.fields.tableRef,colId:column.id}
+  })));
+  const complete=withNativeSummaryColumns(metadata,{records},100);
+  assert(hasSummaryDrillDownCandidate(metadata,[2,4]));
+  assert(!hasSummaryDrillDownCandidate(metadata,[2]));
+  assert.deepEqual([...summaryDrillDownPairs(metadata,complete)],[[4,2]]);
+  const hidden=withNativeSummaryColumns(metadata,{records:[...records,
+    {id:34,fields:{parentId:4,colId:"gristHelper_Key",summarySourceCol:13}}]},100);
+  assert.deepEqual([...summaryDrillDownPairs(metadata,hidden)],[]);
+  const opaque=structuredClone(metadata);
+  opaque.tables[0]!.columns[0]!.fields.type="Attachments";
+  opaque.tables[1]!.columns[0]!.fields.type="Attachments";
+  assert.deepEqual([...summaryDrillDownPairs(opaque,complete)],[]);
+  const mismatched=structuredClone(metadata);
+  mismatched.tables[1]!.columns[0]!.fields.type="Numeric";
+  assert.deepEqual([...summaryDrillDownPairs(mismatched,complete)],[]);
+  assert.throws(()=>summaryDrillDownPairs({tables:[...metadata.tables,metadata.tables[0]]},complete),/ambiguous/);
 });
 
 test("native summary grouping identifies the canonical group without exposing internal references",()=>{
