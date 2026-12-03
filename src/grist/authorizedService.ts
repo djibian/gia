@@ -58,7 +58,7 @@ import {
   type CustomWidgetSettingsUpdateInput
 } from "./customWidgetSettingsUpdate.js";
 import {
-  resolveGridOptionsUpdate, inspectFrozenColumns,
+  resolveGridOptionsUpdate, inspectFrozenColumns, inspectGridRowHeight,
   type GridOptionsUpdateInput
 } from "./gridOptions.js";
 import {
@@ -1840,8 +1840,10 @@ export class AuthorizedGristService {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
     const frozenIntent=update.gridOptions?.frozenColumnIds!==undefined;
-    if(frozenIntent&&Object.entries(update).some(([key,value])=>key!=="gridOptions"&&value!==undefined))
-      throw Error("Frozen columns require a standalone gridOptions update.");
+    const rowHeightIntent=update.gridOptions?.rowHeight!==undefined;
+    const verifiedGridIntent=frozenIntent||rowHeightIntent;
+    if(verifiedGridIntent&&Object.entries(update).some(([key,value])=>key!=="gridOptions"&&value!==undefined))
+      throw Error("Frozen columns and row height require a standalone gridOptions update.");
     const grantsWidgetData = update.customWidgetSettings?.access !== undefined &&
       update.customWidgetSettings.access !== "none";
     const trustedSourceKey = update.selectBy?.trustedSourceKey;
@@ -1870,7 +1872,7 @@ export class AuthorizedGristService {
           update.sort !== undefined ||
           update.customWidgetSettings !== undefined ||
           update.calendarConfig !== undefined ||
-          chartIntention !== undefined || frozenIntent ||
+          chartIntention !== undefined || verifiedGridIntent ||
           update.visibleFields !== undefined ||
           update.cardLayout !== undefined ||
           update.filters !== undefined
@@ -1878,7 +1880,7 @@ export class AuthorizedGristService {
       const before = await this.loadDocumentUi(
         id,
         tableResponse,
-        update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || frozenIntent,
+        update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent,
         update.filters !== undefined
       );
       assertCompleteUiSnapshot(before);
@@ -1983,7 +1985,7 @@ export class AuthorizedGristService {
           frozenIntent?{tables:tableResponse,fields:before[SECTION_FIELDS_METADATA]}:undefined
         );
       }
-      const frozenChanged=frozenIntent&&!sameJsonValue(target.options,expectedOptions?.options);
+      const gridChanged=verifiedGridIntent&&!sameJsonValue(target.options??{},expectedOptions?.options);
       if (expectedOptions !== undefined && expectedChart?.optionsChanged!==false) {
         adapterUpdate.optionsJson = expectedOptions.optionsJson;
       }
@@ -2121,21 +2123,21 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||frozenIntent) {
+      if(expectedChart||verifiedGridIntent) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
         const fresh=await this.loadDocumentUi(id,freshTables,true,false);
         assertCompleteUiSnapshot(fresh);
         const current=fresh.pages.find(candidate=>candidate.id===pageId)?.widgets.find(candidate=>candidate.id===widgetId);
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
           !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])) {
-          throw new Error(frozenIntent?"Native frozen-column configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          throw new Error(verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       try {
-        if(expectedChartAppearance?.changed!==false&&(!frozenIntent||frozenChanged))
+        if(expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged))
           await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate);
       } catch(error) {
-        if(expectedChart||summaryLinkState||frozenIntent)throw new UiWriteVerificationError("update_page_widget",
+        if(expectedChart||summaryLinkState||verifiedGridIntent)throw new UiWriteVerificationError("update_page_widget",
           "Native widget configuration effect may be uncertain; inspect before retry.");
         throw error;
       }
@@ -2143,7 +2145,7 @@ export class AuthorizedGristService {
         const afterTableResponse =
           update.customWidgetSettings !== undefined ||
           update.calendarConfig !== undefined ||
-          chartIntention !== undefined || frozenIntent ||
+          chartIntention !== undefined || verifiedGridIntent ||
           update.visibleFields !== undefined ||
           update.cardLayout !== undefined ||
           update.filters !== undefined
@@ -2152,7 +2154,7 @@ export class AuthorizedGristService {
         const after = await this.loadDocumentUi(
           id,
           afterTableResponse,
-          update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || frozenIntent,
+          update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent,
           update.filters !== undefined
         );
         assertCompleteUiSnapshot(after);
@@ -2217,14 +2219,16 @@ export class AuthorizedGristService {
           );
         }
         const frozenColumns=frozenIntent?inspectFrozenColumns(widget,{tables:afterTableResponse,fields:after[SECTION_FIELDS_METADATA]}):undefined;
-        if(frozenIntent){
+        const gridRowHeight=rowHeightIntent?inspectGridRowHeight(widget):undefined;
+        if(verifiedGridIntent){
           const withoutOptions=(w:GristPageWidget)=>({...w,options:undefined,gridOptions:undefined,gridOptionsNormalizationIncomplete:undefined});
-          if(!frozenColumns||frozenColumns.status!=="observed"||frozenColumns.clamped||
-              !isDeepStrictEqual(frozenColumns.columnIds,update.gridOptions?.frozenColumnIds)||
+          if((frozenIntent&&(!frozenColumns||frozenColumns.status!=="observed"||frozenColumns.clamped||
+              !isDeepStrictEqual(frozenColumns.columnIds,update.gridOptions?.frozenColumnIds)))||
+              (rowHeightIntent&&!isDeepStrictEqual(gridRowHeight,{status:"observed",...update.gridOptions?.rowHeight}))||
               !isDeepStrictEqual(afterTableResponse,tableResponse)||
               !isDeepStrictEqual(after[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
               !isDeepStrictEqual(withoutOptions(widget),withoutOptions(target)))
-            throw Error("Native frozen columns did not preserve fields, schema or untargeted widget state.");
+            throw Error("Native verified grid configuration did not preserve fields, schema or untargeted widget state.");
         }
         if(expectedChart&&(widget.type!==target.type||widget.tableId!==target.tableId||
           widget.tableRef!==target.tableRef||widget.chartType!==target.chartType)) {
@@ -2291,8 +2295,10 @@ export class AuthorizedGristService {
           throw new Error(`Updated widget ${widgetId} did not match the requested select-by link on re-read.`);
         }
         return { documentId: id, pageId,
-          widget: {...projectPublicWidget(widget),...(frozenColumns?{frozenColumns}:{})},
-          ...(frozenIntent?{changed:frozenChanged,persistedFrozenColumnsVerified:true,nativeRenderingQualified:false}:{}),
+          widget: {...projectPublicWidget(widget),...(frozenColumns?{frozenColumns}:{}),...(gridRowHeight?{gridRowHeight}:{})},
+          ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
+          ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
+          ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),
           ...(expectedChartConfig?{changed:expectedChartConfig.changed,persistedChartConfigVerified:true,nativeRenderingQualified:false}:{}),
           ...(expectedChartAppearance?{changed:expectedChartAppearance.changed,persistedChartAppearanceVerified:true,nativeRenderingQualified:false}:{}) };
       } catch (error) {
