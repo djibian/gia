@@ -324,7 +324,8 @@ export function hasSummaryDrillDownCandidate(visible:unknown,gridTableRefs:reado
 }
 
 /** Native main-node link: reuse the proven summary identity, then require
- * exact visible scalar keys on both sides, with the original native refs.
+ * exact visible keys on both sides, including native list flattening,
+ * with the original native refs.
  * The native client, not Gia, evaluates selection.
  */
 export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<number,number> {
@@ -332,6 +333,17 @@ export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<numb
   if(new Set(all.map(tableId)).size!==all.length||new Set(all.map(tableRef)).size!==all.length||
       all.some(table=>!tableId(table)||!tableRef(table))) throw Error("Native summary identity ambiguous.");
   const pairs=new Map<number,number>();
+  // Grist flattens ChoiceList -> Choice and RefList:T -> Ref:T for group keys.
+  // Never infer a referenced table from a matching label or an opaque type.
+  const keyType=(type:unknown):string|undefined=>{
+    if(typeof type!=="string")return undefined;
+    if(/^(?:Text|Choice|Int|Numeric|Bool|Date)$/.test(type)||/^DateTime:[^:]+$/.test(type))return type;
+    if(type==="ChoiceList")return "Choice";
+    const targetId=/^Ref(?:List)?:(.+)$/.exec(type)?.[1];
+    if(!targetId||!PUBLIC_FORMULA_COLUMN_ID.test(targetId))return undefined;
+    const target=findTableById(all,targetId);
+    return target&&record(target.fields)?.summarySourceTable===0?"Ref:"+targetId:undefined;
+  };
   for(const summary of all){
     if(!positiveInteger(record(summary.fields)?.summarySourceTable))continue;
     try{
@@ -345,8 +357,8 @@ export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<numb
       if(group.groupByColumnIds.every(id=>{
         const a=record((source.columns as JsonRecord[]).find(col=>col.id===id)?.fields);
         const b=record((summary.columns as JsonRecord[]).find(col=>col.id===id)?.fields);
-        return typeof a?.type==="string"&&(/^(?:Text|Choice|Int|Numeric|Bool|Date)$/.test(a.type)||/^DateTime:[^:]+$/.test(a.type))&&
-          a.type===b?.type&&b?.summarySourceCol===sourceRefs.get(id)&&
+        const expectedType=keyType(a?.type);
+        return expectedType!==undefined&&expectedType===b?.type&&b?.summarySourceCol===sourceRefs.get(id)&&
           nativeKeys.some(col=>col.id===id&&record(col.fields)?.colRef===summaryRefs.get(id)&&
             record(col.fields)?.summarySourceCol===sourceRefs.get(id));
       }))pairs.set(tableRef(summary)!,tableRef(source)!);
