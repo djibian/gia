@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   normalizeGridOptions,
-  resolveGridOptionsUpdate
+  resolveGridOptionsUpdate, inspectFrozenColumns
 } from "../src/grist/gridOptions.js";
 
 const tableWidget = {
@@ -105,4 +105,29 @@ test("allows an absent options object but refuses malformed current options and 
     () => resolveGridOptionsUpdate({ id: 21, type: "chart", options: {} }, { zebraStripes: true }),
     /not a table widget/
   );
+});
+
+test("frozen prefix follows native field order, clamp and stable visible identity",()=>{
+  const widget={...tableWidget,tableRef:2,tableId:"People"};
+  const tables={tables:[{id:"People",fields:{tableRef:2},columns:["A","B","C"].map((id,i)=>({id,fields:{colRef:11+i}}))}]};
+  const fields={records:[{id:31,fields:{parentId:21,colRef:13,parentPos:3,width:100}},
+    {id:32,fields:{parentId:21,colRef:11,parentPos:1,width:100}},
+    {id:33,fields:{parentId:21,colRef:12,parentPos:2,width:100}}]};
+  const metadata={tables,fields};
+  assert.deepEqual(inspectFrozenColumns(widget,metadata),{status:"observed",columnIds:[],clamped:false});
+  const options=resolveGridOptionsUpdate(widget,{frozenColumnIds:["A","B"]},metadata).options;
+  assert.deepEqual(options,{...widget.options,numFrozen:2});
+  assert.deepEqual(inspectFrozenColumns({...widget,options},metadata),{status:"observed",columnIds:["A","B"],clamped:false});
+  assert.deepEqual(inspectFrozenColumns({...widget,options:{numFrozen:9}},metadata),{status:"observed",columnIds:["A","B"],clamped:true});
+  assert.deepEqual(resolveGridOptionsUpdate({...widget,options},{frozenColumnIds:[]},metadata).options,{...widget.options,numFrozen:0});
+  assert.deepEqual(resolveGridOptionsUpdate(widget,{frozenColumnIds:[]},metadata).options,widget.options);
+  for(const frozenColumnIds of [["B"],["A","A"],["A","C"],["A","B","C"],["Missing"]])
+    assert.throws(()=>resolveGridOptionsUpdate(widget,{frozenColumnIds},metadata),/exact leading/);
+  const tied=structuredClone(fields);
+  tied.records[0]!.fields.parentPos=2;
+  for(const invalid of [undefined,{tables,fields:tied},{tables,fields:{records:[...fields.records,{id:99,fields:{parentId:21,colRef:99,parentPos:4}}]}}]){
+    assert.deepEqual(inspectFrozenColumns(widget,invalid),{status:"incomplete"});
+    assert.throws(()=>resolveGridOptionsUpdate(widget,{frozenColumnIds:[]},invalid));
+  }
+  assert.deepEqual(inspectFrozenColumns({...widget,options:{numFrozen:"2"}},metadata),{status:"incomplete"});
 });
