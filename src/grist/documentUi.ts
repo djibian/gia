@@ -12,7 +12,7 @@ import {
   type NormalizedCustomWidgetSettings
 } from "./customWidgetSettings.js";
 import {
-  normalizeGridOptions,
+  normalizeGridOptions, inspectFrozenColumns,
   type NormalizedGridOptions
 } from "./gridOptions.js";
 import {
@@ -536,6 +536,8 @@ export class DocumentUiService {
         return {
           ...projectPublicWidget(target),
           ...(target.type === "record" && expandedTableResponse !== undefined ? {
+            frozenColumns: inspectFrozenColumns(target,context.metadataSnapshotIncomplete?undefined:
+              {tables:expandedTableResponse,fields:sectionFields}),
             referenceDropdowns: context.metadataSnapshotIncomplete ? { status: "incomplete", fields: [] } :
               inspectGridDropdowns(target, expandedTableResponse, sectionFields, dropdownBudget)
           } : {}),
