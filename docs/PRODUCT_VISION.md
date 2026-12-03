@@ -70,6 +70,10 @@ existing direct widget links to connect a summary grid to its ordinary source
 grid or a strictly finer summary of that source, with disposable native
 cursor/row-selection regression; persisted
 configuration alone is not interactive filtering or effective access evidence.
+Native grid frozen columns expose the current stable visible prefix and bounded
+differential configuration via native grid options, preserving field identities,
+order and other options; disposable browser tests observe the native frozen
+field model, not production scroll behavior.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

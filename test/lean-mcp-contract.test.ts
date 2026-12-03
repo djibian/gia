@@ -1212,3 +1212,15 @@ test("summary qualification uses closed bounded pairs and public summary identit
     {...request,pairs:[{sourceRecordId:1,targetRecordId:2,hidden:true}]}])
     assert.throws(()=>inspect.options.inputSchema!.parse(bad));
 });
+
+test("frozen grid prefix is an explicit standalone stable-ID intention",()=>{
+  const write=capture({}).find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{gridOptions:{frozenColumnIds:["A","B"]}}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  assert.doesNotThrow(()=>write.options.inputSchema!.parse({...request,update:{gridOptions:{frozenColumnIds:[]}}}));
+  for(const update of [{gridOptions:{numFrozen:2}},{gridOptions:{frozenColumnIds:["A","A"]}},
+    {gridOptions:{frozenColumnIds:["gristHelper_Private"]}},{...request.update,visibleFields:[]},
+    {...request.update,sort:[]}])
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
+});

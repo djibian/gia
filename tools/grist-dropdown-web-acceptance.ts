@@ -357,6 +357,67 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
     try {
       await login(ownerEmail, "Dropdown Owner");
 
+      // The native GridView frozenMap drives its frozen CSS and width.
+      // Observe the actual model, not a local count-only implementation.
+      {
+        const pageId=Number(section.fields.parentId);
+        const frozenFieldsBefore=await readMeta("_grist_Views_section_field");
+        const frozenRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+tableId+"/records");
+        const frozenRowsBefore=await frozenRows();
+        const patchFrozen=(frozenColumnIds:string[])=>callTool(bridge.baseUrl,"grist_change_ui",{
+          action:"update_widget",documentId:docId,pageId,widgetId:section.id,update:{gridOptions:{frozenColumnIds}}
+        }) as Promise<{changed:boolean;persistedFrozenColumnsVerified:boolean;widget:{frozenColumns:unknown}}>;
+        const inspectFrozen=async()=>{
+          const result=await callTool(bridge.baseUrl,"grist_inspect",{action:"page_widgets",documentId:docId,pageId}) as
+            {widgets:Array<{id:number;frozenColumns:unknown}>};
+          return result.widgets.find(w=>w.id===section.id)?.frozenColumns;
+        };
+        const observeFrozen=async(expected:string[])=>{
+          await navigate(driverBase,sessionId,gridUrl.toString());
+          let stable=0,last:unknown;
+          for(let attempt=0;attempt<60;attempt++){
+            last=await execute(`
+              const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
+              if(location.origin!==arguments[0]||!path.includes(arguments[1])||
+                path.at(-2)!=="p"||path.at(-1)!==String(arguments[2])||
+                model?.currentDocId.get()!==arguments[3]||model.user.get()?.Email!==arguments[4]||
+                model.isReadonly.get())return null;
+              const s=model.gristDoc.get()?.docModel.viewSections.getRowModel(arguments[5]),v=s?.viewInstance();
+              if(s?.id()!==arguments[5]||s.parentId()!==arguments[2]||s.parentKey()!=="record"||
+                s.table().tableId()!==arguments[6]||!v?.viewPane?.isConnected||!v.viewPane.getClientRects().length||
+                typeof v.frozenWidth!=="function"||!v.frozenMap)return null;
+              const fields=s.viewFields().all();
+              const flags=fields.map((f,i)=>v.frozenMap.at(i)?.());
+              if(flags.some(flag=>typeof flag!=="boolean"))return null;
+              return {all:fields.map(f=>f.colId()),frozen:fields.filter((f,i)=>flags[i]).map(f=>f.colId()),
+                count:s.numFrozen(),positiveWidth:v.frozenWidth()>0};
+            `,[gridUrl.origin,routeId,pageId,docId,ownerEmail,section.id,tableId]).catch(()=>undefined);
+            stable=isDeepStrictEqual(last,{all:["Context","Eligible","Single","Multiple"],frozen:expected,
+              count:expected.length,positiveWidth:expected.length>0})?stable+1:0;
+            if(stable>=2){
+              console.log(JSON.stringify({version,surface:"web",scope:"native_grid_frozen_prefix",count:expected.length,status:"PASS"}));
+              return;
+            }
+            await delay(250);
+          }
+          console.log(JSON.stringify({version,surface:"web",scope:"native_grid_frozen_prefix",count:expected.length,status:last?"FAIL":"UNKNOWN",observed:last}));
+          throw Error("native_grid_frozen_prefix_mismatch");
+        };
+        const initial=await patchFrozen(["Context","Eligible"]);
+        assertThat(initial.changed&&initial.persistedFrozenColumnsVerified&&
+          isDeepStrictEqual(initial.widget.frozenColumns,{status:"observed",columnIds:["Context","Eligible"],clamped:false})&&
+          isDeepStrictEqual(await inspectFrozen(),initial.widget.frozenColumns),"native_frozen_persistence_wrong");
+        const replay=await patchFrozen(["Context","Eligible"]);
+        assertThat(!replay.changed&&replay.persistedFrozenColumnsVerified,"native_frozen_replay_wrong");
+        await observeFrozen(["Context","Eligible"]);
+        const clear=await patchFrozen([]);
+        assertThat(clear.changed&&clear.persistedFrozenColumnsVerified&&
+          isDeepStrictEqual(await inspectFrozen(),{status:"observed",columnIds:[],clamped:false}),"native_frozen_clear_wrong");
+        await observeFrozen([]);
+        assertThat(isDeepStrictEqual(await readMeta("_grist_Views_section_field"),frozenFieldsBefore)&&
+          isDeepStrictEqual(await frozenRows(),frozenRowsBefore),"native_frozen_changed_fields_or_rows");
+      }
+
       // Reuse the same disposable grid, authenticated browser and bridge for a
       // separate native base-presentation oracle. Only two synthetic cells and
       // their header are observed; no production browser channel is introduced.

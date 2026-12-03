@@ -414,6 +414,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "A page layout accounts for each current widget exactly once in root or collapsedWidgetIds. A Card/Card List layout places every current visible field exactly once. Update visibleFields and cardLayout separately (visible fields first). Hidden fields/filters are UI, not ACLs.",
       "chartConfig alone configures bar/line/area (1–12 series, optional split), unsplit pie/donut (xColumnId is category, 0 series counts occurrences or 1 numeric series), unsplit scatter (required labelColumnId, numeric X, 1–12 numeric Y series). Full distinct stable roles on current table; omitted split clears it. No regrouping, error-bar reinterpretation, protected field deletion or rendering claim.",
       "chartAppearance alone patches applicable persisted options: orientation h/v, invertYAxis/logYAxis on bar/line/area/scatter; stacked on bar/line; lineMarkers/lineConnectGaps on line; donutHoleSize 0..0.99, showTotal, textSize 1..96 on donut. Boolean flags; null removes an override. Preserves every field and unrelated option, including protected roles. No rendering claim.",
+      "gridOptions.frozenColumnIds is the exact current ordered leading visible stable column IDs, leaving one unfrozen field when present; [] clears. Use a standalone gridOptions update after any field reorder. page_widgets.frozenColumns reports the native count-derived prefix and whether clamped, or incomplete. Preserves field metadata and unrelated options; replay is a no-op, not rendering or ACL proof.",
       "calendarConfig applies to a calendar widget and uses stable IDs on its table: Date/DateTime start/end, Bool all-day, Text/Any title, Choice/ChoiceList/Any type.",
       "calendarConfig replaces the mapping set. Omitting endDateColumnId, allDayColumnId or typeColumnId clears that mapping. Carry forward each optional mapping you want to keep. Other widget settings are preserved.",
       "customWidgetSettings.optionsPatch changes only bounded inert option keys on an already identified custom widget. It cannot install widgets, set URLs or authorize full access; other settings stay intact.",
@@ -426,6 +427,10 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "A trusted custom select-by source requires a standalone update_widget with selectBy:{sourceWidgetId,trustedSourceKey}, a matching active approved widget opted in with allowSelectBy:true, and native Owner proof. An operator-audited allowReciprocalCursor:true entry may close one same-table direct pair with a native widget; create the ordinary-to-custom edge first. This verifies persisted metadata, not remote cursor behavior."
     ],
     examples: [
+      { purpose: "Freeze the first two visible grid columns", arguments: {
+        action: "update_widget", documentId: "synthetic-doc", pageId: 1, widgetId: 2,
+        update: { gridOptions: { frozenColumnIds: ["Name", "Status"] } }
+      } },
       { purpose: "Link a detail grid to an advertised native summary grid", arguments: {
         action: "update_widget", documentId: "synthetic-doc", pageId: 1, widgetId: 2,
         update: { selectBy: { sourceWidgetId: 3 } }

@@ -461,3 +461,10 @@ Only requested pairs and classifications are exposed; unrelated IDs, raw
 cells and native errors remain internal. Metadata stability does not establish
 atomicity or effective access in another context. No regrouping, detachment,
 arbitrary group formula evaluation or additional write authority is introduced.
+
+Native grid frozen-prefix updates use existing UI schema-write authority and
+bounded grid options, not access grants. Complete unambiguous public visible
+field provenance is required for the stable ordered prefix. Preflight and
+readback compare native schema and field metadata and preserve untargeted
+widget state. No raw field IDs or arbitrary option payloads are added. Freezing
+is positional presentation state, not confidentiality or atomic CAS.

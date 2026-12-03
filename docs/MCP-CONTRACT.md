@@ -1502,6 +1502,26 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   tests observe native orientation, stacking, Y-axis log/reversal, line markers
   and gap connection, donut hole and total annotation without exposing a
   production renderer.
+- Native grid frozen columns: `page_widgets.widgets[].frozenColumns` reports
+  `{status:"observed",columnIds,clamped}` from the persisted nonnegative integer
+  count and complete ordered public visible field identities, or
+  `{status:"incomplete"}` if provenance or options are unavailable/invalid.
+  Grist clamps the count to at most the number of fields minus one (minimum
+  zero); clamped identifies a stale persisted count. No raw count or field
+  refs are exposed by this projection. In a standalone `update_widget`
+  with `update:{gridOptions:{frozenColumnIds:[...]}}`, supply the exact
+  current leading visible column IDs in order (0–199); [] clears.
+  Set field order separately before freezing. Other grid display flags
+  may be patched in the same gridOptions object. The existing schema-write
+  boundary applies. Missing/malformed metadata, non-prefix requests and
+  freezing every field are refused. Native schema/field and option preflight,
+  exact preservation and stable prefix readback yield
+  `changed`, `persistedFrozenColumnsVerified:true` and
+  `nativeRenderingQualified:false`. Exact replay is a no-op; not atomic CAS.
+  Later field reorders change the native positional prefix; no automatic
+  retention of column identity. Disposable browser tests observe the native
+  GridView frozen field map and width before and after clearing, not physical
+  scroll behavior or access control.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
 - Card/Card List layout is a complete tree over current visible fields, bounded
