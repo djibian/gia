@@ -4,7 +4,16 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native navigation between aggregation levels
+
+- Use the existing complete native grouping proofs and direct-link validator
+  to connect a native grid to a strictly finer summary of the same ordinary
+  source. Retain the current authorization, bounds and preservation checks.
+- Qualify actual native selection for scalar and flattened list/reference
+  keys, including composition with a detail-grid link, and refuse reverse,
+  incomparable, equal, unrelated and unverified groupings.
+- Absorb the supported semantics into the existing contract and remove this
+  selection before integration, after qualification and independent review.
 
 ## Deferred work
 

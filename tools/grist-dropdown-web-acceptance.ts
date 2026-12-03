@@ -611,7 +611,8 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         action:"update_widget",documentId:docId,pageId:drillPage,widgetId,update:{selectBy}
       });
       const drillUrl=new URL("/o/"+encodeURIComponent(org.domain||"docs")+"/doc/"+encodeURIComponent(docId)+"/p/"+drillPage,baseUrl);
-      let drillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
+      const ordinaryDrillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
+      let drillArgs=ordinaryDrillArgs;
       let drillTarget="ordinary";
       const nativeDrillViews=`
         const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
@@ -704,6 +705,24 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         const matches=coarseRows.filter(row=>row.fields[fixture.key]===value);
         assertThat(matches.length===1,"native_drill_coarse_group_missing");
         await selectDrill(matches[0]!.id,expected.sort((a,b)=>a-b));
+      }
+      if(fixture.key==="State"){
+        // Compose both native links, retaining the upper selection while moving
+        // the cursor in the finer summary. No reconstruction of a filter.
+        const levelArgs=drillArgs;
+        await linkDrill({sourceWidgetId:drillSource});
+        await navigate(driverBase,sessionId,drillUrl.toString());
+        const open=coarseRows.find(row=>row.fields.State==="Open");
+        assertThat(open&&expectedByKey.has("Open"),"native_drill_chain_group_missing");
+        await selectDrill(open.id,expectedByKey.get("Open")!);
+        drillArgs=ordinaryDrillArgs;
+        drillTarget="chained_ordinary";
+        await selectDrill(selectGroupId("West","Open"),[1,2]);
+        await selectDrill(selectGroupId("East","Open"),[4]);
+        drillArgs=levelArgs;
+        drillTarget="summary";
+        await observeDrill(open.id,expectedByKey.get("Open")!);
+        await linkDrill(null);
       }
       await linkDrill(null,drillSource);
       await navigate(driverBase,sessionId,drillUrl.toString());

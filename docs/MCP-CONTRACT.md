@@ -1543,8 +1543,9 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   and page preflight and preservation readback. Replay is a no-op; null clears.
   Disposable browser regression checks native cursor selection of composite
   scalar, ChoiceList, RefList and Ref groups, including overlapping memberships
-  and blank list/reference keys, finer summary selection, and unfiltered rows
-  after clearing. Runtime MCP verifies persisted configuration only; no local
+  and blank list/reference keys, finer summary selection, composition with a
+  detail-grid link, and unfiltered rows after clearing. Runtime MCP verifies
+  persisted configuration only; no local
   filter evaluation, atomic CAS, browser channel or effective access claim.
   A native record selector may also filter a native summary grid by one
   explicit group-by column whose source and generated column both have the

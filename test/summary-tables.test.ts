@@ -190,6 +190,10 @@ test("summary levels require the same verified source and a strict complete grou
   add("Orders_summary_Amount",7,[{id:"Amount",fields:{colRef:71,type:"Numeric",summarySourceCol:13}}]);
   add("Orders_summary",8,[{id:"count",fields:{colRef:81,type:"Int",summarySourceCol:0}}]);
   add("Orders_summary_Equal",9,[{id:"Region",fields:{colRef:91,type:"Text",summarySourceCol:11}}]);
+  add("Other",10,[{id:"Region",fields:{colRef:101,type:"Text",summarySourceCol:0}},
+    {id:"Status",fields:{colRef:102,type:"Choice",summarySourceCol:0}}],0);
+  add("Other_summary_Region_Status",11,[{id:"Region",fields:{colRef:111,type:"Text",summarySourceCol:101}},
+    {id:"Status",fields:{colRef:112,type:"Choice",summarySourceCol:102}}],10);
   const complete=()=>{
     const records=visible.tables.flatMap(table=>table.columns.map(column=>({
       id:column.fields.colRef,fields:{summarySourceCol:0,...column.fields,parentId:table.fields.tableRef,colId:column.id}
@@ -199,8 +203,8 @@ test("summary levels require the same verified source and a strict complete grou
   assert(hasSummaryDrillDownCandidate(visible,[4,5]));
   assert(!hasSummaryDrillDownCandidate(visible,[5]));
   const groups=summaryDrillDownGroups(visible,complete());
-  for(const [a,b] of [[5,4],[6,4],[4,2]])assert(canSummaryDrillDown(groups,a!,b!));
-  for(const [a,b] of [[4,5],[5,6],[5,7],[8,4],[5,9],[5,5],[2,4]])assert(!canSummaryDrillDown(groups,a!,b!));
+  for(const [a,b] of [[5,4],[6,4],[4,2],[11,10]])assert(canSummaryDrillDown(groups,a!,b!));
+  for(const [a,b] of [[4,5],[5,6],[5,7],[8,4],[5,9],[5,5],[2,4],[5,11],[11,2]])assert(!canSummaryDrillDown(groups,a!,b!));
   fine.columns[0]!.fields.type="Numeric";
   assert(!canSummaryDrillDown(summaryDrillDownGroups(visible,complete()),5,4));
 });
