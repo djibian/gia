@@ -127,8 +127,7 @@ function frozenGridState(widget:GridWidgetTarget,metadata:GridFieldMetadata|unde
   if(!options)return undefined;
   const count=options.numFrozen===undefined?0:options.numFrozen;
   if(typeof count!=="number"||!Number.isSafeInteger(count)||count<0)return undefined;
-  const fields=existingWidgetFields({id:widget.id,tableRef:widget.tableRef,tableId:widget.tableId} as
-    {id:number;tableRef:number;tableId?:string|undefined},metadata.tables,metadata.fields);
+  const fields=existingWidgetFields({...widget,tableRef:widget.tableRef},metadata.tables,metadata.fields);
   if(!fields||new Set(fields.map(f=>f.parentPos)).size!==fields.length||
       fields.some(f=>!PUBLIC_FORMULA_COLUMN_ID.test(f.columnId)))return undefined;
   return {count,columnIds:fields.map(f=>f.columnId)};
