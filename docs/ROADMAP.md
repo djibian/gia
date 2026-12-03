@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native grid row heights
-
-- Expose the native automatic, limited and uniform grid row-height modes.
-- Reconcile bounded line-count configuration through existing grid option
-  updates and shared verified grid preflight/readback, preserving other options.
-- Qualify actual native row-height model and DOM classes in a disposable browser.
-- Absorb durable constraints into the current contract before integration.
+No selected unfinished work.
 
 ## Deferred work
 
