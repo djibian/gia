@@ -8,7 +8,8 @@ import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(applyWrite = true) {
+function harness(applyWrite = true, changeFieldsOnWrite = false) {
+  let reordered=false;
   let options: Record<string, unknown> = {
     verticalGridlines: true,
     horizontalGridlines: true,
@@ -23,7 +24,7 @@ function harness(applyWrite = true) {
     writeBatchRecords: 200,
     maxSchemaItems: 100,
     listTables: async () => ({
-      tables: [{ id: "People", fields: { tableRef: 2 } }]
+      tables: [{ id: "People", fields: { tableRef: 2 }, columns:["A","B","C"].map((id,i)=>({id,fields:{colRef:11+i}})) }]
     }),
     queryRecords: async (_documentId: string, tableId: string) => {
       if (tableId === "_grist_Pages") {
@@ -31,6 +32,10 @@ function harness(applyWrite = true) {
       }
       if (tableId === "_grist_Views") {
         return { records: [{ id: 7, fields: { name: "Page", type: "empty", layoutSpec: "" } }] };
+      }
+      if(tableId==="_grist_Views_section_field"){
+        return {records:[1,2,3].map((pos,i)=>({id:31+i,fields:{parentId:21,colRef:11+i,
+          parentPos:reordered?4-pos:pos,width:100}}))};
       }
       if (tableId === "_grist_Views_section") {
         return {
@@ -80,6 +85,7 @@ function harness(applyWrite = true) {
       update: { optionsJson?: string }
     ) => {
       writes.push({ documentId, widgetId, update });
+      if(changeFieldsOnWrite)reordered=true;
       if (applyWrite && update.optionsJson !== undefined) {
         options = JSON.parse(update.optionsJson) as Record<string, unknown>;
       }
@@ -156,4 +162,30 @@ test("grid option post-write divergence is a non-retryable verification failure"
       return true;
     }
   );
+});
+
+test("authorized frozen-prefix update verifies readback and replay without writing fields",async()=>{
+  const {service,writes,currentOptions}=harness();
+  const update={gridOptions:{frozenColumnIds:["A","B"]}};
+  const first=await service.updatePageWidget("doc-1",7,21,update) as
+    {changed:boolean;persistedFrozenColumnsVerified:boolean;widget:{frozenColumns:unknown}};
+  assert(first.changed&&first.persistedFrozenColumnsVerified);
+  assert.deepEqual(first.widget.frozenColumns,{status:"observed",columnIds:["A","B"],clamped:false});
+  assert.equal(currentOptions().numFrozen,2);
+  assert.equal(writes.length,1);
+  const replay=await service.updatePageWidget("doc-1",7,21,update) as {changed:boolean};
+  assert.equal(replay.changed,false);
+  assert.equal(writes.length,1);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{gridOptions:{frozenColumnIds:["B"]}}));
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{...update,visibleFields:[{columnId:"C"}]}));
+  assert.equal(writes.length,1);
+  await service.updatePageWidget("doc-1",7,21,{gridOptions:{frozenColumnIds:[]}});
+  assert.equal(currentOptions().numFrozen,0);
+  assert.equal(writes.length,2);
+});
+
+test("frozen-prefix update refuses uncertain field preservation",async()=>{
+  const {service}=harness(true,true);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{gridOptions:{frozenColumnIds:["A"]}}),
+    (error:unknown)=>error instanceof Error&&error.name==="UiWriteVerificationError");
 });
