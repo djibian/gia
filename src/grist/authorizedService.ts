@@ -3568,14 +3568,6 @@ export class AuthorizedGristService {
     return normalizePageOrderSnapshot(pages, views, tables);
   }
 
-  private async loadSummaryDrillDownState(documentId:string,visibleResponse?:unknown){
-    const limit=this.inner.maxReadRecords||5000;
-    const visible=visibleResponse??await this.inner.listTables(documentId,{expandColumns:true});
-    const columns=await this.inner.queryRecords(documentId,"_grist_Tables_column",{limit,hidden:true});
-    const complete=withNativeSummaryColumns(visible,columns,limit);
-    return {visible,complete,pairs:summaryDrillDownPairs(visible,complete)};
-  }
-
   private async loadDocumentUi(
     documentId: string,
     tableResponse?: unknown,

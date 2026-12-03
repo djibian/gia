@@ -4,17 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native summary drill-down
-
-- Expose and configure native direct links from a grouped summary grid to a
-  grid on its verified ordinary source table. Reuse complete native grouping
-  provenance, the existing select-by graph and fixed link mutation.
-- Qualify actual native selection on a disposable web fixture with multiple
-  distinct group keys; distinguish persisted links from effective filtering.
-  Assess additional summary-to-summary drill-down only if stable grouping
-  provenance and native behavior make it economical; no production browser,
-  local filter evaluation or new authority.
-- Absorb durable constraints and remove the selection on convergence.
+No selected unfinished work.
 
 ## Deferred work
 

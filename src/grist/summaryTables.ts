@@ -340,6 +340,7 @@ export function summaryDrillDownPairs(visible:unknown,complete:unknown):Map<numb
       const source=findTableById(all,group.sourceTableId)!;
       const sourceRefs=columnMaps(source).byId, summaryRefs=columnMaps(summary).byId;
       const fullSummary=findTableById(tables(complete),tableId(summary)!)!;
+      columnMaps(fullSummary);
       const nativeKeys=(fullSummary.columns as JsonRecord[]).filter(col=>positiveInteger(record(col.fields)?.summarySourceCol));
       if(group.groupByColumnIds.every(id=>{
         const a=record((source.columns as JsonRecord[]).find(col=>col.id===id)?.fields);
