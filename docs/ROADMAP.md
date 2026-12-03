@@ -4,14 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native frozen grid columns
-
-- Inspect the native frozen leading-column prefix using complete ordered
-  visible-field metadata and the native bounded count semantics.
-- Reconcile an explicit stable public column-ID prefix through existing grid
-  option updates, preserving field identities, widths, order and other options.
-  Qualify the actual native frozen field model and clear in a disposable browser.
-- Absorb the supported semantics into the existing contract before integration.
+No selected unfinished work.
 
 ## Deferred work
 
