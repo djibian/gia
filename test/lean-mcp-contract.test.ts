@@ -1224,3 +1224,15 @@ test("frozen grid prefix is an explicit standalone stable-ID intention",()=>{
     {...request.update,sort:[]}])
     assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
 });
+
+test("row height uses a closed bounded mode and standalone grid intention",()=>{
+  const write=capture({}).find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{gridOptions:{rowHeight:{mode:"uniform",lines:3}}}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  assert.doesNotThrow(()=>write.options.inputSchema!.parse({...request,update:{gridOptions:{rowHeight:{mode:"auto"}}}}));
+  for(const rowHeight of [{mode:"auto",lines:0},{mode:"limited",lines:0},{mode:"uniform",lines:101},
+    {mode:"uniform",lines:2.5},{mode:"pixels",lines:5},{mode:"limited",lines:3,raw:true}])
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update:{gridOptions:{rowHeight}}}));
+  assert.throws(()=>write.options.inputSchema!.parse({...request,update:{...request.update,visibleFields:[]}}));
+});
