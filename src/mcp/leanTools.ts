@@ -445,7 +445,9 @@ const gridOptionsUpdateSchema = z
     verticalGridlines: z.boolean().optional(),
     horizontalGridlines: z.boolean().optional(),
     zebraStripes: z.boolean().optional(),
-    rowNumbers: z.enum(GRID_ROW_NUMBER_MODES).optional()
+    rowNumbers: z.enum(GRID_ROW_NUMBER_MODES).optional(),
+    frozenColumnIds: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS-1)
+      .refine(ids=>new Set(ids).size===ids.length).optional()
   })
   .strict()
   .refine(
@@ -453,7 +455,7 @@ const gridOptionsUpdateSchema = z
       value.verticalGridlines !== undefined ||
       value.horizontalGridlines !== undefined ||
       value.zebraStripes !== undefined ||
-      value.rowNumbers !== undefined,
+      value.rowNumbers !== undefined || value.frozenColumnIds !== undefined,
     "At least one grid display option must be supplied."
   );
 
@@ -614,7 +616,10 @@ function widgetUpdateSchema() {
     ).refine(value=>{
       const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
       return !key||Object.entries(value).every(([name,field])=>name===key||field===undefined);
-    },"Chart roles and appearance must be separate bounded intentions.");
+    },"Chart roles and appearance must be separate bounded intentions.")
+    .refine(value=>value.gridOptions?.frozenColumnIds===undefined||
+      Object.entries(value).every(([key,field])=>key==="gridOptions"||field===undefined),
+      "Frozen columns require a standalone gridOptions update.");
 }
 
 function normalizeWidgetUpdate(
@@ -685,6 +690,9 @@ function normalizeWidgetUpdate(
               : {}),
             ...(update.gridOptions.rowNumbers !== undefined
               ? { rowNumbers: update.gridOptions.rowNumbers }
+              : {}),
+            ...(update.gridOptions.frozenColumnIds !== undefined
+              ? { frozenColumnIds: update.gridOptions.frozenColumnIds }
               : {})
           }
         }
