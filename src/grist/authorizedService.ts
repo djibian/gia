@@ -1985,7 +1985,7 @@ export class AuthorizedGristService {
           frozenIntent?{tables:tableResponse,fields:before[SECTION_FIELDS_METADATA]}:undefined
         );
       }
-      const gridChanged=verifiedGridIntent&&!sameJsonValue(target.options??{},expectedOptions?.options);
+      const gridChanged=verifiedGridIntent&&!sameJsonValue(target.options,expectedOptions?.options);
       if (expectedOptions !== undefined && expectedChart?.optionsChanged!==false) {
         adapterUpdate.optionsJson = expectedOptions.optionsJson;
       }
