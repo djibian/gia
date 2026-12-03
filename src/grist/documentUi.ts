@@ -21,6 +21,7 @@ import {
   type ColumnSelectByInput
 } from "./selectBy.js";
 import { GristApiError } from "./client.js";
+import type { SummaryDrillDownGroups } from "./summaryTables.js";
 import { inspectNativeForm, nativeDropdownConditionState } from "./formInspection.js";
 import { tableColumnMaps } from "./tableColumnMaps.js";
 import {
@@ -456,7 +457,7 @@ export class DocumentUiService {
     pageId: number,
     expandedTableResponse?: unknown,
     sectionFields?: unknown,
-    summaryPairs?:ReadonlyMap<number,number>
+    summaryGroups?:SummaryDrillDownGroups
   ): unknown {
     const page = context.pages.find((candidate) => candidate.id === pageId);
     if (!page) {
@@ -466,7 +467,7 @@ export class DocumentUiService {
       );
     }
     const { widgets } = page;
-    const assertAllowed = directSelectByValidator(context,summaryPairs);
+    const assertAllowed = directSelectByValidator(context,summaryGroups);
     let remainingOptions = 1000;
     let remainingCandidates = 10000;
     let remainingColumnOptions = 1000;

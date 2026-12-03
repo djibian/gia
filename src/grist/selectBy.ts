@@ -1,4 +1,5 @@
 import type { DocumentUiContext, GristPageWidget } from "./documentUi.js";
+import { canSummaryDrillDown, type SummaryDrillDownGroups } from "./summaryTables.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -252,7 +253,7 @@ function selectByGraphValidator(context: DocumentUiContext) {
   };
 }
 
-export function directSelectByValidator(context: DocumentUiContext,summaryPairs?:ReadonlyMap<number,number>) {
+export function directSelectByValidator(context: DocumentUiContext,summaryGroups?:SummaryDrillDownGroups) {
   const assertGraphSafe = selectByGraphValidator(context);
   return (source: GristPageWidget, target: GristPageWidget, allowTrustedCustom = false,
     allowTrustedCustomCursorPair = false): void => {
@@ -260,7 +261,7 @@ export function directSelectByValidator(context: DocumentUiContext,summaryPairs?
     if (source.tableRef !== target.tableRef || source.tableId !== target.tableId) {
       if (!allowTrustedCustom && source.type==="record" && target.type==="record" &&
           source.tableId!==undefined && target.tableId!==undefined &&
-          summaryPairs?.get(source.tableRef)===target.tableRef) return;
+          canSummaryDrillDown(summaryGroups,source.tableRef,target.tableRef)) return;
       throw new Error(
         "Direct select-by requires the same Grist table or a verified native summary drill-down."
       );
@@ -274,9 +275,9 @@ export function assertDirectSelectByAllowed(
   target: GristPageWidget,
   allowTrustedCustom = false,
   allowTrustedCustomCursorPair = false,
-  summaryPairs?:ReadonlyMap<number,number>
+  summaryGroups?:SummaryDrillDownGroups
 ): void {
-  directSelectByValidator(context,summaryPairs)(source, target, allowTrustedCustom, allowTrustedCustomCursorPair);
+  directSelectByValidator(context,summaryGroups)(source, target, allowTrustedCustom, allowTrustedCustomCursorPair);
 }
 
 export function discoverColumnSelectByOptions(
