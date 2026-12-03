@@ -442,9 +442,11 @@ access qualification.
 Native summary drill-down uses the existing UI schema-write boundary and
 fixed section-link action, not data access grants. Fresh native Owner proof
 is required before reading complete grouping provenance. Only independently verified
-ordinary source/summary identities with complete visible scalar grouping
-provenance and same-page native grids are eligible. Cross-table links from
-custom widgets, hidden or unsupported grouping keys and cycles are refused.
+ordinary source/summary identities with complete visible grouping provenance
+and same-page native grids are eligible. Native ChoiceList/RefList flattening
+requires exact supported generated types and public ordinary reference targets.
+Cross-table links from custom widgets, hidden or unsupported grouping keys
+and cycles are refused.
 Readback checks unchanged native grouping/schema and untargeted widget state;
 native row filtering remains Grist's responsibility, not an ACL.
 

@@ -564,30 +564,46 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       // Exercise the real native cursor and detail grid's rendered-row model.
       // No DOM hit-testing dependency and no local grouping predicate.
       const drillTable="NativeDrillRows";
+      const drillPeople="NativeDrillPeople";
       await applyActions(baseUrl,ownerKey,docId,[
-        ["AddTable",drillTable,[{id:"Region",type:"Text"},{id:"State",type:"Text"},{id:"Label",type:"Text"}]],
-        ["AddRecord",drillTable,1,{Region:"West",State:"Open",Label:"A"}],
-        ["AddRecord",drillTable,2,{Region:"West",State:"Open",Label:"B"}],
-        ["AddRecord",drillTable,3,{Region:"West",State:"Closed",Label:"C"}],
-        ["AddRecord",drillTable,4,{Region:"East",State:"Open",Label:"D"}]
+        ["AddTable",drillPeople,[{id:"Name",type:"Text"}]],
+        ["AddRecord",drillPeople,1,{Name:"Alice"}],
+        ["AddRecord",drillPeople,2,{Name:"Bob"}],
+        ["AddTable",drillTable,[{id:"Region",type:"Text"},{id:"State",type:"Text"},{id:"Label",type:"Text"},
+          {id:"Tags",type:"ChoiceList"},{id:"Assignees",type:"RefList:"+drillPeople},{id:"Owner",type:"Ref:"+drillPeople}]],
+        ["AddRecord",drillTable,1,{Region:"West",State:"Open",Label:"A",Tags:["L","A","B"],Assignees:["L",1,2],Owner:1}],
+        ["AddRecord",drillTable,2,{Region:"West",State:"Open",Label:"B",Tags:["L","A"],Assignees:["L",1],Owner:1}],
+        ["AddRecord",drillTable,3,{Region:"West",State:"Closed",Label:"C",Tags:["L","B"],Assignees:["L",2],Owner:2}],
+        ["AddRecord",drillTable,4,{Region:"East",State:"Open",Label:"D",Tags:null,Assignees:null,Owner:0}]
       ]);
+      for(const fixture of [
+        {key:"State",groups:[["West","Open",[1,2]],["West","Closed",[3]],["East","Open",[4]]]},
+        {key:"Tags",groups:[["West","A",[1,2]],["West","B",[1,3]],["East","",[4]]]},
+        {key:"Assignees",groups:[["West",1,[1,2]],["West",2,[1,3]],["East",0,[4]]]},
+        {key:"Owner",groups:[["West",1,[1,2]],["West",2,[3]],["East",0,[4]]]}
+      ] as const){
       const drillPage=(await callTool(bridge.baseUrl,"grist_add_ui",{
-        action:"ensure_page",documentId:docId,tableId:drillTable,name:"Native drill-down qualification"
+        action:"ensure_page",documentId:docId,tableId:drillTable,name:"Native drill-down "+fixture.key
       }) as {page:{id:number}}).page.id;
       const addDrillWidget=async(groupByColumnIds?:string[])=>await callTool(bridge.baseUrl,"grist_add_ui",{
         action:"ensure_widget",documentId:docId,pageId:drillPage,tableId:drillTable,type:"record",
         ...(groupByColumnIds===undefined?{}:{groupByColumnIds})
       }) as {widget:{id:number};summary?:{summaryTableId:string}};
-      const drillDetail=(await addDrillWidget()).widget.id,drillSummary=await addDrillWidget(["Region","State"]);
+      const drillDetail=(await addDrillWidget()).widget.id,drillSummary=await addDrillWidget(["Region",fixture.key]);
       const drillSource=drillSummary.widget.id,summaryTable=drillSummary.summary?.summaryTableId;
       assertThat(Number.isSafeInteger(drillPage)&&Number.isSafeInteger(drillDetail)&&
         Number.isSafeInteger(drillSource)&&drillDetail!==drillSource&&typeof summaryTable==="string",
         "native_drill_identity_missing");
+      const options=await callTool(bridge.baseUrl,"grist_inspect",{
+        action:"page_widgets",documentId:docId,pageId:drillPage
+      }) as {widgets:Array<{id:number;directSelectByOptions:Array<{sourceWidgetId:number}>}>};
+      assertThat(options.widgets.find(w=>w.id===drillDetail)?.directSelectByOptions.some(w=>w.sourceWidgetId===drillSource),
+        "native_drill_option_missing_"+fixture.key);
       const drillRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+drillTable+"/records");
       const drillBefore=await drillRows();
       const groups=(await gristApi(baseUrl,ownerKey,docPath+"/tables/"+encodeURIComponent(summaryTable)+"/records") as MetaRecords).records;
-      const selectGroupId=(region:string,state:string)=>{
-        const matches=groups.filter(row=>row.fields.Region===region&&row.fields.State===state);
+      const selectGroupId=(region:string,value:string|number)=>{
+        const matches=groups.filter(row=>row.fields.Region===region&&row.fields[fixture.key]===value);
         assertThat(matches.length===1&&Number.isSafeInteger(matches[0]?.id),"native_drill_group_missing");
         return matches[0]!.id;
       };
@@ -622,12 +638,12 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           `,[...drillArgs,selected]).catch(()=>undefined);
           stable=isDeepStrictEqual(last,{selected,ids:expected})?stable+1:0;
           if(stable>=2){
-            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",selected,status:"PASS"}));
+            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,selected,status:"PASS"}));
             return;
           }
           await delay(250);
         }
-        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",selected,status:last?"FAIL":"UNKNOWN",observed:last}));
+        console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,selected,status:last?"FAIL":"UNKNOWN",observed:last}));
         throw Error("native_drill_rows_mismatch");
       };
       const selectDrill=async(id:number,expected:number[])=>{
@@ -654,13 +670,13 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       };
       await linkDrill({sourceWidgetId:drillSource});
       await navigate(driverBase,sessionId,drillUrl.toString());
-      await selectDrill(selectGroupId("West","Open"),[1,2]);
-      await selectDrill(selectGroupId("West","Closed"),[3]);
-      await selectDrill(selectGroupId("East","Open"),[4]);
+      for(const [region,value,expected] of fixture.groups)
+        await selectDrill(selectGroupId(region,value),[...expected]);
       await linkDrill(null);
       await navigate(driverBase,sessionId,drillUrl.toString());
       await observeDrill(null,[1,2,3,4]);
       assertThat(isDeepStrictEqual(await drillRows(),drillBefore),"native_drill_changed_source_records");
+      }
 
       for (const column of ["Single", "Multiple"]) {
         await qualify(column + "-first-context", column, contexts[0]!, [markers[0]!, markers[2]!]);

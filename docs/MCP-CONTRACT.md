@@ -1528,16 +1528,18 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   ordinary source table through the existing direct `{sourceWidgetId}` link.
   `page_widgets.directSelectByOptions` advertises only independently proven
   candidates with complete native grouping provenance: one to twenty visible
-  scalar keys (Text, Choice, Int, Numeric, Bool, Date or DateTime with matching
-  native type), exact source and summary metadata identities, same page and
-  no cycles. Grand totals, hidden/list/attachment keys, custom widgets and
-  unverified groups are outside this subset. Missing group evidence does not
+  keys (Text, Choice, Int, Numeric, Bool, Date or DateTime with matching
+  native type; ChoiceList flattened to Choice; Ref or RefList flattened to
+  the exact Ref of a verified public ordinary table), exact source and summary
+  metadata identities, same page and no cycles. Grand totals, hidden or
+  attachment keys, custom widgets and unverified groups remain outside this subset. Missing group evidence does not
   suppress ordinary direct options. Use a standalone selectBy update; fresh
   native Owner proof is required for discovery and mutation of this cross-table
   subset. The fixed native zero-column link is verified with exact schema/grouping
   and page preflight and preservation readback. Replay is a no-op; null clears.
-  Disposable browser regression checks real cursor selection of three composite
-  groups and the restored unfiltered detail grid after clearing. Runtime MCP
+  Disposable browser regression checks native cursor selection of composite
+  scalar, ChoiceList, RefList and Ref groups, including overlapping memberships
+  and blank list/reference keys, and unfiltered detail after clearing. Runtime MCP
   verifies persisted configuration only; no local filter evaluation, atomic
   CAS, browser channel or effective access claim. Summary-to-summary links
   remain outside this subset.

@@ -150,3 +150,31 @@ test("native summary membership requires returned source rows and exact typed gr
   assert.equal(classifySummaryMembership({records:[...source.records,{id:99}]},summary,"Orders",pairs,8),undefined);
   assert.throws(()=>classifySummaryMembership(source,summary,"Orders",pairs,1));
 });
+
+test("summary drill-down verifies native list flattening and exact public reference targets",()=>{
+  const visible=structuredClone(metadata);
+  visible.tables.push({id:"People",fields:{tableRef:5,summarySourceTable:0},
+    columns:[{id:"Name",fields:{colRef:51,type:"Text"}}]});
+  const source=visible.tables[0]!.columns[0]!,summary=visible.tables[1]!.columns[0]!;
+  const complete=()=>{
+    const records=visible.tables.flatMap(table=>table.columns.map(column=>({
+      id:column.fields.colRef,fields:{summarySourceCol:0,...column.fields,parentId:table.fields.tableRef,colId:column.id}
+    })));
+    return withNativeSummaryColumns(visible,{records},100);
+  };
+  for(const [a,b,accepted] of [
+    ["ChoiceList","Choice",true],["RefList:People","Ref:People",true],
+    ["Ref:People","Ref:People",true],["ChoiceList","ChoiceList",false],
+    ["RefList:People","RefList:People",false],["RefList:People","Ref:Orders",false],
+    ["RefList:Missing","Ref:Missing",false],["RefList:_grist_Tables","Ref:_grist_Tables",false],
+    ["Attachments","Ref:_grist_Attachments",false]
+  ] as const){
+    source.fields.type=a;
+    summary.fields.type=b;
+    assert.deepEqual([...summaryDrillDownPairs(visible,complete())],accepted?[[4,2]]:[],a+" -> "+b);
+  }
+  source.fields.type="RefList:People";
+  summary.fields.type="Ref:People";
+  visible.tables[2]!.fields.summarySourceTable=2;
+  assert.deepEqual([...summaryDrillDownPairs(visible,complete())],[]);
+});
