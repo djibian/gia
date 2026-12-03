@@ -77,9 +77,8 @@ import {
   findSummaryTableRef,
   resolveSummaryCreationPlan,
   verifySummaryCreation,
-  withNativeSummaryColumns,
-  hasSummaryDrillDownCandidate,
-  summaryDrillDownPairs
+  withNativeSummaryColumns, readNativeSummaryGroup, classifySummaryMembership,
+  hasSummaryDrillDownCandidate, summaryDrillDownPairs
 } from "./summaryTables.js";
 import {
   assertDirectSelectByAllowed,
@@ -464,6 +463,44 @@ export class AuthorizedGristService {
     });
   }
 
+  private async readSummaryState(id:string,visibleResponse?:unknown) {
+    const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+    const [visible,columns]=await Promise.all([
+      visibleResponse===undefined?this.inner.listTables(id,{expandColumns:true}):Promise.resolve(visibleResponse),
+      this.inner.queryRecords(id,"_grist_Tables_column",{limit,hidden:true})
+    ]);
+    return {visible,complete:withNativeSummaryColumns(visible,columns,limit)};
+  }
+
+  async inspectSummaryGroup(documentIdOrUrl:string,tableId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
+    return this.execute("inspect_summary_group",documentIdOrUrl,undefined,async id=>{
+      assertPublicTableId(tableId);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId))throw Error("Public stable table ID required.");
+      await this.inner.assertDocumentOwner(id);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const ids=pairs===undefined?undefined:referencePairRecordIds(pairs,limit);
+      const read=()=>this.readSummaryState(id);
+      const before=await read(),group=readNativeSummaryGroup(before.visible,before.complete,tableId);
+      const base={documentId:id,tableId,...group};
+      if(!ids||pairs===undefined)return base;
+      const context={channel:"native_rest_api",identity:"current_grist_credential",atomicSnapshot:false,
+        groupingEventQualified:false};
+      if(group.status!=="observed"||!group.nativeGroupSupported)
+        return {...base,qualification:{...context,status:"unsupported"}};
+      const readRows=(table:string,recordIds:number[])=>this.inner.queryRecords(id,table,{
+        filter:{id:recordIds},limit:recordIds.length,hidden:false,cellFormat:"typed"
+      });
+      const observed=await observeNativeResult(async()=>{
+        const [source,summary]=await Promise.all([
+          readRows(group.sourceTableId,ids.sourceIds),readRows(tableId,ids.targetIds)
+        ]);
+        const results=classifySummaryMembership(source,summary,group.sourceTableId,pairs,limit);
+        return results?{pairs:results}:undefined;
+      },read,before);
+      return {...base,qualification:{...context,...observed}};
+    });
+  }
+
   async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
     return this.execute("inspect_reference_relation",documentIdOrUrl,undefined,async id=>{
       assertPublicTableId(tableId);
@@ -587,7 +624,9 @@ export class AuthorizedGristService {
       const grids=ui.pages.find(page=>page.id===pageId)?.widgets.filter(widget=>widget.type==="record")??[];
       try {
         if(hasSummaryDrillDownCandidate(tableResponse,grids.map(widget=>widget.tableRef))) {
-          summaryPairs=(await this.loadSummaryDrillDownState(id,tableResponse)).pairs;
+          await this.inner.assertDocumentOwner(id);
+          const state=await this.readSummaryState(id,tableResponse);
+          summaryPairs=summaryDrillDownPairs(state.visible,state.complete);
         }
       } catch {
         // Unavailable group provenance does not suppress existing direct links.
@@ -715,14 +754,7 @@ export class AuthorizedGristService {
     }
     return this.execute("ensure_page_widget", documentIdOrUrl, 1, async id => {
       if (groupByColumnIds !== undefined) await this.inner.assertDocumentOwner(id);
-      const readSummaryState = async () => {
-        const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-        const [visible, columns] = await Promise.all([
-          this.inner.listTables(id, { expandColumns: true }),
-          this.inner.queryRecords(id, "_grist_Tables_column", { limit, hidden: true })
-        ]);
-        return { visible, complete: withNativeSummaryColumns(visible, columns, limit) };
-      };
+      const readSummaryState = () => this.readSummaryState(id);
       const tables = groupByColumnIds === undefined ? undefined : await readSummaryState();
       const summaryPlan = groupByColumnIds === undefined ? undefined :
         resolveSummaryCreationPlan(tables?.visible, tableId, groupByColumnIds);
@@ -1989,7 +2021,7 @@ export class AuthorizedGristService {
       }
 
       let reciprocalCursorPair = false;
-      let summaryLinkState:Awaited<ReturnType<AuthorizedGristService["loadSummaryDrillDownState"]>>|undefined;
+      let summaryLinkState:Awaited<ReturnType<AuthorizedGristService["readSummaryState"]>>|undefined;
       let expectedSourceWidgetId: number | null | undefined;
       let expectedSourceColumnRef: number | undefined;
       let expectedTargetColumnRef: number | undefined;
@@ -2046,10 +2078,11 @@ export class AuthorizedGristService {
             if(source.tableRef!==target.tableRef && !trustedSource && source.type==="record" && target.type==="record"){
               if(Object.entries(update).some(([key,value])=>key!=="selectBy"&&value!==undefined))
                 throw Error("Summary drill-down requires a separate direct select-by update.");
-              summaryLinkState=await this.loadSummaryDrillDownState(id);
+              await this.inner.assertDocumentOwner(id);
+              summaryLinkState=await this.readSummaryState(id);
             }
             assertDirectSelectByAllowed(before, source, target, trustedSource !== undefined,
-              allowTrustedCustomCursorPair,summaryLinkState?.pairs);
+              allowTrustedCustomCursorPair,summaryLinkState&&summaryDrillDownPairs(summaryLinkState.visible,summaryLinkState.complete));
             reciprocalCursorPair = source.selectBy?.sourceSectionId === widgetId;
             if (reciprocalCursorPair && Object.entries(update).some(([key, value]) => key !== "selectBy" && value !== undefined)) {
               throw new Error("Reciprocal cursor links require a separate direct select-by update.");
@@ -2071,7 +2104,7 @@ export class AuthorizedGristService {
           throw new Error("Native select-by page changed before writing; reconcile first.");
         }
       }
-      if(summaryLinkState && !isDeepStrictEqual(summaryLinkState,await this.loadSummaryDrillDownState(id)))
+      if(summaryLinkState && !isDeepStrictEqual(summaryLinkState,await this.readSummaryState(id)))
         throw Error("Native summary drill-down provenance changed before writing; reconcile first.");
       if (needsStandingGrant) {
         const fresh = await this.loadDocumentUi(id);
@@ -2131,7 +2164,7 @@ export class AuthorizedGristService {
         if(summaryLinkState){
           const withoutLink=(w:GristPageWidget)=>({...w,selectBy:undefined,selectByNormalized:undefined,
             selectByNormalizationIncomplete:undefined,nativeCursorCycleEligible:undefined});
-          if(!updatedPage||!isDeepStrictEqual(summaryLinkState,await this.loadSummaryDrillDownState(id))||
+          if(!updatedPage||!isDeepStrictEqual(summaryLinkState,await this.readSummaryState(id))||
               !isDeepStrictEqual(updatedPage.widgets.filter(candidate=>candidate.id!==widgetId),
                 page.widgets.filter(candidate=>candidate.id!==widgetId))||
               !isDeepStrictEqual(withoutLink(widget),withoutLink(target)))

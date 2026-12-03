@@ -440,9 +440,20 @@ Separate reads are not an atomic snapshot, propagation proof or cross-user
 access qualification.
 
 Native summary drill-down uses the existing UI schema-write boundary and
-fixed section-link action, not data access grants. Only independently verified
+fixed section-link action, not data access grants. Fresh native Owner proof
+is required before reading complete grouping provenance. Only independently verified
 ordinary source/summary identities with complete visible scalar grouping
 provenance and same-page native grids are eligible. Cross-table links from
 custom widgets, hidden or unsupported grouping keys and cycles are refused.
 Readback checks unchanged native grouping/schema and untargeted widget state;
 native row filtering remains Grist's responsibility, not an ACL.
+
+Native summary-group inspection requires fresh native Owner and doc:read,
+complete stable public grouping metadata and canonical native group calculation
+for membership. Both explicit row-ID sets are queried with the current
+credential, no hidden columns or identity override. A missing source row
+cannot establish membership, even if its ID appears in a native group cell.
+Only requested pairs and classifications are exposed; unrelated IDs, raw
+cells and native errors remain internal. Metadata stability does not establish
+atomicity or effective access in another context. No regrouping, detachment,
+arbitrary group formula evaluation or additional write authority is introduced.

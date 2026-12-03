@@ -1533,7 +1533,8 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   no cycles. Grand totals, hidden/list/attachment keys, custom widgets and
   unverified groups are outside this subset. Missing group evidence does not
   suppress ordinary direct options. Use a standalone selectBy update; the
-  fixed native zero-column link is verified with exact schema/grouping and
+  fresh native Owner proof is required for discovery and mutation of this
+  cross-table subset. The fixed native zero-column link is verified with exact schema/grouping and
   page preflight and preservation readback. Replay is a no-op; null clears.
   No local filter evaluation, atomic CAS or interactive filtering/access
   claim.
@@ -1649,3 +1650,27 @@ another user's effective access.
 Populated creation remains unsupported: native reverse-column initialization
 may recalculate across all target rows, and bounded visible observations
 cannot establish a complete native migration or guarantee its effects.
+
+### Native summary groups
+
+`grist_inspect(action="summary_group",documentId,tableId,pairs?)` targets a
+generated summary table, using native Owner and doc:read. It resolves the
+stable ordinary source and complete public group-by column set (sorted by
+stable ID, not widget order). No private metadata IDs are returned. Incomplete
+or unsupported structure does not prove a grand total. The canonical native
+`group` RefList calculation must be recognized before membership is qualified.
+Optional pairs are one to eight distinct {sourceRecordId,targetRecordId}
+objects, where targetRecordId denotes a row of the generated summary.
+Both tables are read using bounded deduplicated current-credential typed REST
+queries with hidden columns disabled. A source row must be returned before
+qualifying its membership. Exact canonical native RefList values classify
+member/not_member; missing, censored, erroneous or invalid rows/cells return
+not_returned/censored/error/unknown, never negative membership by inference.
+Unexpected or duplicate rows and metadata divergence fail closed. No unrelated
+IDs, raw values or error payloads are returned. The reads are not atomic and
+do not establish a grouping event, global consistency or another user's access.
+List-valued grouping may place a row in multiple groups; Gia never evaluates
+the grouping predicate. Use native summary creation/reconciliation and normal
+source record edits for transformation. Existing regrouping and detachment
+are not exposed: native actions can delete/remap fields, modify shared summary
+tables and generate or populate new tables.

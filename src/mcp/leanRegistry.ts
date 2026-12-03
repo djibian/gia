@@ -185,10 +185,11 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "reference_relation", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "reference_relation", "summary_group", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
+      "summary_group: {action,documentId,tableId,pairs?:[{sourceRecordId,targetRecordId}]}; tableId is the generated summary. Owner-visible source and grouping set. Optional 1..8 explicit source/summary row pairs classify canonical native group membership through typed current-credential reads of both tables; missing rows do not prove absence, no raw cells, atomic snapshot or grouping event proof.",
       "reference_relation: {action,documentId,tableId,columnId,pairs?:[{sourceRecordId,targetRecordId}]}; Owner-visible stable reciprocal identity. Optional 1..8 distinct pairs classify both directions using current-credential typed REST: member/not_member/not_returned/censored/error/unknown; no raw values, private refs, atomic snapshot or propagation proof.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
       "choice_options: {action,documentId,tableId,columnId,widgetId?}; observe common or persisted field-local configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses. Field edits require existing separate settings and Owner; inherited settings are not activated.",
@@ -209,6 +210,10 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     examples: [
       { purpose: "Read ordered native column styles", arguments: {
         action: "style_rules", documentId: "synthetic-doc", tableId: "Items", columnId: "Name"
+      } },
+      { purpose: "Observe native summary group membership", arguments: {
+        action: "summary_group", documentId: "synthetic-doc", tableId: "Orders_summary_Region",
+        pairs: [{ sourceRecordId: 1, targetRecordId: 2 }]
       } },
       { purpose: "Observe both directions of a native reciprocal reference", arguments: {
         action: "reference_relation", documentId: "synthetic-doc", tableId: "Children", columnId: "Parent",
@@ -417,7 +422,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "install_trusted_widget uses a deployment-approved key from GIA_TRUSTED_CUSTOM_WIDGETS_JSON, requires external code confirmation and native Owner, and starts with access:none. With operator directUrl:true, Grist uses the registered frame URL without catalog substitution.",
       "update_trusted_widget_revision: {action,documentId,pageId,widgetId,previousTrustedKey,trustedKey,confirmExternalWidget:true}; both revisions must be operator-approved for the same widget/asset/origin, current state must match the approved source with access:none and no mapping/options; exact post-read and no-blind-retry.",
       "configure_trusted_widget_references: {action,documentId,pageId,widgetId,trustedKey,confirmExternalWidget:true,tables:{slot:stableTableId},columns:{slot:stableColumnId}}; configure exactly the operator-approved slots on the exact inactive widget selection, with native Owner proof and verified readback. Native references stay private.",
-      "For native summary drill-down, inspect page_widgets directSelectByOptions, then use a standalone update_widget with selectBy:{sourceWidgetId} from a summary grid to a grid on its verified ordinary source table. One to twenty visible scalar grouping keys, same page, no cycles, no custom widgets; native persisted link verified, not interactive filtering or authorization. null clears the link.",
+      "For native summary drill-down, inspect page_widgets directSelectByOptions, then use a standalone update_widget with selectBy:{sourceWidgetId} from a summary grid to a grid on its verified ordinary source table. One to twenty visible scalar grouping keys, same page, native Owner, no cycles, no custom widgets; native persisted link verified, not interactive filtering or authorization. null clears the link.",
       "A trusted custom select-by source requires a standalone update_widget with selectBy:{sourceWidgetId,trustedSourceKey}, a matching active approved widget opted in with allowSelectBy:true, and native Owner proof. An operator-audited allowReciprocalCursor:true entry may close one same-table direct pair with a native widget; create the ordinary-to-custom edge first. This verifies persisted metadata, not remote cursor behavior."
     ],
     examples: [

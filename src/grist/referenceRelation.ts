@@ -110,7 +110,7 @@ export function referencePairRecordIds(pairs:readonly ReferenceRowPair[],limit:n
   return {sourceIds,targetIds};
 }
 
-function membership(rows:Map<number,Fields|undefined>,recordId:number,columnId:string,
+export function classifyNativeReferenceMembership(rows:Map<number,Fields|undefined>,recordId:number,columnId:string,
     type:"Ref"|"RefList",targetTableId:string,targetId:number){
   if(!rows.has(recordId))return "not_returned";
   const fields=rows.get(recordId);
@@ -135,6 +135,6 @@ export function classifyReferencePairs(source:unknown,target:unknown,tableId:str
   const a=selectNativeRows(source,sourceIds),b=selectNativeRows(target,targetIds);
   if(!a||!b)return undefined;
   return pairs.map(({sourceRecordId,targetRecordId})=>({sourceRecordId,targetRecordId,
-    forward:membership(a,sourceRecordId,columnId,relation.sourceType,relation.targetTableId,targetRecordId),
-    reverse:membership(b,targetRecordId,relation.reverseColumnId,relation.reverseType,tableId,sourceRecordId)}));
+    forward:classifyNativeReferenceMembership(a,sourceRecordId,columnId,relation.sourceType,relation.targetTableId,targetRecordId),
+    reverse:classifyNativeReferenceMembership(b,targetRecordId,relation.reverseColumnId,relation.reverseType,tableId,sourceRecordId)}));
 }
