@@ -189,3 +189,23 @@ test("frozen-prefix update refuses uncertain field preservation",async()=>{
   await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{gridOptions:{frozenColumnIds:["A"]}}),
     (error:unknown)=>error instanceof Error&&error.name==="UiWriteVerificationError");
 });
+
+test("verified grid row height uses shared replay and field preservation",async()=>{
+  const {service,writes,currentOptions}=harness();
+  const update={gridOptions:{rowHeight:{mode:"uniform" as const,lines:3}}};
+  const first=await service.updatePageWidget("doc-1",7,21,update) as
+    {changed:boolean;persistedRowHeightVerified:boolean;widget:{gridRowHeight:unknown}};
+  assert(first.changed&&first.persistedRowHeightVerified);
+  assert.deepEqual(first.widget.gridRowHeight,{status:"observed",mode:"uniform",lines:3});
+  assert.equal(currentOptions().rowHeight,3);
+  assert.equal(currentOptions().rowHeightUniform,true);
+  assert.equal((await service.updatePageWidget("doc-1",7,21,update) as {changed:boolean}).changed,false);
+  assert.equal(writes.length,1);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{...update,visibleFields:[{columnId:"C"}]}));
+  await service.updatePageWidget("doc-1",7,21,{gridOptions:{rowHeight:{mode:"auto"}}});
+  assert.equal(currentOptions().rowHeight,undefined);
+  assert.equal(currentOptions().rowHeightUniform,true);
+  assert.equal(writes.length,2);
+  await assert.rejects(()=>harness(true,true).service.updatePageWidget("doc-1",7,21,update),
+    (error:unknown)=>error instanceof Error&&error.name==="UiWriteVerificationError");
+});
