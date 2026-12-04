@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Extend `grist_inspect(column_dependencies)` with independently bounded incoming
-native navigable-widget column references: fields, saved sorts and filters,
-select-by endpoints, and supported chart/calendar/custom mapping roles. Reuse
-native UI identity and role projections; retain proven references when optional
-metadata fails or is ambiguous, keep mutation snapshot checks unchanged, and
-qualify on disposable native Grist. No graph, raw options, predicate values,
-rendering claims, or expanded authority.
+No selected unfinished work.
 
 ## Deferred work
 
