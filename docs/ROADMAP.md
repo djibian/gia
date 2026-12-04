@@ -4,9 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Reuse structured native mutation evidence for individual document sharing;
-  preserve native uncertainty and status before acknowledgement, report failed
-  persisted postconditions without exposing native sharing diagnostics.
+No selected unfinished work.
 
 ## Deferred work
 
