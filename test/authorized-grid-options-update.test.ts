@@ -7,8 +7,12 @@ import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { GristApiError, GristTransportError } from "../src/grist/client.js";
+import { errorResult } from "../src/mcp/results.js";
 
-function harness(applyWrite = true, changeFieldsOnWrite = false) {
+function harness(applyWrite = true, changeFieldsOnWrite = false,
+  fault: {writeError?: Error; failReadAt?: number} = {}) {
+  let reads=0;
   let reordered=false;
   let options: Record<string, unknown> = {
     verticalGridlines: true,
@@ -28,6 +32,7 @@ function harness(applyWrite = true, changeFieldsOnWrite = false) {
     }),
     queryRecords: async (_documentId: string, tableId: string) => {
       if (tableId === "_grist_Pages") {
+        if (++reads===fault.failReadAt) throw new Error("private native grid diagnostic");
         return { records: [{ id: 12, fields: { viewRef: 7, indentation: 0, pagePos: 1 } }] };
       }
       if (tableId === "_grist_Views") {
@@ -85,17 +90,20 @@ function harness(applyWrite = true, changeFieldsOnWrite = false) {
       update: { optionsJson?: string }
     ) => {
       writes.push({ documentId, widgetId, update });
+      if(fault.writeError)throw fault.writeError;
       if(changeFieldsOnWrite)reordered=true;
       if (applyWrite && update.optionsJson !== undefined) {
         options = JSON.parse(update.optionsJson) as Record<string, unknown>;
       }
+      return true;
     }
   } as unknown as GristUiActionsAdapter;
 
   return {
     service: new AuthorizedGristService(inner, authorization, audit, principal, uiActions),
     writes,
-    currentOptions: () => options
+    currentOptions: () => options,
+    getReads: () => reads
   };
 }
 
@@ -157,6 +165,10 @@ test("grid option post-write divergence is a non-retryable verification failure"
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.equal(error.name, "UiWriteVerificationError");
+      const result=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(result.effectState,"APPLIED");
+      assert.equal(result.postconditionVerified,false);
+      assert.equal(result.retryWholeOperation,false);
       assert.match(error.message, /did not preserve the exact expected options/);
       assert.match(error.message, /do not retry the whole operation blindly/i);
       return true;
@@ -208,4 +220,35 @@ test("verified grid row height uses shared replay and field preservation",async(
   assert.equal(writes.length,2);
   await assert.rejects(()=>harness(true,true).service.updatePageWidget("doc-1",7,21,update),
     (error:unknown)=>error instanceof Error&&error.name==="UiWriteVerificationError");
+});
+
+
+test("verified grid update preserves the native acknowledgement boundary and redacts failed readback",async()=>{
+  for(const scenario of ["acknowledged","http","transport","no-op"] as const){
+    const fault: {writeError?:Error;failReadAt?:number}={};
+    const h=harness(true,false,fault);
+    const update={gridOptions:{frozenColumnIds:["A"]}};
+    if(scenario==="no-op")await h.service.updatePageWidget("doc-1",7,21,update);
+    h.writes.length=0;
+    const beforeReads=h.getReads();
+    if(scenario==="acknowledged"||scenario==="no-op")fault.failReadAt=beforeReads+3;
+    if(scenario==="http")fault.writeError=new GristApiError("HTTP 503",503,"private native grid diagnostic","UNCERTAIN");
+    if(scenario==="transport")fault.writeError=new GristTransportError("Transport error","UNCERTAIN",new Error("private native grid diagnostic"));
+    await assert.rejects(h.service.updatePageWidget("doc-1",7,21,update),error=>{
+      const result=JSON.parse(errorResult(error).content[0]!.text);
+      if(scenario==="no-op"){
+        assert.deepEqual(result,{code:"operation_failed",error:"Widget state could not be verified; no native write was dispatched. Inspect before retry."});
+      }else{
+        assert.equal(result.effectState,scenario==="acknowledged"?"APPLIED":"UNCERTAIN");
+        assert.equal(result.postconditionVerified,scenario==="acknowledged"?false:undefined);
+        assert.equal(result.status,scenario==="http"?503:undefined);
+        assert.equal(result.retryWholeOperation,false);
+        assert.equal(Object.hasOwn(result,"createdId"),false);
+      }
+      assert.equal(JSON.stringify(result).includes("private native grid diagnostic"),false);
+      return true;
+    });
+    assert.equal(h.writes.length,scenario==="no-op"?0:1);
+    assert.equal(h.getReads()-beforeReads,scenario==="http"||scenario==="transport"?2:3);
+  }
 });

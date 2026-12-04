@@ -317,7 +317,7 @@ test("updatePageWidget sends section and visible-field changes in one bounded ap
 test("updatePageWidget accepts an already-satisfied visible-field plan as a no-op", async () => {
   const { adapter, observed } = harness();
 
-  await adapter.updatePageWidget("doc-1", 11, {
+  const dispatched = await adapter.updatePageWidget("doc-1", 11, {
     visibleFields: {
       expected: [
         { columnId: "Email" },
@@ -330,6 +330,7 @@ test("updatePageWidget accepts an already-satisfied visible-field plan as a no-o
     }
   });
 
+  assert.equal(dispatched, false);
   assert.deepEqual(observed, []);
 });
 
@@ -411,7 +412,7 @@ test("updatePageWidget applies only targeted persistent-filter records in the sa
 test("updatePageWidget accepts an already-satisfied filter plan as a no-op", async () => {
   const { adapter, observed } = harness();
 
-  await adapter.updatePageWidget("doc-1", 11, {
+  const dispatched = await adapter.updatePageWidget("doc-1", 11, {
     filters: {
       expected: [],
       removeFilterIds: [],
@@ -420,6 +421,7 @@ test("updatePageWidget accepts an already-satisfied filter plan as a no-op", asy
     }
   });
 
+  assert.equal(dispatched, false);
   assert.deepEqual(observed, []);
 });
 
@@ -432,4 +434,14 @@ test("contradictory CreateViewSection acknowledgement does not expose a created 
     return true;
   });
   assert.equal(observed.length,1);
+});
+
+
+test("widget adapter acknowledges a nonempty native bundle only after its response", async () => {
+  const {adapter,observed}=harness();
+  assert.equal(await adapter.updatePageWidget("doc-1",11,{title:"New title"}),true);
+  assert.equal(observed.length,1);
+  const failure=new Error("native response lost");
+  const failed=new GristUiActionsAdapter({applyUserActions:async()=>{throw failure;}});
+  await assert.rejects(failed.updatePageWidget("doc-1",11,{title:"New title"}),error=>error===failure);
 });
