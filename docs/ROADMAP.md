@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Align table and column seed reconciliation at the existing native preflight
-  boundary, preserving the typed native HTTP/transport evidence for seed and
-  reciprocal-reference creation failures before acknowledgement. Keep exact
-  creation identity verification and no whole-operation replay.
+No selected unfinished work.
 
 ## Deferred work
 

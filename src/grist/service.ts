@@ -82,15 +82,24 @@ export class PartialBatchError extends Error {
 }
 
 export class SchemaWriteVerificationError extends Error {
+  public readonly status: number | undefined;
+
   constructor(
     public readonly operation: string,
     public readonly effectState: "APPLIED" | "UNCERTAIN",
-    message: string
+    message: string,
+    nativeFailure?: unknown
   ) {
     super(
       `${message} The schema write may already have succeeded; do not retry the whole operation blindly.`
     );
     this.name = "SchemaWriteVerificationError";
+    // Preserve only HTTP failure status from an unacknowledged native write,
+    // never a private response body or a subsequent readback failure.
+    this.status = effectState === "UNCERTAIN" &&
+      nativeFailure instanceof GristApiError && isUncertainGristEffect(nativeFailure) &&
+      Number.isInteger(nativeFailure.status) && nativeFailure.status >= 400 && nativeFailure.status <= 599
+      ? nativeFailure.status : undefined;
   }
 }
 
@@ -717,6 +726,9 @@ export class GristService {
     const missing=missingTableSeeds(before,tables);
     if(!missing.length)return {tables:tables.map(t=>({id:t.id,created:false})),
       changed:false,persistedSchemaVerified:true};
+    if(!isDeepStrictEqual(before,tableSeedSnapshot(await read()))) {
+      throw new Error("Native table metadata changed before creation; reconcile first.");
+    }
     let acknowledged = false;
     try {
       const result=projectCreatedItems(
@@ -735,8 +747,7 @@ export class GristService {
         changed:true,persistedSchemaVerified:true};
     }catch(error){
       throw new SchemaWriteVerificationError("ensure_tables", acknowledged ? "APPLIED" : "UNCERTAIN",
-        "Table creation was attempted but the outcome is uncertain: "+
-        (error instanceof Error?error.message:"unknown"));
+        "Native table creation could not be verified.", error);
     }
   }
 
@@ -809,8 +820,9 @@ export class GristService {
       const pair=verifyCreatedReferenceRelation(before,await read(),tableId,columnId,targetTableId);
       if(!await empty()||!isDeepStrictEqual(policy,await readPolicy()))throw Error("Native table emptiness or policy changed during creation.");
       return {...result,...pair,changed:true,persistedRelationVerified:true};
-    } catch {
-      throw new SchemaWriteVerificationError("ensure_reverse_reference", acknowledged ? "APPLIED" : "UNCERTAIN","Native reciprocal reference effect may be uncertain; inspect before retry.");
+    } catch (error) {
+      throw new SchemaWriteVerificationError("ensure_reverse_reference", acknowledged ? "APPLIED" : "UNCERTAIN",
+        "Native reciprocal reference creation could not be verified.", error);
     }
   }
 
@@ -952,8 +964,7 @@ export class GristService {
         changed:true,persistedSchemaVerified:true};
     }catch(error){
       throw new SchemaWriteVerificationError("ensure_columns", acknowledged ? "APPLIED" : "UNCERTAIN",
-        "Native column creation was attempted but the outcome is uncertain: "+
-        (error instanceof Error?error.message:"unknown effect"));
+        "Native column creation could not be verified.", error);
     }
   }
 

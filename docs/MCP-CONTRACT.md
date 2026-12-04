@@ -91,8 +91,9 @@ initial data column uses `fields:{type,isFormula:false}` and must persist a
 native `isFormula:false`. A matching computed column is a conflict before
 any additional table creation. Gia reads the complete expanded native table and column identities,
 rejects a missing or conflicting requested seed column on an existing table
-before writing, and creates only absent tables. It verifies every created
-stable ID, the requested column types, explicit writable intent when supplied,
+before writing, and creates only absent tables. Before creation, it rereads
+the bounded normalized table/column seed snapshot and refuses observed changes,
+as for column seed reconciliation. It verifies every created stable ID, the requested column types, explicit writable intent when supplied,
 and preservation of all preexisting table/column identities, types and observed
 formula flags. Extra columns added later are preserved;
 a repeat with the same seeds is a no-op. Incomplete metadata fails closed.
@@ -1657,7 +1658,11 @@ was dispatched and inspection is required before retry. Native response loss
 remains uncertain. Partial and uncertain outcomes use explicit typed errors and
 `retryWholeOperation: false`. An uncertain native write error (single request or batch) includes `status` when
 its native cause is an HTTP 4xx/5xx response; the status is an observation,
-not a no-effect or ACL-cause guarantee. Native response bodies remain private.
+not a no-effect or ACL-cause guarantee. Table/column seed reconciliation and
+reciprocal reference creation retain that status in their existing structured
+schema verification error when the write itself fails before acknowledgement;
+a later readback failure does not become native write-response evidence.
+Native response bodies remain private.
 Error content is text-only to avoid validation against
 a success output schema. No atomicity, effective confidentiality or automatic retry
 guarantee is implied by a successful persisted-state verification.
