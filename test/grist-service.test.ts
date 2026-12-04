@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { AccessPolicy } from "../src/grist/accessPolicy.js";
 import type { GristClient } from "../src/grist/client.js";
+import { errorResult } from "../src/mcp/results.js";
 import { GristService, PartialBatchError } from "../src/grist/service.js";
 
 function service(
@@ -645,4 +646,29 @@ test("ensure_tables validates the complete batch before writes and fails closed 
   });
   await assert.rejects(()=>bad.grist.ensureTables("doc",valid),/identity|metadata/);
   assert.equal(writes,1);
+});
+
+
+test("table and column seeds distinguish missing native acknowledgement from failed readback", async () => {
+  for (const kind of ["tables","columns"] as const) {
+    for (const result of ["lost","malformed","acknowledged"] as const) {
+      let writes=0;
+      const create=async()=>{
+        writes++;
+        if(result==="lost") throw new Error("private diagnostic");
+        return {[kind]:result==="malformed"?[]:[{id:"Seed"}]};
+      };
+      const {grist}=service(1000,100,2,20,{createTables:create,createColumns:create});
+      const column={id:"Seed",fields:{type:"Text"}};
+      const action=kind==="tables"?grist.ensureTables("doc",[{id:"Seed",columns:[column]}]):grist.ensureColumns("doc","Items",[column]);
+      await assert.rejects(action,(error:unknown)=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.effectState,result==="acknowledged"?"APPLIED":"UNCERTAIN");
+        assert.equal(body.retryWholeOperation,false);
+        assert.equal(body.postconditionVerified,false);
+        return true;
+      });
+      assert.equal(writes,1);
+    }
+  }
 });

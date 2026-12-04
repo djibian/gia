@@ -1795,8 +1795,7 @@ export class AuthorizedGristService {
         }
         return { ...result, changed: true };
       } catch {
-        throw new UiWriteVerificationError("configure_trusted_widget_references",
-          widgetId, "Native widget reference configuration is uncertain; reconcile before retry.");
+        throw new UiWriteVerificationError("configure_trusted_widget_references", "Native widget reference configuration is uncertain; reconcile before retry.");
       }
     });
   }
@@ -3117,13 +3116,15 @@ export class AuthorizedGristService {
       if (!isDeepStrictEqual(before, await read())) {
         throw new Error("Native formula metadata changed before replacement; reconcile first.");
       }
+      let acknowledged = false;
       try {
         await this.inner.updateColumns(id, tableId, [
           { id: columnId, fields: planned.fields }
         ]);
+        acknowledged = true;
         verifyColumnFormulaReplacement(before, await read(), columnId, formula, limit, formulaKind, recalculation);
       } catch (error) {
-        throw new SchemaWriteVerificationError("replace_column_formula",
+        throw new SchemaWriteVerificationError("replace_column_formula", acknowledged || (error instanceof SchemaWriteVerificationError && error.effectState === "APPLIED") ? "APPLIED" : "UNCERTAIN",
           "Native formula effect may be uncertain; inspect before retry: " +
           (error instanceof Error ? error.message : "unknown result"));
       }
@@ -3155,7 +3156,7 @@ export class AuthorizedGristService {
           throw new Error("Native Form options differ from requested preserved state.");
         }
       } catch (error) {
-        throw new SchemaWriteVerificationError("update_form_column_options",
+        throw new SchemaWriteVerificationError("update_form_column_options", "APPLIED",
           error instanceof Error ? error.message : "Form option post-read failed.");
       }
       return { ...base, changed: true,
@@ -3234,16 +3235,18 @@ export class AuthorizedGristService {
       if (!isDeepStrictEqual(await read(),before)) {
         throw new Error("Native presentation changed before update; reconcile first.");
       }
+      let acknowledged = false;
       try {
         if(before.fieldRef!==undefined) await this.uiActions.updateFormFieldOptions(id,before.fieldRef,plan.widgetOptions);
         else await this.inner.updateColumns(id,tableId,[{id:columnId,fields:{widgetOptions:plan.widgetOptions}}]);
+        acknowledged = true;
         const after = await read();
         if (after.fieldRef!==before.fieldRef || !isDeepStrictEqual(after.metadata,before.metadata) || !isDeepStrictEqual(after.options,plan.options)) {
           throw new Error("Native presentation or preserved metadata differs after write.");
         }
         return {...result,changed:true,persistedOptionsVerified:true};
       } catch(error) {
-        throw new SchemaWriteVerificationError(operation,
+        throw new SchemaWriteVerificationError(operation, acknowledged || (error instanceof SchemaWriteVerificationError && error.effectState === "APPLIED") ? "APPLIED" : "UNCERTAIN",
           "Native presentation update may be uncertain; inspect before retry: " +
           (error instanceof Error ? error.message : "unknown effect"));
       }
@@ -3306,15 +3309,17 @@ export class AuthorizedGristService {
         changed:plan.changed,persistedOptionsVerified:true,nativeRenderingQualified:false};
       if(!plan.changed)return result;
       if(!isDeepStrictEqual(before,await read()))throw new Error("Native field ownership changed before update; reconcile first.");
-      try{
+      let acknowledged = false;
+      try {
         await this.uiActions.updateFormFieldOptions(id,before.fieldRef,plan.widgetOptions);
+        acknowledged = true;
         const after=await read();
         const expected={...before,source:change.source,localOptions:plan.widgetOptions,
           field:{...before.field,widgetOptions:plan.widgetOptions}};
         if(!isDeepStrictEqual(after,expected))throw new Error("Native field ownership or preserved metadata differs after write.");
         return result;
       }catch(error){
-        throw new SchemaWriteVerificationError("set_field_presentation_source",
+        throw new SchemaWriteVerificationError("set_field_presentation_source", acknowledged ? "APPLIED" : "UNCERTAIN",
           "Native field ownership update may be uncertain; inspect before retry: "+
           (error instanceof Error?error.message:"unknown effect"));
       }
@@ -3362,7 +3367,7 @@ export class AuthorizedGristService {
           throw new Error("Native dropdown options or reference schema differ from requested state.");
         }
       } catch (error) {
-        throw new SchemaWriteVerificationError("update_dropdown_condition",
+        throw new SchemaWriteVerificationError("update_dropdown_condition", "APPLIED",
           error instanceof Error ? error.message : "Dropdown post-read failed.");
       }
       return { ...base, changed: true,
@@ -3438,6 +3443,7 @@ export class AuthorizedGristService {
       let formula=plan.formula;
       const sameOwner=(snapshot:typeof before)=>snapshot.kind===before.kind &&
         snapshot.tableRef===before.tableRef && snapshot.sequence.ownerRef===before.sequence.ownerRef;
+      let acknowledged = false;
       try {
         if (plan.add) {
           const helperRef=await this.uiActions.addStyleRule(id,target.tableId,before.kind,before.sequence.ownerRef);
@@ -3464,6 +3470,7 @@ export class AuthorizedGristService {
           ...(plan.reorder?{refs:expected.map(rule=>rule.helperRef)}:{}),
           ...(helperToRemove?{removeColumnId:helperToRemove}:{})
         });
+        acknowledged = true;
         const after=await read();
         const columns=(after.metadata.columns as {records?:Array<{id:number}>}).records;
         if (!sameOwner(after) || !isDeepStrictEqual(after.sequence.rules,expected) ||
@@ -3476,7 +3483,7 @@ export class AuthorizedGristService {
             operation==="style_rules"&&before.sequence.rules.length<=1?{}:{styleRuleCount:expected.length})};
       } catch {
         // No private native error payload or helper identity leaves this adapter.
-        throw new SchemaWriteVerificationError(operation,"Native style effect may be partial or uncertain; inspect before retry.");
+        throw new SchemaWriteVerificationError(operation, acknowledged ? "APPLIED" : "UNCERTAIN","Native style effect may be partial or uncertain; inspect before retry.");
       }
     });
   }

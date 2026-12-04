@@ -52,7 +52,7 @@ test("ambiguous UI writes preserve retryWholeOperation false and a created ID wh
 
 test("projects schema result-normalization failure as an applied no-retry verification error", () => {
   const result = errorResult(
-    new SchemaWriteVerificationError("rename_column", "Native result missing")
+    new SchemaWriteVerificationError("rename_column", "APPLIED", "Native result missing")
   );
   const parsed = body(result);
 
@@ -148,4 +148,10 @@ test("other failures use the generic typed category", () => {
   assert.equal(parsed.code, "operation_failed");
   assert.equal(parsed.error, "invalid request");
   assertNoStructuredErrorContent(result);
+});
+
+
+test("projects an unacknowledged schema mutation as uncertain without retry or private details", () => {
+  const parsed = body(errorResult(new SchemaWriteVerificationError("ensure_columns", "UNCERTAIN", "private native diagnostic")));
+  assert.deepEqual(parsed, {code:"write_verification_failed", error:"Grist schema write verification failed", operation:"ensure_columns", effectState:"UNCERTAIN", postconditionVerified:false, retryWholeOperation:false});
 });
