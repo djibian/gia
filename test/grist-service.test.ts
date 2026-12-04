@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { AccessPolicy } from "../src/grist/accessPolicy.js";
-import type { GristClient } from "../src/grist/client.js";
+import { GristApiError, GristTransportError, type GristClient } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
 import { GristService, PartialBatchError } from "../src/grist/service.js";
 
@@ -669,6 +669,81 @@ test("table and column seeds distinguish missing native acknowledgement from fai
         return true;
       });
       assert.equal(writes,1);
+    }
+  }
+});
+
+
+test("table seed reconciliation refuses changed native identities and newly occupied targets before writing",async()=>{
+  const existing={id:"Existing",fields:{tableRef:1},columns:[{id:"Name",fields:{colRef:11,type:"Text",isFormula:false}}]};
+  const seed={id:"Seed",columns:[{id:"Name",fields:{type:"Text"}}]};
+  for(const changed of [
+    [{...existing,fields:{tableRef:2}}],
+    [{...existing,columns:[{id:"Name",fields:{colRef:12,type:"Text",isFormula:false}}]}],
+    [{...existing,columns:[{id:"Name",fields:{colRef:11,type:"Int",isFormula:false}}]}],
+    [existing,{id:"Seed",fields:{tableRef:2},columns:[{id:"Name",fields:{colRef:12,type:"Text"}}]}]
+  ]){
+    let reads=0,writes=0;
+    const {grist}=service(1000,100,2,20,{
+      listTables:async()=>({tables:++reads===1?[existing]:changed}),
+      createTables:async()=>{writes++;return {tables:[{id:"Seed"}]};}
+    });
+    await assert.rejects(grist.ensureTables("doc",[seed]),/changed before creation/);
+    assert.equal(reads,2);assert.equal(writes,0);
+  }
+  let reads=0,writes=0;
+  const {grist}=service(1000,100,2,20,{
+    listTables:async()=>{reads++;return {tables:[existing]};},
+    createTables:async()=>{writes++;return {tables:[]};}
+  });
+  assert.equal((await grist.ensureTables("doc",[{id:"Existing",columns:seed.columns}]) as {changed:boolean}).changed,false);
+  assert.equal(reads,1);assert.equal(writes,0);
+});
+
+test("schema creation failures retain only native unacknowledged write status, not readback status or private bodies",async()=>{
+  const ordinary={summarySourceTable:0,onDemand:false,locked:false};
+  const relation={tables:[
+    {id:"Children",fields:{...ordinary,tableRef:1},columns:[{id:"Parent",fields:{colRef:11,type:"Ref:Parents",isFormula:false,formula:"",reverseCol:0}}]},
+    {id:"Parents",fields:{...ordinary,tableRef:2},columns:[{id:"Name",fields:{colRef:12,type:"Text",isFormula:false,formula:"",reverseCol:0}}]}
+  ]};
+  const seed={id:"Seed",fields:{type:"Text"}};
+  const privateDiagnostic="private native creation diagnostic";
+  for(const operation of ["ensure_tables","ensure_columns","ensure_reverse_reference"] as const){
+    for(const scenario of ["http403","http503","invalid_json","transport","postread"] as const){
+      let writes=0,reads=0;
+      const nativeError=scenario==="transport"
+        ? new GristTransportError("Transport error","UNCERTAIN",new Error(privateDiagnostic))
+        : new GristApiError("Native response error",scenario==="http403"?403:scenario==="invalid_json"?200:503,privateDiagnostic,"UNCERTAIN");
+      const read=async()=>{
+        reads++;
+        if(writes&&scenario==="postread")throw new GristApiError("Native read failed",503,privateDiagnostic);
+        return operation==="ensure_reverse_reference"?relation:{tables:[],columns:[]};
+      };
+      const write=async()=>{
+        writes++;
+        if(scenario!=="postread")throw nativeError;
+        return {tables:[{id:"Seed"}],columns:[{id:"Seed"}]};
+      };
+      const {grist}=service(1000,100,2,20,{
+        getDocument:async()=>({access:"owners"}),listTables:read,listColumns:read,
+        createTables:write,createColumns:write,applyUserActions:write
+      });
+      const request=operation==="ensure_tables"?grist.ensureTables("doc",[{id:"Seed",columns:[seed]}]):
+        operation==="ensure_columns"?grist.ensureColumns("doc","Items",[seed]):
+          grist.ensureReverseReference("doc","Children","Parent","Parents");
+      await assert.rejects(request,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.code,"write_verification_failed");
+        assert.equal(body.operation,operation);
+        assert.equal(body.effectState,scenario==="postread"?"APPLIED":"UNCERTAIN");
+        assert.equal(body.status,scenario==="http403"?403:scenario==="http503"?503:undefined);
+        assert.equal(body.retryWholeOperation,false);
+        assert.equal(body.postconditionVerified,false);
+        assert.equal(JSON.stringify(body).includes(privateDiagnostic),false);
+        return true;
+      });
+      assert.equal(writes,1);
+      assert.equal(reads,scenario==="postread"?3:2);
     }
   }
 });
