@@ -213,6 +213,19 @@ function assertCompleteUiSnapshot(context: CompletenessAwareDocumentUiContext): 
   );
 }
 
+// Only complete, normalized acknowledgements with new identities can support
+// recovery. A returned existing ID is not proof of a creation.
+function acknowledgedNewWidgetIds(
+  before: DocumentUiContext,
+  created: readonly {widgetId: number}[],
+  count: number
+): number[] | undefined {
+  const ids = created.map(item => item.widgetId);
+  const old = new Set(before.pages.flatMap(page => page.widgets.map(widget => widget.id)));
+  return ids.length === count && new Set(ids).size === count &&
+    ids.every(id => Number.isSafeInteger(id) && id > 0 && !old.has(id)) ? ids : undefined;
+}
+
 function exposeUiSnapshotCompleteness(
   value: unknown,
   context: CompletenessAwareDocumentUiContext
@@ -652,7 +665,9 @@ export class AuthorizedGristService {
       const before = await this.loadDocumentUi(id);
       assertCompleteUiSnapshot(before);
       const created = await this.uiActions.createEmptyPage(id, tableId, name);
+      const createdId = before.pages.some(page => page.id === created.pageId) ? undefined : created.pageId;
       try {
+        if (createdId === undefined) throw new Error("Native page creation returned an existing identity.");
         const ui = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(ui);
         const page = ui.pages.find((candidate) => candidate.id === created.pageId);
@@ -671,8 +686,8 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "create_page",
-          created.pageId,
-          error instanceof Error ? error.message : "Created page could not be verified."
+          error instanceof Error ? error.message : "Created page could not be verified.",
+          createdId
         );
       }
     });
@@ -716,7 +731,8 @@ export class AuthorizedGristService {
       let createdId: number | undefined;
       try {
         const created = await this.uiActions.createEmptyPage(id, tableId, pageName);
-        createdId = created.pageId;
+        createdId = before.pages.some(page => page.id === created.pageId) ? undefined : created.pageId;
+        if (createdId === undefined) throw new Error("Native page creation returned an existing identity.");
         const after = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(after);
         const unique = after.pages.filter(page => page.name === pageName);
@@ -732,8 +748,8 @@ export class AuthorizedGristService {
           persistedPageVerified:true};
       } catch (error) {
         throw new UiWriteVerificationError("ensure_page",
-          createdId,
-          error instanceof Error ? error.message : "Native page creation could not be verified.");
+          error instanceof Error ? error.message : "Native page creation could not be verified.",
+          createdId);
       }
     });
   }
@@ -790,7 +806,8 @@ export class AuthorizedGristService {
         const created = await this.uiActions.addPageWidget(
           id, pageId, tableRef, type, summaryPlan?.groupByColumnRefs
         );
-        createdId = created.widgetId;
+        createdId = acknowledgedNewWidgetIds(before, [created], 1)?.[0];
+        if (createdId === undefined) throw new Error("Native widget creation returned an existing or invalid identity.");
         const afterTables = summaryPlan ? await readSummaryState() : undefined;
         const after = await this.loadDocumentUi(id, afterTables?.visible);
         assertCompleteUiSnapshot(after);
@@ -820,8 +837,8 @@ export class AuthorizedGristService {
           ...(summary ? { summary } : {}), changed: true, createdWidgetId: createdId,
           persistedWidgetVerified: true };
       } catch (error) {
-        throw new UiWriteVerificationError("ensure_page_widget", createdId,
-          error instanceof Error ? error.message : "Native widget effect is uncertain.");
+        throw new UiWriteVerificationError("ensure_page_widget",
+          error instanceof Error ? error.message : "Native widget effect is uncertain.", createdId);
       }
     });
   }
@@ -861,7 +878,9 @@ export class AuthorizedGristService {
         summaryPlan?.groupByColumnRefs
       );
 
+      const createdId = acknowledgedNewWidgetIds(before, [created], 1)?.[0];
       try {
+        if (createdId === undefined) throw new Error("Native widget creation returned an existing or invalid identity.");
         const afterTables = summaryPlan
           ? await this.inner.listTables(id, { expandColumns: true })
           : undefined;
@@ -900,8 +919,8 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "add_page_widget",
-          created.widgetId,
-          error instanceof Error ? error.message : "Created widget could not be verified."
+          error instanceof Error ? error.message : "Created widget could not be verified.",
+          createdId
         );
       }
     });
@@ -967,11 +986,9 @@ export class AuthorizedGristService {
         });
         return {documentId:id,pageId,widgets,createdWidgetIds:created.map(item=>item.widgetId)};
       } catch (error) {
-        const known = created.map(item=>item.widgetId);
         throw new UiWriteVerificationError("add_page_widgets",
-          "Native section batch effect uncertain; inspect before retry." +
-          (known.length ? " Returned section IDs: " + known.join(",") + "." : "") +
-          " " + (error instanceof Error ? error.message : "unknown result"));
+          "Native section batch effect uncertain; inspect before retry.",
+          acknowledgedNewWidgetIds(before, created, specs.length));
       }
     });
   }
@@ -1090,11 +1107,9 @@ export class AuthorizedGristService {
           created: createdIds.has(widget!.id)
         })), changed: true, persistedWidgetsVerified: true };
       } catch (error) {
-        const known = created.map(item => item.widgetId);
         throw new UiWriteVerificationError("ensure_page_widgets",
-          "Native section reconciliation effect uncertain; inspect before retry." +
-          (known.length ? " Returned section IDs: " + known.join(",") + "." : "") +
-          " " + (error instanceof Error ? error.message : "unknown result"));
+          "Native section reconciliation effect uncertain; inspect before retry.",
+          acknowledgedNewWidgetIds(before, created, missing.length));
       }
     });
   }

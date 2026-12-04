@@ -85,7 +85,8 @@ export function errorResult(error: unknown) {
       error: "Grist UI write verification failed",
       operation: error.operation,
       ...(error.createdId !== undefined ? { createdId: error.createdId } : {}),
-      effectState: error.createdId !== undefined ? "APPLIED" : "UNCERTAIN",
+      ...(error.createdIds !== undefined ? { createdIds: error.createdIds } : {}),
+      effectState: error.createdId !== undefined || error.createdIds !== undefined ? "APPLIED" : "UNCERTAIN",
       postconditionVerified: false,
       retryWholeOperation: false
     };

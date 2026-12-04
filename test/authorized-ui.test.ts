@@ -8,7 +8,9 @@ import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function buildHarness(singleWidget = false) {
+import { errorResult } from "../src/mcp/results.js";
+
+function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncertain" | "collision" = "acknowledged") {
   let pageCreated = false;
   let widgetCreated = false;
   let widget12Deleted = false;
@@ -137,6 +139,12 @@ function buildHarness(singleWidget = false) {
       widgetCreated = true;
       widget12Deleted = false;
       return { pageId, tableRef, widgetId: 11 };
+    },
+    addPageWidgets: async (documentId: string, pageId: number, specs: Array<{tableRef:number;type:string}>) => {
+      uiCalls.push({action:"widget-batch", documentId, pageId, specs});
+      if (batchReply === "uncertain") throw new Error("private diagnostic");
+      // Acknowledge native IDs, but deliberately leave the readback unchanged.
+      return specs.map((spec,index)=>({pageId,tableRef:spec.tableRef,widgetId:batchReply==="collision" && index===0 ? 11 : 31+index}));
     },
     renamePage: async (documentId: string, pageId: number, name: string) => {
       uiCalls.push({ action: "rename-page", documentId, pageId, name });
@@ -587,4 +595,43 @@ test("Form linking refuses to overwrite a source layout changed during the nativ
     ]
   }), /Native Form or its share changed during link resolution/);
   assert.equal(writeCalls, 0);
+});
+
+test("UI batch failures preserve only complete acknowledged new identities for recovery", async () => {
+  const specs = [{tableId:"Personnes",type:"record" as const},{tableId:"Personnes",type:"form" as const}];
+  for (const operation of ["addPageWidgets","ensurePageWidgets"] as const) {
+    for (const reply of ["acknowledged","uncertain","collision"] as const) {
+      const h=buildHarness(true,reply);
+      await h.service.createPage("doc-1","Personnes","Vue générale");
+      const targets = reply==="collision"
+        ? [{tableId:"Personnes",type:"form" as const},{tableId:"Personnes",type:"detail" as const}]
+        : specs;
+      if(reply==="collision") await h.service.addPageWidget("doc-1",7,"Personnes","record");
+      h.uiCalls.length=0;
+      await assert.rejects(h.service[operation]("doc-1",7,targets),(error:unknown)=>{
+        const result=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(result.effectState, reply==="acknowledged" ? "APPLIED" : "UNCERTAIN");
+        assert.deepEqual(result.createdIds, reply==="acknowledged" ? [31,32] : undefined);
+        assert.equal(result.postconditionVerified,false);
+        assert.equal(result.retryWholeOperation,false);
+        assert.equal(JSON.stringify(result).includes("private diagnostic"),false);
+        return true;
+      });
+      assert.equal(h.uiCalls.length,1);
+    }
+  }
+});
+
+test("a native response reusing a prior widget ID cannot be reported as a new creation", async () => {
+  const h=buildHarness(true);
+  await h.service.createPage("doc-1","Personnes","Vue générale");
+  await h.service.addPageWidget("doc-1",7,"Personnes","record");
+  h.uiCalls.length=0;
+  await assert.rejects(h.service.addPageWidget("doc-1",7,"Personnes","record"),(error:unknown)=>{
+    const result=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(result.effectState,"UNCERTAIN");
+    assert.equal(Object.hasOwn(result,"createdId"),false);
+    return true;
+  });
+  assert.equal(h.uiCalls.length,1);
 });

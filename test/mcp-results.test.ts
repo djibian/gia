@@ -39,7 +39,7 @@ test("partial writes preserve completed work and forbid whole-operation retry", 
 
 test("ambiguous UI writes preserve retryWholeOperation false and a created ID when known", () => {
   const result = errorResult(
-    new UiWriteVerificationError("create_page", 17, "verification failed")
+    new UiWriteVerificationError("create_page", "verification failed", 17)
   );
   const parsed = body(result);
 
@@ -154,4 +154,17 @@ test("other failures use the generic typed category", () => {
 test("projects an unacknowledged schema mutation as uncertain without retry or private details", () => {
   const parsed = body(errorResult(new SchemaWriteVerificationError("ensure_columns", "UNCERTAIN", "private native diagnostic")));
   assert.deepEqual(parsed, {code:"write_verification_failed", error:"Grist schema write verification failed", operation:"ensure_columns", effectState:"UNCERTAIN", postconditionVerified:false, retryWholeOperation:false});
+});
+
+test("UI creation evidence projects only valid bounded identifiers", () => {
+  const valid = body(errorResult(new UiWriteVerificationError("add_page_widgets", "private diagnostic", [31, 32])));
+  assert.deepEqual(valid, {code:"write_verification_failed", error:"Grist UI write verification failed",
+    operation:"add_page_widgets", createdIds:[31,32], effectState:"APPLIED",
+    postconditionVerified:false, retryWholeOperation:false});
+  for (const ids of [[], [31,31], [0], [1.5], Array.from({length:9}, (_,i)=>i+1)]) {
+    const invalid = body(errorResult(new UiWriteVerificationError("add_page_widgets", "private diagnostic", ids)));
+    assert.equal(invalid.effectState, "UNCERTAIN");
+    assert.equal(Object.hasOwn(invalid,"createdIds"), false);
+    assert.equal(Object.hasOwn(invalid,"createdId"), false);
+  }
 });
