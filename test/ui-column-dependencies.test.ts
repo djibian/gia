@@ -119,6 +119,10 @@ test("malformed native sort never establishes a complete negative; duplicate met
   const broken=structuredClone(metadata);
   Object.assign(broken.sections.records[0]!.fields,{sortColRefs:42});
   assert.deepEqual(inspect("Items","Shared",broken).widgetSort,{references:[],incomplete:true,truncated:false});
+  // An invalid cross-table native sort pointer is not a proven negative.
+  Object.assign(broken.sections.records[0]!.fields,{sortColRefs:"[]"});
+  Object.assign(broken.sections.records[1]!.fields,{sortColRefs:"[10]"});
+  assert.deepEqual(inspect("Items","Shared",broken).widgetSort,{references:[],incomplete:true,truncated:false});
   broken.fields.records.push(field(1,106,10));
   const result=inspect("Items","Shared",broken);
   assert.deepEqual(result.widgetField,{references:[widget(106)],incomplete:true,truncated:false});
