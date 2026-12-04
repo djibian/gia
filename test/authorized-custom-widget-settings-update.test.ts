@@ -8,6 +8,8 @@ import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { approvedWidgets, planTrustedWidgetInstall } from "../src/grist/trustedWidgetInstall.js";
+import { errorResult } from "../src/mcp/results.js";
 import { registerLeanTools } from "../src/mcp/leanTools.js";
 
 const PRIVATE_URL = "https://widget.example.invalid/private?apiKey=synthetic-secret-marker";
@@ -364,4 +366,30 @@ test("MCP update_widget carries Owner-gated reset intent through normalization",
   assert.equal(native.widgetId, "@example/widget");
   assert.equal(native.url, PRIVATE_URL);
   assert.equal(JSON.stringify(reply).includes("synthetic-secret-marker"), false);
+});
+
+
+test("uncertain trusted widget reference update never reports an existing widget as created", async (t) => {
+  const beforeRegistry=process.env.GIA_TRUSTED_CUSTOM_WIDGETS_JSON;
+  const beforeBase=process.env.GRIST_BASE_URL;
+  const base="https://grist.example.org";
+  const registry=JSON.stringify([{key:"widget",name:"Widget",widgetId:"@example/widget",url:"https://widgets.example.org/tools/widget/",directUrl:true,referenceOption:{key:"config",version:1,tableSlots:["source"],columnSlots:{name:"source"},defaults:{}}}]);
+  process.env.GIA_TRUSTED_CUSTOM_WIDGETS_JSON=registry;
+  process.env.GRIST_BASE_URL=base;
+  t.after(()=>{
+    if(beforeRegistry===undefined)delete process.env.GIA_TRUSTED_CUSTOM_WIDGETS_JSON;else process.env.GIA_TRUSTED_CUSTOM_WIDGETS_JSON=beforeRegistry;
+    if(beforeBase===undefined)delete process.env.GRIST_BASE_URL;else process.env.GRIST_BASE_URL=beforeBase;
+  });
+  const installed=planTrustedWidgetInstall({type:"custom",options:{}},approvedWidgets(registry,base)[0]!);
+  const h=harness(false,installed.options);
+  await assert.rejects(h.service.configureTrustedWidgetReferences("doc-1",7,21,"widget",true,{tables:{source:"People"},columns:{name:"Name"}}),(error:unknown)=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"write_verification_failed");
+    assert.equal(body.operation,"configure_trusted_widget_references");
+    assert.equal(body.effectState,"UNCERTAIN");
+    assert.equal(body.retryWholeOperation,false);
+    assert.equal(Object.hasOwn(body,"createdId"),false);
+    return true;
+  });
+  assert.equal(h.writes.length,1);
 });

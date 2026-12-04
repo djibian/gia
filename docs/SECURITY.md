@@ -59,6 +59,9 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
 7. **Effect knowledge.** Confirmed partial writes retain completed targets/counts.
    Response loss and unverified post-state are not proven no-effect. Results forbid
    blind whole-operation replay; known created IDs are retained. No guessed cleanup.
+   Schema verification failures distinguish acknowledged native writes (`APPLIED`,
+   without a verified postcondition) from absent or insufficient acknowledgement
+   (`UNCERTAIN`). An existing update target is never a newly created ID.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
