@@ -11,7 +11,7 @@ import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import { errorResult } from "../src/mcp/results.js";
 
 function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncertain" | "collision" = "acknowledged",
-  hidden: { viewId?: number; sectionId?: number } = {}) {
+  hidden: { viewId?: number; sectionId?: number; onRead?: (tableId: string) => void } = {}) {
   let pageCreated = false;
   let widgetCreated = false;
   let widget12Deleted = false;
@@ -31,6 +31,7 @@ function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncert
       tables: [{ id: "Personnes", fields: { tableRef: 2 } }]
     }),
     queryRecords: async (_documentId: string, tableId: string) => {
+      hidden.onRead?.(tableId);
       if (tableId === "_grist_Pages") {
         return {
           records: pageCreated
@@ -692,4 +693,28 @@ test("raw native section IDs cannot become evidence of scalar or batch widget cr
   h.uiCalls.length=0;
   await assert.rejects(h.service.ensurePageWidgets("doc-1",7,specs),assertUncertain);
   assert.equal(h.uiCalls.length,1);
+});
+
+test("creation preflight detects changes to non-public native identities before writing", async () => {
+  for (const operation of ["ensurePage","ensurePageWidget","addPageWidgets","ensurePageWidgets"] as const) {
+    const hidden: {viewId?: number; sectionId?: number; onRead?: (tableId:string)=>void} = {};
+    const h=buildHarness(true,"acknowledged",hidden);
+    if (operation !== "ensurePage") await h.service.createPage("doc-1","Personnes","Vue générale");
+    h.uiCalls.length=0;
+    let reads=0;
+    hidden.onRead=tableId=>{
+      if (tableId !== (operation==="ensurePage" ? "_grist_Views" : "_grist_Views_section")) return;
+      if (++reads===2) {
+        if (operation==="ensurePage") hidden.viewId=7;
+        else hidden.sectionId=31;
+      }
+    };
+    const specs=[{tableId:"Personnes",type:"record" as const},{tableId:"Personnes",type:"form" as const}];
+    const request = operation==="ensurePage" ? h.service.ensurePage("doc-1","Personnes","Vue générale")
+      : operation==="ensurePageWidget" ? h.service.ensurePageWidget("doc-1",7,"Personnes","record")
+      : h.service[operation]("doc-1",7,specs);
+    await assert.rejects(request,/changed before/);
+    assert.equal(reads,2);
+    assert.equal(h.uiCalls.length,0);
+  }
 });

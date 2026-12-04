@@ -1641,8 +1641,10 @@ array for a complete acknowledged widget batch (including single-missing-item
 reconciliation), only for normalized safe positive identities not present in the
 complete observed native pre-write identity sets (`_grist_Views` and
 `_grist_Views_section`, including non-navigation views and raw sections).
-These internal identity sets are never exposed. This is not atomic CAS or
-proof of identities outside the credential's observed metadata.
+These internal identity sets are never exposed. Where creation already uses
+a preflight re-read, the relevant native identity set must also be unchanged.
+This is not atomic CAS or proof of identities outside the credential's observed
+metadata.
 Inconsistent, incomplete or ambiguous acknowledgement is
 `UNCERTAIN`, without guessed creation IDs. An acknowledged creation with failed
 readback is `APPLIED` with `postconditionVerified: false`; these IDs do not assert

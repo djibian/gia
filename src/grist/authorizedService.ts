@@ -227,6 +227,18 @@ function acknowledgedNewUiIds(
     ids.every(id => Number.isSafeInteger(id) && id > 0 && !old.has(id)) ? ids : undefined;
 }
 
+// The native identity sets are intentionally non-enumerable; ordinary deep
+// comparison of the public UI graph does not include them.
+function sameUiCreationSnapshot(
+  before: DocumentUiContext, fresh: DocumentUiContext, kind: "views" | "sections"
+): boolean {
+  const prior = before[NATIVE_UI_IDENTITIES]?.[kind];
+  const current = fresh[NATIVE_UI_IDENTITIES]?.[kind];
+  return prior !== undefined && current !== undefined &&
+    !before.metadataSnapshotIncomplete && !fresh.metadataSnapshotIncomplete &&
+    isDeepStrictEqual(prior, current) && isDeepStrictEqual(before, fresh);
+}
+
 function exposeUiSnapshotCompleteness(
   value: unknown,
   context: CompletenessAwareDocumentUiContext
@@ -718,7 +730,7 @@ export class AuthorizedGristService {
         return {documentId:id,page:project(matches[0]!),changed:false,
           persistedPageVerified:true};
       }
-      if (!isDeepStrictEqual(before, await this.loadDocumentUi(id)) ||
+      if (!sameUiCreationSnapshot(before, await this.loadDocumentUi(id), "views") ||
           sourceRef !== await this.resolveTableRef(id, tableId)) {
         throw new Error("Native page names or creation table changed before write; reconcile first.");
       }
@@ -790,7 +802,7 @@ export class AuthorizedGristService {
           ...(summary ? { summary } : {}), changed: false, persistedWidgetVerified: true };
       }
       const latestTables = summaryPlan ? await readSummaryState() : undefined;
-      if (!isDeepStrictEqual(before, await this.loadDocumentUi(id, latestTables?.visible)) ||
+      if (!sameUiCreationSnapshot(before, await this.loadDocumentUi(id, latestTables?.visible), "sections") ||
           (summaryPlan ? !isDeepStrictEqual(tables, latestTables) :
             tableRef !== await this.resolveTableRef(id, tableId))) {
         throw new Error("Native widget or source table changed before creation; reconcile first.");
@@ -941,7 +953,7 @@ export class AuthorizedGristService {
       const oldPage = before.pages.find(page => page.id === pageId);
       if (!oldPage) throw new Error("Native target page does not exist.");
       const sourceRefs = await Promise.all(specs.map(item => this.resolveTableRef(id, item.tableId)));
-      if (!isDeepStrictEqual(before, await this.loadDocumentUi(id)) ||
+      if (!sameUiCreationSnapshot(before, await this.loadDocumentUi(id), "sections") ||
           !isDeepStrictEqual(sourceRefs,
             await Promise.all(specs.map(item => this.resolveTableRef(id, item.tableId))))) {
         throw new Error("Native page or source tables changed before batch creation; reconcile first.");
@@ -1051,7 +1063,7 @@ export class AuthorizedGristService {
       }
       const fresh = await this.loadDocumentUi(id);
       assertCompleteUiSnapshot(fresh);
-      if (!isDeepStrictEqual(before, fresh) ||
+      if (!sameUiCreationSnapshot(before, fresh, "sections") ||
           !isDeepStrictEqual(resolved.map(item => item.tableRef),
             await Promise.all(specs.map(item => this.resolveTableRef(id, item.tableId))))) {
         throw new Error("Native page or source table changed before reconciliation; inspect first.");
