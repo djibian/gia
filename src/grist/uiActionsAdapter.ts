@@ -150,19 +150,23 @@ function classifyPageVisibility(
 export class UiWriteVerificationError extends Error {
   public readonly createdId: number | undefined;
   public readonly createdIds: readonly number[] | undefined;
+  public readonly effectState: "APPLIED" | "UNCERTAIN";
 
   constructor(
     public readonly operation: string,
     message: string,
-    created?: number | readonly number[]
+    evidence?: number | readonly number[] | "acknowledged"
   ) {
     super(`${message} The Grist write may already have succeeded; do not retry the whole operation blindly.`);
     this.name = "UiWriteVerificationError";
-    this.createdId = typeof created === "number" && Number.isSafeInteger(created) && created > 0
-      ? created : undefined;
-    this.createdIds = Array.isArray(created) && created.length >= 1 && created.length <= 8 &&
-      created.every(id => Number.isSafeInteger(id) && id > 0) && new Set(created).size === created.length
-      ? [...created] : undefined;
+    this.createdId = typeof evidence === "number" && Number.isSafeInteger(evidence) && evidence > 0
+      ? evidence : undefined;
+    this.createdIds = Array.isArray(evidence) && evidence.length >= 1 && evidence.length <= 8 &&
+      evidence.every(id => Number.isSafeInteger(id) && id > 0) && new Set(evidence).size === evidence.length
+      ? [...evidence] : undefined;
+    // Existing-target acknowledgement never fabricates a creation identity.
+    this.effectState = evidence === "acknowledged" || this.createdId !== undefined ||
+      this.createdIds !== undefined ? "APPLIED" : "UNCERTAIN";
   }
 }
 

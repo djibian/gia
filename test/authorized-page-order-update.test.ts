@@ -7,6 +7,8 @@ import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { PageOrderWrite } from "../src/grist/pageOrder.js";
 import type { GristService } from "../src/grist/service.js";
+import { errorResult } from "../src/mcp/results.js";
+import { GristApiError } from "../src/grist/client.js";
 import {
   UiWriteVerificationError,
   type GristUiActionsAdapter
@@ -36,7 +38,7 @@ const audit = {
   record: () => undefined
 } as unknown as AuditLogger;
 
-function harness(options: { applyWrite?: boolean; nativePositions?: boolean } = {}) {
+function harness(options: { applyWrite?: boolean; nativePositions?: boolean; writeError?: Error } = {}) {
   const applyWrite = options.applyWrite ?? true;
   const pages = [
     { id: 101, viewRef: 1, indentation: 0, pagePos: 1 },
@@ -82,6 +84,7 @@ function harness(options: { applyWrite?: boolean; nativePositions?: boolean } = 
   const uiActions = {
     reorderPages: async (_documentId: string, updates: readonly PageOrderWrite[]) => {
       writes.push([...updates]);
+      if(options.writeError) throw options.writeError;
       if (!applyWrite) return;
       for (const update of updates) {
         const page = pages.find((candidate) => candidate.id === update.pageRecordId)!;
@@ -135,6 +138,7 @@ test("page-order post-write divergence is a non-blind-retry verification failure
     () => service.reorderPages("doc-1", [4, 1, 2, 3]),
     (error: unknown) => {
       assert.ok(error instanceof UiWriteVerificationError);
+      assert.equal(error.effectState,"APPLIED");
       assert.match(error.message, /did not match the requested page order/i);
       assert.match(error.message, /do not retry the whole operation blindly/i);
       return true;
@@ -151,4 +155,17 @@ test("authorized page reorder refuses a hierarchy-changing permutation before wr
     /change the existing page hierarchy/i
   );
   assert.deepEqual(writes, []);
+});
+
+
+test("no-op page reorder makes no native write and an unacknowledged write retains native uncertainty", async () => {
+  const h=harness({writeError:new GristApiError("HTTP 503",503,"private native diagnostic","UNCERTAIN")});
+  assert.deepEqual(await h.service.reorderPages("doc-1",[1,2,3,4]),{documentId:"doc-1",pageIds:[1,2,3,4]});
+  assert.equal(h.writes.length,0);
+  await assert.rejects(h.service.reorderPages("doc-1",[4,1,2,3]),(error:unknown)=>{
+    const result=JSON.parse(errorResult(error).content[0]!.text);
+    assert.deepEqual(result,{code:"uncertain_write",error:"Uncertain Grist write outcome",effectState:"UNCERTAIN",status:503,retryWholeOperation:false});
+    return true;
+  });
+  assert.equal(h.writes.length,1);
 });

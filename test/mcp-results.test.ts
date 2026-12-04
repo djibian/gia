@@ -167,3 +167,10 @@ test("UI creation evidence projects only valid bounded identifiers", () => {
     assert.equal(Object.hasOwn(invalid,"createdId"), false);
   }
 });
+
+
+test("acknowledged existing-target UI verification failure never claims creation",()=>{
+  assert.deepEqual(body(errorResult(new UiWriteVerificationError("publish_form","private native diagnostic","acknowledged"))),
+    {code:"write_verification_failed",error:"Grist UI write verification failed",operation:"publish_form",
+      effectState:"APPLIED",postconditionVerified:false,retryWholeOperation:false});
+});

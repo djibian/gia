@@ -1163,8 +1163,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "rename_page",
-          error instanceof Error ? error.message : "Renamed page could not be verified."
-        );
+          error instanceof Error ? error.message : "Renamed page could not be verified.", "acknowledged");
       }
     });
   }
@@ -1192,8 +1191,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "delete_page",
-          error instanceof Error ? error.message : "Deleted page could not be verified."
-        );
+          error instanceof Error ? error.message : "Deleted page could not be verified.", "acknowledged");
       }
     });
   }
@@ -1210,8 +1208,8 @@ export class AuthorizedGristService {
       if (!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
         throw new Error("Native page hierarchy changed before nesting; reconcile first.");
       }
+      await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
       try {
-        await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
         const after = await this.loadPageOrderSnapshot(id);
         if (!isDeepStrictEqual(after, plan.expected)) {
           throw new Error("Native page nesting altered unrelated hierarchy, visibility or positions.");
@@ -1219,8 +1217,8 @@ export class AuthorizedGristService {
         return {...result,changed:true,nativeHierarchyVerified:true};
       } catch(error) {
         throw new UiWriteVerificationError("nest_page",
-          "Native page nesting effect uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+          "Native page nesting postcondition failed: " +
+          (error instanceof Error ? error.message : "unknown result"), "acknowledged");
       }
     });
   }
@@ -1235,8 +1233,8 @@ export class AuthorizedGristService {
       if (!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
         throw new Error("Native page hierarchy changed before unnesting; reconcile first.");
       }
+      await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
       try {
-        await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
         const after = await this.loadPageOrderSnapshot(id);
         if (!isDeepStrictEqual(after, plan.expected)) {
           throw new Error("Native page unnesting altered unrelated hierarchy, visibility or positions.");
@@ -1244,8 +1242,8 @@ export class AuthorizedGristService {
         return {...result,changed:true,nativeHierarchyVerified:true};
       } catch(error) {
         throw new UiWriteVerificationError("unnest_page",
-          "Native page unnesting effect uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+          "Native page unnesting postcondition failed: " +
+          (error instanceof Error ? error.message : "unknown result"), "acknowledged");
       }
     });
   }
@@ -1257,6 +1255,7 @@ export class AuthorizedGristService {
     return this.execute("reorder_pages", documentIdOrUrl, pageIds.length, async (id) => {
       const before = await this.loadPageOrderSnapshot(id);
       const resolved = resolvePageOrderUpdate(before, pageIds);
+      if (resolved.updates.length === 0) return { documentId: id, pageIds: [...before.visiblePageIds] };
       await this.uiActions.reorderPages(id, resolved.updates);
 
       try {
@@ -1273,8 +1272,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "reorder_pages",
-          error instanceof Error ? error.message : "Updated page order could not be verified."
-        );
+          error instanceof Error ? error.message : "Updated page order could not be verified.", "acknowledged");
       }
     });
   }
@@ -1322,8 +1320,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "delete_page_widget",
-          error instanceof Error ? error.message : "Deleted widget could not be verified."
-        );
+          error instanceof Error ? error.message : "Deleted widget could not be verified.", "acknowledged");
       }
     });
   }
@@ -1387,8 +1384,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError(
           "update_page_layout",
-          error instanceof Error ? error.message : "Updated page layout could not be verified."
-        );
+          error instanceof Error ? error.message : "Updated page layout could not be verified.", "acknowledged");
       }
     });
   }
@@ -1439,8 +1435,8 @@ export class AuthorizedGristService {
           !isDeepStrictEqual(await nativeShare(), originalShare)) {
         throw new Error("Native Form changed before unpublication; reconcile first.");
       }
+      await this.uiActions.unpublishForm(id, widgetId, plan.shareOptions);
       try {
-        await this.uiActions.unpublishForm(id, widgetId, plan.shareOptions);
         const [after, share] = await Promise.all([
           this.loadDocumentUi(id), nativeShare()
         ]);
@@ -1459,8 +1455,8 @@ export class AuthorizedGristService {
           nativePageSharePreserved: true, publicAccessRevocationQualified: false };
       } catch (error) {
         throw new UiWriteVerificationError("unpublish_form",
-          "Native Form unpublication may be uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+          "Native Form unpublication postcondition failed: " +
+          (error instanceof Error ? error.message : "unknown result"), "acknowledged");
       }
     });
   }
@@ -1519,7 +1515,7 @@ export class AuthorizedGristService {
           persistedPageShareVerified: true, publicSubmissionQualified: false };
       } catch (error) {
         throw new UiWriteVerificationError("publish_form",
-          error instanceof Error ? error.message : "Form publication state could not be reread.");
+          error instanceof Error ? error.message : "Form publication state could not be reread.", "acknowledged");
       }
     });
   }
@@ -1625,7 +1621,7 @@ export class AuthorizedGristService {
           nativeFormSubmissionQualified: false };
       } catch (error) {
         throw new UiWriteVerificationError("update_form_layout",
-          error instanceof Error ? error.message : "Native Form layout post-read failed.");
+          error instanceof Error ? error.message : "Native Form layout post-read failed.", "acknowledged");
       }
     });
   }
@@ -1672,7 +1668,7 @@ export class AuthorizedGristService {
           nativeFormRenderingQualified: false };
       } catch (error) {
         throw new UiWriteVerificationError("update_form_field_options",
-          error instanceof Error ? error.message : "Native Form field option post-read failed.");
+          error instanceof Error ? error.message : "Native Form field option post-read failed.", "acknowledged");
       }
     });
   }
@@ -1700,8 +1696,8 @@ export class AuthorizedGristService {
       const plan = planTrustedWidgetInstall(widget, approved);
       const base = { documentId: id, pageId, widgetId, trustedKey };
       if (!plan.changed) return { ...base, changed: false, persistedWidgetVerified: true };
+      await this.uiActions.updatePageWidget(id, widgetId, { optionsJson: plan.optionsJson });
       try {
-        await this.uiActions.updatePageWidget(id, widgetId, { optionsJson: plan.optionsJson });
         const after = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(after);
         const installed = after.pages.find(p => p.id === pageId)
@@ -1716,8 +1712,8 @@ export class AuthorizedGristService {
           remoteCodeExecutionQualified: false, widget: projectPublicWidget(installed) };
       } catch (error) {
         throw new UiWriteVerificationError("install_trusted_widget",
-          "Native trusted widget effect uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+          "Native trusted widget postcondition failed: " +
+          (error instanceof Error ? error.message : "unknown result"), "acknowledged");
       }
     });
   }
@@ -1761,8 +1757,8 @@ export class AuthorizedGristService {
       if (!sameJsonValue((await read()).options,before.options)) {
         throw new Error("Native widget changed before revision update; reconcile first.");
       }
+      await this.uiActions.updatePageWidget(id,widgetId,{optionsJson:plan.optionsJson});
       try {
-        await this.uiActions.updatePageWidget(id,widgetId,{optionsJson:plan.optionsJson});
         const after = await read();
         if (!sameJsonValue(after.options,plan.options) ||
             after.customWidgetSettingsNormalizationIncomplete ||
@@ -1774,8 +1770,8 @@ export class AuthorizedGristService {
           remoteCodeExecutionQualified:false,widget:projectPublicWidget(after)};
       } catch(error) {
         throw new UiWriteVerificationError("update_trusted_widget_revision",
-          "Native widget revision effect uncertain; inspect before retry: " +
-          (error instanceof Error ? error.message : "unknown result"));
+          "Native widget revision postcondition failed: " +
+          (error instanceof Error ? error.message : "unknown result"), "acknowledged");
       }
     });
   }
@@ -1812,8 +1808,8 @@ export class AuthorizedGristService {
       if (!isDeepStrictEqual(fresh, before)) {
         throw new Error("Native widget or reference targets changed before configuration; reconcile first.");
       }
+      await this.uiActions.updatePageWidget(id, widgetId, { optionsJson: before.plan.optionsJson });
       try {
-        await this.uiActions.updatePageWidget(id, widgetId, { optionsJson: before.plan.optionsJson });
         const after = await read();
         if (after.pageRecordId !== before.pageRecordId || after.widget.tableRef !== before.widget.tableRef ||
             after.plan.changed || !sameJsonValue(after.widget.options, before.plan.options)) {
@@ -1821,7 +1817,7 @@ export class AuthorizedGristService {
         }
         return { ...result, changed: true };
       } catch {
-        throw new UiWriteVerificationError("configure_trusted_widget_references", "Native widget reference configuration is uncertain; reconcile before retry.");
+        throw new UiWriteVerificationError("configure_trusted_widget_references", "Native widget reference configuration could not be verified.", "acknowledged");
       }
     });
   }
