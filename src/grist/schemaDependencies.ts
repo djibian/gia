@@ -5,8 +5,8 @@ import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTable
 const MAX_RESULTS = 100;
 type ColumnIdentity = { tableId: string; columnId: string };
 type Domain<T> = { references: T[]; incomplete: boolean; truncated: boolean };
-function domain<T>(): Domain<T> { return { references: [], incomplete: false, truncated: false }; }
-function append<T>(result: Domain<T>, value: T): void {
+export function domain<T>(): Domain<T> { return { references: [], incomplete: false, truncated: false }; }
+export function append<T>(result: Domain<T>, value: T): void {
   if (result.references.length === MAX_RESULTS) result.truncated = true;
   else result.references.push(value);
 }
