@@ -80,7 +80,10 @@ model and DOM-binding qualification, not pixel-height or access claims.
 Incoming direct column dependency inspection composes native visible schema,
 reciprocal identities, explicit trigger dependencies and verified summary grouping
 into bounded public reverse references, without a formula engine or mutation
-prediction. Independent incomplete domains do not hide known references.
+prediction. The same action composes native navigable-widget fields, saved sorts,
+protected filter identities, cross-table select-by endpoints and supported chart,
+calendar and custom mapping roles. Independent incomplete domains do not hide
+known references or relax mutation requirements.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded
