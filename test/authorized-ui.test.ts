@@ -9,9 +9,11 @@ import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
 import { errorResult } from "../src/mcp/results.js";
+import { GristApiError, GristTransportError } from "../src/grist/client.js";
 
 function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncertain" | "collision" = "acknowledged",
-  hidden: { viewId?: number; sectionId?: number; onRead?: (tableId: string) => void } = {}) {
+  hidden: { viewId?: number; sectionId?: number; onRead?: (tableId: string) => void;
+    writeError?: Error; ignoreExistingWrite?: boolean } = {}) {
   let pageCreated = false;
   let widgetCreated = false;
   let widget12Deleted = false;
@@ -155,15 +157,21 @@ function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncert
     },
     renamePage: async (documentId: string, pageId: number, name: string) => {
       uiCalls.push({ action: "rename-page", documentId, pageId, name });
+      if (hidden.writeError) throw hidden.writeError;
+      if (hidden.ignoreExistingWrite) return;
       pageName = name;
     },
     deletePage: async (documentId: string, pageId: number) => {
       uiCalls.push({ action: "delete-page", documentId, pageId });
+      if (hidden.writeError) throw hidden.writeError;
+      if (hidden.ignoreExistingWrite) return;
       pageCreated = false;
       widgetCreated = false;
     },
     deletePageWidget: async (documentId: string, widgetId: number) => {
       uiCalls.push({ action: "delete-widget", documentId, widgetId });
+      if (hidden.writeError) throw hidden.writeError;
+      if (hidden.ignoreExistingWrite) return;
       if (widgetId === 12) widget12Deleted = true;
     },
     updatePageWidget: async (
@@ -716,5 +724,46 @@ test("creation preflight detects changes to non-public native identities before 
     await assert.rejects(request,/changed before/);
     assert.equal(reads,2);
     assert.equal(h.uiCalls.length,0);
+  }
+});
+
+
+test("existing UI mutations distinguish acknowledged mismatch and native uncertainty without creation IDs", async () => {
+  for (const action of ["rename_page","delete_page","delete_page_widget"] as const) {
+    for (const scenario of ["mismatch","http","transport","read_failure"] as const) {
+      const privateDiagnostic="private native UI diagnostic";
+      const flags: Parameters<typeof buildHarness>[2] = {};
+      const h=buildHarness(false,"acknowledged",flags);
+      await h.service.createPage("doc-1","Personnes","Vue générale");
+      if (action==="delete_page_widget") await h.service.addPageWidget("doc-1",7,"Personnes","record");
+      h.uiCalls.length=0;h.capabilities.length=0;
+      flags.ignoreExistingWrite=scenario==="mismatch";
+      if(scenario==="http") flags.writeError=new GristApiError("HTTP 503",503,privateDiagnostic,"UNCERTAIN");
+      if(scenario==="transport") flags.writeError=new GristTransportError("Transport error","UNCERTAIN",new Error(privateDiagnostic));
+      let reads=0;
+      flags.onRead=table=>{
+        if(table==="_grist_Pages") reads++;
+        if(scenario==="read_failure"&&h.uiCalls.length) throw new Error(privateDiagnostic);
+      };
+      const request=action==="rename_page"?h.service.renamePage("doc-1",7,"New name"):
+        action==="delete_page"?h.service.deletePage("doc-1",7):h.service.deletePageWidget("doc-1",7,12);
+      await assert.rejects(request,(error:unknown)=>{
+        const result=JSON.parse(errorResult(error).content[0]!.text);
+        const acknowledged=scenario==="mismatch"||scenario==="read_failure";
+        assert.equal(result.effectState,acknowledged?"APPLIED":"UNCERTAIN");
+        assert.equal(result.code,acknowledged?"write_verification_failed":"uncertain_write");
+        assert.equal(result.operation,acknowledged?action:undefined);
+        assert.equal(result.postconditionVerified,acknowledged?false:undefined);
+        assert.equal(result.status,scenario==="http"?503:undefined);
+        assert.equal(result.retryWholeOperation,false);
+        assert.equal(Object.hasOwn(result,"createdId"),false);
+        assert.equal(Object.hasOwn(result,"createdIds"),false);
+        assert.equal(JSON.stringify(result).includes(privateDiagnostic),false);
+        return true;
+      });
+      assert.equal(reads,scenario==="http"||scenario==="transport"?1:2);
+      assert.equal(h.uiCalls.length,1);
+      assert.deepEqual(h.capabilities,["doc.schema:write"]);
+    }
   }
 });

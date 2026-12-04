@@ -369,7 +369,7 @@ test("MCP update_widget carries Owner-gated reset intent through normalization",
 });
 
 
-test("uncertain trusted widget reference update never reports an existing widget as created", async (t) => {
+test("acknowledged but unverified trusted widget reference update never reports an existing widget as created", async (t) => {
   const beforeRegistry=process.env.GIA_TRUSTED_CUSTOM_WIDGETS_JSON;
   const beforeBase=process.env.GRIST_BASE_URL;
   const base="https://grist.example.org";
@@ -386,7 +386,8 @@ test("uncertain trusted widget reference update never reports an existing widget
     const body=JSON.parse(errorResult(error).content[0]!.text);
     assert.equal(body.code,"write_verification_failed");
     assert.equal(body.operation,"configure_trusted_widget_references");
-    assert.equal(body.effectState,"UNCERTAIN");
+    assert.equal(body.effectState,"APPLIED");
+    assert.equal(body.postconditionVerified,false);
     assert.equal(body.retryWholeOperation,false);
     assert.equal(Object.hasOwn(body,"createdId"),false);
     return true;
