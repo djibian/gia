@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Expose incoming direct native structural dependencies of a public column:
+  visible reference display, reciprocal reference, explicit trigger recalculation
+  and generated summary grouping. Reuse verified identity and grouping readers;
+  bound outputs and distinguish incomplete domains from observed references.
+  No formula dependency engine, mutation prediction or new authority.
 
 ## Deferred work
 
