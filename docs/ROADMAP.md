@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Align configured-column creation with the existing bounded schema seed
+  reconciliation: verify fresh native identities and resolved operands before
+  dispatch, preserve prior schema on readback and retain creation evidence
+  without treating readback errors as native write-response errors.
 
 ## Deferred work
 
