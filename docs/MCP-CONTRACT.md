@@ -795,6 +795,27 @@ access has changed or retry uncertain mutations to accelerate propagation.
 
 One invocation represents one bounded semantic intention. Manager-style tools use a closed `action` discriminator; they do not accept an arbitrary operation list or a generic Grist `/apply` payload.
 
+For incoming direct persisted column references, use
+`grist_inspect(action="column_dependencies", documentId, tableId, columnId)`.
+Requires `doc:read`, fresh native Owner proof and an existing visible ordinary
+column. Returns independent `referenceDisplay`, `reciprocalReference`,
+`triggerRecalculation`, and `summaryGrouping` objects with up to 100 public
+referencing identities each and explicit `incomplete`/`truncated` flags.
+Common visible-column references use native `visibleCol`; reciprocal evidence
+uses the supported mutually verified stored-reference subset; trigger evidence
+uses supported explicit public same-table native `recalcDeps`; summary evidence
+uses verified source/grouping provenance including hidden native grouping metadata.
+Observed contradictory display pointers, one-sided or conflicting reciprocal
+pointers, and unsupported trigger policies mark the relevant domain incomplete
+without suppressing independently verified references. An unavailable grouping
+observation does not suppress other domains. Only public
+stable IDs are returned, never native internal refs, formulas or cells.
+Empty results are scoped to observed supported metadata, not proof of no other
+dependents. The result is neither atomic nor a complete dependency graph and
+never predicts the effect or safety of a rename/deletion. Field-local display,
+UI dependencies, implicit formula reads, styles, and ACLs are outside this
+projection; compose the existing specialized observations separately.
+
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
 Fresh native Owner proof and `doc:read` are required. The selected ID must be

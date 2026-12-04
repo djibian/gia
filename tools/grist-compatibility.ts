@@ -1140,6 +1140,14 @@ async function run(): Promise<void> {
       "relation_visible_column_not_inspected"
     );
 
+    const incomingDisplay = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:"Compat_Customers",columnId:"Name"
+    }),"native_incoming_display") as {referenceDisplay:{references:unknown[]};completeDependencyGraph:boolean};
+    assert(!incomingDisplay.completeDependencyGraph&&
+      isDeepStrictEqual(incomingDisplay.referenceDisplay.references,[
+        {tableId:"Compat_Orders",columnId:"Customer"},{tableId:"Compat_Orders",columnId:"Customers"}
+      ]),"native_incoming_display_wrong");
+
     const nativeCustomerColumns = await gristApi(
       gristBaseUrl,
       apiKey,
@@ -3154,6 +3162,12 @@ async function run(): Promise<void> {
       if (formulaKind==="trigger") assert(isDeepStrictEqual(observed.recalculation,
         {status:"observed",mode:"default",dependencyColumnIds:["Base"]}),"native_trigger_mode_observation_wrong");
     }
+
+    const incomingTrigger=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Base"
+    }),"native_incoming_trigger") as {triggerRecalculation:{references:Array<{columnId:string}>}};
+    assert(incomingTrigger.triggerRecalculation.references.some(c=>c.columnId==="Dependent"),
+      "native_incoming_trigger_wrong");
 
     // Native errors are qualified through the ordinary formula observation, not a simulator.
     const echoFormula = {action:"replace_column_formula",documentId:emptyDocumentId,
@@ -6015,6 +6029,11 @@ async function run(): Promise<void> {
         status:string;sourceTableId:string;groupByColumnIds:string[];nativeGroupSupported:boolean;
         qualification:{status:string;pairs:unknown[];atomicSnapshot:boolean;groupingEventQualified:boolean}
       });
+      const incomingGroup=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:doc,tableId:"Orders",columnId:"Tags"
+      }),"native_incoming_summary") as {summaryGrouping:{references:unknown[];incomplete:boolean}};
+      assert(!incomingGroup.summaryGrouping.incomplete&&
+        isDeepStrictEqual(incomingGroup.summaryGrouping.references,[{tableId}]),"native_incoming_summary_wrong");
       const first=await qualify();
       assert(first.status==="observed"&&first.sourceTableId==="Orders"&&first.nativeGroupSupported&&
         isDeepStrictEqual(first.groupByColumnIds,["Tags"])&&first.qualification.status==="observed"&&
@@ -6052,6 +6071,11 @@ async function run(): Promise<void> {
         {status:string;reverseColumnId:string;changed:boolean;persistedRelationVerified:boolean};
       assert(pair.status==="paired"&&pair.changed&&pair.persistedRelationVerified,"native_relation_create_wrong");
       const reverse=pair.reverseColumnId;
+      const incomingPeer=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",...identity
+      }),"native_incoming_reciprocal") as {reciprocalReference:{references:unknown[];incomplete:boolean}};
+      assert(!incomingPeer.reciprocalReference.incomplete&&isDeepStrictEqual(incomingPeer.reciprocalReference.references,
+        [{tableId:"Parents",columnId:reverse}]),"native_incoming_reciprocal_wrong");
       const add=(tableId:string,fields:Record<string,unknown>)=>callTool(bridgeBaseUrl,"grist_add_records",{documentId:doc,tableId,records:[{fields}]});
       await add("Parents",{Name:"First"});await add("Parents",{Name:"Second"});
       await add("Children",{Name:"Child",Parent:1});

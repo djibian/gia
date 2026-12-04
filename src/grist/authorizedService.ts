@@ -102,6 +102,7 @@ import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
 import { readFormFieldOptions, resolveFormFieldOptions, type FormFieldOptionsInput } from "./formFieldOptions.js";
 import { DocumentContextService } from "./documentContext.js";
+import { inspectColumnDependencies } from "./schemaDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
 import {
   projectPublicColumns,
@@ -552,6 +553,20 @@ export class AuthorizedGristService {
       if(confirmBidirectional!==true)throw Error("Explicit bidirectional reference confirmation required.");
       for(const capability of ["doc:read","doc:write"] as const)await this.authorization.assertDocumentAllowed(this.principal,id,capability);
       return this.inner.ensureReverseReference(id,tableId,columnId,targetTableId);
+    });
+  }
+
+  async inspectColumnDependencies(documentIdOrUrl: string, tableId: string, columnId: string): Promise<unknown> {
+    return this.execute("inspect_column_dependencies", documentIdOrUrl, undefined, async id => {
+      if (!PUBLIC_FORMULA_COLUMN_ID.test(tableId) || !PUBLIC_FORMULA_COLUMN_ID.test(columnId))
+        throw Error("Public stable IDs required.");
+      await this.inner.assertDocumentOwner(id);
+      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
+      const visible = await this.inner.listTables(id,{expandColumns:true});
+      // Independently unavailable summary evidence must not hide visible references.
+      const nativeColumns = await this.inner.queryRecords(id,"_grist_Tables_column",{limit,hidden:true})
+        .catch(() => undefined);
+      return {documentId:id,tableId,columnId,...inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId)};
     });
   }
 

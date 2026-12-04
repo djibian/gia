@@ -22,11 +22,14 @@ function recalcMode(value: unknown): TriggerRecalculation["mode"] | undefined {
   return typeof value === "number" && Number.isInteger(value) ? RECALC_MODES[value] : undefined;
 }
 
-function dependencyRefs(raw: unknown, columns: ReadonlyMap<string, Column>): number[] | undefined {
+export function nativeTriggerDependencyRefs(raw: unknown, known: ReadonlySet<number>): number[] | undefined {
   const refs = raw === null ? [] : Array.isArray(raw) && raw[0] === "L" ? raw.slice(1) : undefined;
   if (!refs || refs.length > 100 || new Set(refs).size !== refs.length) return undefined;
-  const known = new Set([...columns.values()].map(column => column.ref));
   return refs.every(ref => typeof ref === "number" && known.has(ref)) ? refs : undefined;
+}
+
+function dependencyRefs(raw: unknown, columns: ReadonlyMap<string, Column>): number[] | undefined {
+  return nativeTriggerDependencyRefs(raw, new Set([...columns.values()].map(column => column.ref)));
 }
 
 function object(value: unknown): Json | null {
