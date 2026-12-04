@@ -4,10 +4,11 @@ import type { AuditLogger } from "../src/audit/auditLogger.js";
 import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
+import { errorResult } from "../src/mcp/results.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean } = {}) {
+function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error } = {}) {
   let reads = 0, writes = 0;
   let raw = JSON.stringify({ choices: opts.choices ?? ["validé"], custom: { keep: true },
     choiceOptions: { "validé": { fillColor: "#12AB34" } }, formRequired: true });
@@ -25,6 +26,7 @@ function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; cho
     updateColumns: async (_doc: string, _table: string,
       columns: Array<{ id: string; fields: { widgetOptions: string } }>) => {
       writes++;
+      if (opts.writeError) throw opts.writeError;
       raw = columns[0]!.fields.widgetOptions;
       return { updated: true };
     }
@@ -265,4 +267,20 @@ test("format mutation requires Owner even for common options and preserves exact
   writes=0;corrupt=true;
   await assert.rejects(()=>service.patchFormatOptions("doc","Items","Value",{decimals:2}),/may be uncertain/);
   assert.equal(writes,1);
+});
+
+
+test("presentation failure distinguishes lost acknowledgement from failed readback", async () => {
+  for (const [options, expected] of [[{writeError:new Error("private diagnostic")}, "UNCERTAIN"], [{corrupt:true}, "APPLIED"]] as const) {
+    const h = harness(options);
+    await assert.rejects(h.service.appendChoiceOptions("doc","Stages","Status",["en attente"]), (error:unknown) => {
+      const body = JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.effectState, expected);
+      assert.equal(body.postconditionVerified, false);
+      assert.equal(body.retryWholeOperation, false);
+      assert.equal(JSON.stringify(body).includes("private diagnostic"), false);
+      return true;
+    });
+    assert.equal(h.current().writes,1);
+  }
 });

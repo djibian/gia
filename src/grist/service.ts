@@ -84,6 +84,7 @@ export class PartialBatchError extends Error {
 export class SchemaWriteVerificationError extends Error {
   constructor(
     public readonly operation: string,
+    public readonly effectState: "APPLIED" | "UNCERTAIN",
     message: string
   ) {
     super(
@@ -398,7 +399,7 @@ async function resultingSchemaIds(
       return id;
     });
   } catch {
-    throw new SchemaWriteVerificationError(operation, "The resulting stable schema IDs could not be verified.");
+    throw new SchemaWriteVerificationError(operation, "APPLIED", "The resulting stable schema IDs could not be verified.");
   }
 }
 
@@ -605,7 +606,7 @@ export class GristService {
       return { document: after, changed: true };
     } catch (error) {
       throw new SchemaWriteVerificationError(
-        "update_document",
+        "update_document", "APPLIED",
         error instanceof Error
           ? error.message
           : "Updated document metadata could not be verified."
@@ -632,7 +633,7 @@ export class GristService {
       if (settings.locale !== locale) throw Error("Locale postcondition failed.");
       return { documentId, settings, changed: true };
     } catch {
-      throw new SchemaWriteVerificationError("update_document",
+      throw new SchemaWriteVerificationError("update_document", "APPLIED",
         "Native locale post-state uncertain; do not blindly replay.");
     }
   }
@@ -652,7 +653,7 @@ export class GristService {
       if (after.timezone !== timezone) throw new Error("Timezone postcondition not met.");
       return { documentId, settings: after, changed: true };
     } catch {
-      throw new SchemaWriteVerificationError("update_document", "The Grist timezone could not be verified.");
+      throw new SchemaWriteVerificationError("update_document", "APPLIED", "The Grist timezone could not be verified.");
     }
   }
 
@@ -716,13 +717,15 @@ export class GristService {
     const missing=missingTableSeeds(before,tables);
     if(!missing.length)return {tables:tables.map(t=>({id:t.id,created:false})),
       changed:false,persistedSchemaVerified:true};
-    try{
+    let acknowledged = false;
+    try {
       const result=projectCreatedItems(
         await this.client.createTables(documentId,missing),"tables",missing.length,"string"
       ) as {tables:{id:string}[];resultNormalizationIncomplete?:boolean};
       if(result.resultNormalizationIncomplete||
          result.tables.some((table,i)=>table.id!==missing[i]?.id))
         throw new Error("Native Grist returned incomplete or changed table IDs.");
+      acknowledged = true;
       const after=tableSeedSnapshot(await read());
       unchangedTableSeeds(before,after);
       if(missingTableSeeds(after,tables).length)
@@ -731,7 +734,7 @@ export class GristService {
       return {tables:tables.map(t=>({id:t.id,created:ids.has(t.id)})),
         changed:true,persistedSchemaVerified:true};
     }catch(error){
-      throw new SchemaWriteVerificationError("ensure_tables",
+      throw new SchemaWriteVerificationError("ensure_tables", acknowledged ? "APPLIED" : "UNCERTAIN",
         "Table creation was attempted but the outcome is uncertain: "+
         (error instanceof Error?error.message:"unknown"));
     }
@@ -799,13 +802,15 @@ export class GristService {
     if(!await empty()||!isDeepStrictEqual(before,await read())||!await empty()||
         !isDeepStrictEqual(policy,await readPolicy()))
       throw Error("Reciprocal reference creation requires two verified empty ordinary tables and unchanged schema/policy.");
+    let acknowledged = false;
     try {
       await this.client.applyUserActions(documentId,[["AddReverseColumn",tableId,columnId]]);
+      acknowledged = true;
       const pair=verifyCreatedReferenceRelation(before,await read(),tableId,columnId,targetTableId);
       if(!await empty()||!isDeepStrictEqual(policy,await readPolicy()))throw Error("Native table emptiness or policy changed during creation.");
       return {...result,...pair,changed:true,persistedRelationVerified:true};
     } catch {
-      throw new SchemaWriteVerificationError("ensure_reverse_reference","Native reciprocal reference effect may be uncertain; inspect before retry.");
+      throw new SchemaWriteVerificationError("ensure_reverse_reference", acknowledged ? "APPLIED" : "UNCERTAIN","Native reciprocal reference effect may be uncertain; inspect before retry.");
     }
   }
 
@@ -913,6 +918,7 @@ export class GristService {
     if(!isDeepStrictEqual(before,typedColumnSeedSnapshot(await read()))) {
       throw new Error("Native column metadata changed before creation; reconcile first.");
     }
+    let acknowledged = false;
     try {
       const created=projectCreatedItems(
         await this.client.createColumns(documentId, tableId, missing.map(column => {
@@ -930,6 +936,7 @@ export class GristService {
          created.columns.some((c,i)=>c.id!==missing[i]?.id)) {
         throw new Error("Native column creation returned incomplete or changed stable IDs.");
       }
+      acknowledged = true;
       const after=typedColumnSeedSnapshot(await read());
       for(const [id,saved] of before){
         if(!isDeepStrictEqual(after.get(id),saved))
@@ -944,7 +951,7 @@ export class GristService {
       return {tableId,columns:columns.map(c=>({id:c.id,created:ids.has(c.id)})),
         changed:true,persistedSchemaVerified:true};
     }catch(error){
-      throw new SchemaWriteVerificationError("ensure_columns",
+      throw new SchemaWriteVerificationError("ensure_columns", acknowledged ? "APPLIED" : "UNCERTAIN",
         "Native column creation was attempted but the outcome is uncertain: "+
         (error instanceof Error?error.message:"unknown effect"));
     }
@@ -1005,7 +1012,7 @@ export class GristService {
       } catch (error) {
         if (error instanceof SchemaWriteVerificationError) throw error;
         throw new SchemaWriteVerificationError(
-          "update_columns",
+          "update_columns", "APPLIED",
           error instanceof Error
             ? error.message
             : "Updated relation display metadata could not be verified."
@@ -1051,7 +1058,7 @@ export class GristService {
         : undefined;
     if (!actualColumnId) {
       throw new SchemaWriteVerificationError(
-        "rename_column",
+        "rename_column", "APPLIED",
         "Grist RenameColumn did not return the resulting stable column ID."
       );
     }
