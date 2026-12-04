@@ -58,7 +58,7 @@ import {
   columnMutationFieldsSchema,
   tableMutationFieldsSchema
 } from "../operations/schemaMutationContract.js";
-import { getLeanToolMetadata, leanToolHelp } from "./leanRegistry.js";
+import { getLeanToolMetadata, leanActionHelp, leanToolHelp } from "./leanRegistry.js";
 import { errorResult, textResult } from "./results.js";
 
 export interface LeanToolLimits {
@@ -741,11 +741,35 @@ function normalizeWidgetUpdate(
   };
 }
 
+// Select one existing public request branch, never reconstruct a parallel validator.
+function actionInputSchema(schema: z.ZodType, action: string | null) {
+  const branches = schema instanceof z.ZodUnion || schema instanceof z.ZodDiscriminatedUnion
+    ? schema.options : [schema];
+  const matches: z.ZodObject[] = [];
+  for (const branch of branches) {
+    if (!(branch instanceof z.ZodObject)) continue;
+    const discriminator = branch.shape.action;
+    if (action === null ? !Object.hasOwn(branch.shape, "action") :
+      discriminator instanceof z.ZodLiteral && discriminator.safeParse(action).success) {
+      matches.push(branch);
+    }
+  }
+  if (matches.length !== 1) throw new Error("Unknown or ambiguous action for selected tool.");
+  return z.toJSONSchema(matches[0]!, { io: "input" });
+}
+
 export function registerLeanTools(
   server: McpServer,
   grist: AuthorizedGristService,
   limits: LeanToolLimits
 ): void {
+  // Per-registration references to the exact schemas already passed to the SDK.
+  // No Grist state, credentials or separate action schema is retained here.
+  const inputSchemas = new Map<string, z.ZodType>();
+  function rememberSchema<T extends z.ZodType>(name: string, schema: T): T {
+    inputSchemas.set(name, schema);
+    return schema;
+  }
   const newRecordSchema = z.object({
     fields: dictionarySchema(z.unknown())
   }).strict();
@@ -811,7 +835,7 @@ export function registerLeanTools(
     "grist_discover",
     {
       ...getLeanToolMetadata("grist_discover"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_discover", z.discriminatedUnion("action", [
         z.object({ action: z.literal("workspaces") }).strict(),
         z.object({ action: z.literal("documents") }).strict(),
         z
@@ -829,7 +853,7 @@ export function registerLeanTools(
             hidden: z.boolean().default(false)
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -861,7 +885,7 @@ export function registerLeanTools(
     "grist_inspect",
     {
       ...getLeanToolMetadata("grist_inspect"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_inspect", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("document"),
@@ -941,7 +965,7 @@ export function registerLeanTools(
             policyCoverage: accessPolicyCoverageSchema.optional()
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -989,7 +1013,7 @@ export function registerLeanTools(
     "grist_query",
     {
       ...getLeanToolMetadata("grist_query"),
-      inputSchema: z.union([z.object({
+      inputSchema: rememberSchema("grist_query", z.union([z.object({
           action: z.literal("observe_record_access"),
           documentId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
           tableId: tableIdSchema,
@@ -1011,7 +1035,7 @@ export function registerLeanTools(
           hidden: z.boolean().optional(),
           cellFormat: z.enum(["normal", "typed"]).optional()
         })
-        .strict()])
+        .strict()]))
     },
     async (input) => {
       try {
@@ -1038,7 +1062,7 @@ export function registerLeanTools(
     "grist_add_records",
     {
       ...getLeanToolMetadata("grist_add_records"),
-      inputSchema: z.union([
+      inputSchema: rememberSchema("grist_add_records", z.union([
         z.object({
           documentId: documentIdSchema,
           tableId: tableIdSchema,
@@ -1059,7 +1083,7 @@ export function registerLeanTools(
           records: boundedArray(newRecordSchema, Math.min(16, limits.maxWriteRecords))
             .min(2)
         }).strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -1086,7 +1110,7 @@ export function registerLeanTools(
     "grist_change_records",
     {
       ...getLeanToolMetadata("grist_change_records"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_change_records", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("update"),
@@ -1109,7 +1133,7 @@ export function registerLeanTools(
             )
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -1141,7 +1165,7 @@ export function registerLeanTools(
     "grist_add_structure",
     {
       ...getLeanToolMetadata("grist_add_structure"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_add_structure", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("create_document"),
@@ -1219,7 +1243,7 @@ export function registerLeanTools(
               boundedArray(configuredColumnSchema, limits.maxSchemaItems)])
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -1273,7 +1297,7 @@ export function registerLeanTools(
     "grist_change_structure",
     {
       ...getLeanToolMetadata("grist_change_structure"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_change_structure", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("update_document"),
@@ -1637,7 +1661,7 @@ export function registerLeanTools(
             definition: accessUserAttributeDefinitionSchema.optional()
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -1844,7 +1868,7 @@ export function registerLeanTools(
     "grist_add_ui",
     {
       ...getLeanToolMetadata("grist_add_ui"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_add_ui", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("create_page"),
@@ -1897,7 +1921,7 @@ export function registerLeanTools(
             type: z.enum(NATIVE_WIDGET_TYPES)
           }).strict()).min(2).max(8)
         }).strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -1947,7 +1971,7 @@ export function registerLeanTools(
     "grist_change_ui",
     {
       ...getLeanToolMetadata("grist_change_ui"),
-      inputSchema: z.discriminatedUnion("action", [
+      inputSchema: rememberSchema("grist_change_ui", z.discriminatedUnion("action", [
         z
           .object({
             action: z.literal("rename_page"),
@@ -2086,7 +2110,7 @@ export function registerLeanTools(
             update: widgetUpdateSchema()
           })
           .strict()
-      ])
+      ]))
     },
     async (input) => {
       try {
@@ -2183,14 +2207,23 @@ export function registerLeanTools(
     "grist_help",
     {
       ...getLeanToolMetadata("grist_help"),
-      inputSchema: z
+      inputSchema: rememberSchema("grist_help", z
         .object({
-          tools: z.array(z.string().trim().min(1)).max(10).optional()
+          tools: z.array(z.string().trim().min(1)).max(10).optional(),
+          action: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/).nullable().optional()
         })
         .strict()
+        .refine(input => input.action === undefined || input.tools?.length === 1,
+          "Action help requires exactly one tool."))
     },
-    async ({ tools }) => {
+    async ({ tools, action }) => {
       try {
+        if (action !== undefined) {
+          const name = tools?.length === 1 ? tools[0] : undefined;
+          const schema = name === undefined ? undefined : inputSchemas.get(name);
+          if (!name || !schema) throw new Error("Action help requires one known tool.");
+          return textResult(leanActionHelp(name, action, actionInputSchema(schema, action)));
+        }
         return textResult(leanToolHelp(tools, limits));
       } catch (error) {
         return errorResult(error);

@@ -78,6 +78,10 @@ Native grid row-height configuration composes automatic, limited and uniform
 modes through the same verified grid options mechanism, with disposable native
 model and DOM-binding qualification, not pixel-height or access claims.
 The supported subset and its limits are defined by the contract and executable tests.
+Progressive help also exposes a single selected registered input-schema branch
+without duplicating validators, so a client can recover the exact bounded
+request shape without loading unrelated actions. Semantic safeguards remain
+in the current tool guide and runtime checks.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
 consumers and test cases. Their schemas and policy choices never drive core architecture.

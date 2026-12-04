@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize progressive MCP discovery to one explicitly selected action of a
-  single tool (including the existing actionless forms). Derive its input
-  JSON Schema from the registered validator, with no parallel action schema,
-  preserve existing help and security semantics, and exercise exact branch
-  selection, configured bounds, unknown selectors and synthetic examples.
-  Absorb the selection into the current contract and remove this item on
-  integration.
+No selected unfinished work.
 
 ## Deferred work
 

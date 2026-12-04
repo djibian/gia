@@ -131,7 +131,7 @@ export const LEAN_TOOL_REGISTRY: readonly LeanToolDefinition[] = [
     destructive: false,
     title: "Discover supported Grist capabilities",
     description:
-      "List the lean Grist MCP tools or request details for selected tools. Use this for progressive disclosure instead of loading the whole contract into context."
+      "List the lean Grist MCP tools, request selected tool guides, or request the input schema of one action of one tool. Use progressive disclosure instead of loading the whole contract into context."
   }
 ] as const;
 
@@ -454,13 +454,27 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     ]
   },
   grist_help: {
-    request: ["{tools?:string[0..10]} — omit/empty for compact index; supply tool names for these detailed current operations"],
-    constraints: ["Unknown tool names fail explicitly; this guidance does not grant permissions or replace the server input validators."],
+    request: ["{tools?:string[0..10],action?:string|null} — omit/empty for compact index; supply tool names for detailed current operations. With exactly one tool, supply an exact action name, or null for its actionless request branch, to obtain that branch's input JSON Schema."],
+    constraints: ["Unknown tools/actions fail explicitly. Action schema is a projection of the registered validator; semantic refinements and authorization still require the validator, full tool guide and service checks."],
     examples: [{ purpose: "Ask for two selected tool guides", arguments: {
       tools: ["grist_inspect", "grist_change_structure"]
     } }]
   }
 };
+
+export function leanActionHelp(name: string, action: string | null, inputSchema: object) {
+  const tool = getLeanTool(name);
+  return {
+    contractVersion: MCP_CONTRACT_VERSION,
+    tool: tool.name,
+    action,
+    inputSchema,
+    examples: TOOL_GUIDES[tool.name]!.examples.filter(example =>
+      (example.arguments.action ?? null) === action),
+    semanticGuide: { tools: [tool.name] },
+    note: "Input JSON Schema is not authorization or a complete expression of semantic refinements. Request the full tool guide for semantic safeguards and configured limits."
+  };
+}
 
 export function leanToolHelp(
   names?: readonly string[],
