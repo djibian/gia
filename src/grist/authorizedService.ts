@@ -254,13 +254,6 @@ function assertIndividualGrantEmail(email: string): void {
   }
 }
 
-export class DocumentGrantVerificationError extends Error {
-  constructor(message: string) {
-    super(message + " The effect is uncertain; do not replay blindly.");
-    this.name = "DocumentGrantVerificationError";
-  }
-}
-
 function documentGrantSnapshot(raw: unknown): {
   maxInheritedRole: unknown; users: DocumentGrantUser[];
 } {
@@ -2822,9 +2815,8 @@ export class AuthorizedGristService {
         return { documentId: id, role, changed: true,
           persistedGrantVerified: true, effectiveAclVerified: false };
       } catch {
-        throw new DocumentGrantVerificationError(
-          "Document sharing was acknowledged but its native persisted grant could not be verified."
-        );
+        throw new SchemaWriteVerificationError("grant_document_user", "APPLIED",
+          "Native persisted document grant could not be verified.");
       }
     });
   }
@@ -2858,9 +2850,9 @@ export class AuthorizedGristService {
       if (target.access !== expectedRole) {
         throw new Error("Target role differs from the expected previous direct role.");
       }
+      // Existing known native user ID: one per-user delta, not a new invitation.
+      await this.inner.grantDocumentUser(id, email, role);
       try {
-        // Existing known native user ID: one per-user delta, not a new invitation.
-        await this.inner.grantDocumentUser(id, email, role);
         const after = documentGrantSnapshot(await this.inner.listDocumentAccess(id));
         const updated = after.users.find(user => user.email === email);
         const unrelated = (users: readonly DocumentGrantUser[]) => users
@@ -2874,11 +2866,9 @@ export class AuthorizedGristService {
         }
         return {documentId: id, role, changed: true, persistedRoleVerified: true,
           effectiveAclVerified: false};
-      } catch (error) {
-        throw new DocumentGrantVerificationError(
-          "Native document role change may be partial or uncertain: " +
-          (error instanceof Error ? error.message : "unknown result")
-        );
+      } catch {
+        throw new SchemaWriteVerificationError("change_document_user_role", "APPLIED",
+          "Native persisted document role change could not be verified.");
       }
     });
   }
@@ -2911,10 +2901,10 @@ export class AuthorizedGristService {
       if (target.access !== expectedRole) {
         throw new Error("Target direct access differs from the explicitly expected viewer/editor role.");
       }
+      // Native Grist PermissionDelta maps an email to null to remove direct
+      // access, never to delete a user or manipulate workspace membership.
+      await this.inner.revokeDocumentUser(id, email);
       try {
-        // Native Grist PermissionDelta maps an email to null to remove direct
-        // access, never to delete a user or manipulate workspace membership.
-        await this.inner.revokeDocumentUser(id, email);
         const after = documentGrantSnapshot(await this.inner.listDocumentAccess(id));
         const updated = after.users.find(user => user.email === email);
         const unrelated = (users: readonly DocumentGrantUser[]) =>
@@ -2928,11 +2918,9 @@ export class AuthorizedGristService {
         }
         return { documentId: id, changed: true, persistedRevocationVerified: true,
           effectiveAclVerified: false };
-      } catch (error) {
-        throw new DocumentGrantVerificationError(
-          "Native document revocation may be partial or uncertain: " +
-          (error instanceof Error ? error.message : "unknown result")
-        );
+      } catch {
+        throw new SchemaWriteVerificationError("revoke_document_user", "APPLIED",
+          "Native persisted document revocation could not be verified.");
       }
     });
   }
