@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AccessRuleWriteVerificationError } from "../src/grist/accessRules.js";
 import { DocumentBootstrapVerificationError } from "../src/grist/authorizedService.js";
 import { GristApiError } from "../src/grist/client.js";
 import {
@@ -64,15 +63,15 @@ test("projects schema result-normalization failure as an applied no-retry verifi
   assert.equal(JSON.stringify(parsed).includes("Native result missing"), false);
 });
 
-test("projects access-rule verification uncertainty without exposing policy internals", () => {
+test("projects acknowledged ACL verification failure without exposing policy internals", () => {
   const result = errorResult(
-    new AccessRuleWriteVerificationError("Persisted ACL postcondition differs")
+    new SchemaWriteVerificationError("access_rule_group", "APPLIED", "Persisted ACL postcondition differs")
   );
   const parsed = body(result);
 
   assert.equal(parsed.code, "write_verification_failed");
   assert.equal(parsed.operation, "access_rule_group");
-  assert.equal(parsed.effectState, "UNCERTAIN");
+  assert.equal(parsed.effectState, "APPLIED");
   assert.equal(parsed.postconditionVerified, false);
   assert.equal(parsed.retryWholeOperation, false);
   assert.equal(JSON.stringify(parsed).includes("Persisted ACL postcondition differs"), false);

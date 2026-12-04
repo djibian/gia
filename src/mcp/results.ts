@@ -3,7 +3,6 @@ import {
   GristTransportError,
   isUncertainGristEffect
 } from "../grist/client.js";
-import { AccessRuleWriteVerificationError } from "../grist/accessRules.js";
 import { DocumentBootstrapVerificationError } from "../grist/authorizedService.js";
 import {
   PartialBatchError,
@@ -87,15 +86,6 @@ export function errorResult(error: unknown) {
       ...(error.createdId !== undefined ? { createdId: error.createdId } : {}),
       ...(error.createdIds !== undefined ? { createdIds: error.createdIds } : {}),
       effectState: error.createdId !== undefined || error.createdIds !== undefined ? "APPLIED" : "UNCERTAIN",
-      postconditionVerified: false,
-      retryWholeOperation: false
-    };
-  } else if (error instanceof AccessRuleWriteVerificationError) {
-    body = {
-      code: "write_verification_failed",
-      error: "Grist access-rule write verification failed",
-      operation: "access_rule_group",
-      effectState: "UNCERTAIN",
       postconditionVerified: false,
       retryWholeOperation: false
     };
