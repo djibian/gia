@@ -85,7 +85,7 @@ export function errorResult(error: unknown) {
       operation: error.operation,
       ...(error.createdId !== undefined ? { createdId: error.createdId } : {}),
       ...(error.createdIds !== undefined ? { createdIds: error.createdIds } : {}),
-      effectState: error.createdId !== undefined || error.createdIds !== undefined ? "APPLIED" : "UNCERTAIN",
+      effectState: error.effectState,
       postconditionVerified: false,
       retryWholeOperation: false
     };
