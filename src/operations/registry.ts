@@ -54,6 +54,7 @@ const OPERATION_CAPABILITIES = new Map<string, GristCapability>([
   ["inspect_access_rules", "doc:read"],
   ["inspect_style_rules", "doc:read"],
   ["inspect_column_formula", "doc:read"],
+  ["inspect_column_dependencies", "doc:read"],
   ["inspect_reference_relation", "doc:read"],
   ["inspect_summary_group", "doc:read"],
   ["inspect_choice_options", "doc:read"],

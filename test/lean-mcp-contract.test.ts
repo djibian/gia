@@ -1286,3 +1286,12 @@ test("row height uses a closed bounded mode and standalone grid intention",()=>{
     assert.throws(()=>write.options.inputSchema!.parse({...request,update:{gridOptions:{rowHeight}}}));
   assert.throws(()=>write.options.inputSchema!.parse({...request,update:{...request.update,visibleFields:[]}}));
 });
+
+
+test("incoming dependencies accept only a closed public column target",()=>{
+  const inspect=capture({}).find(entry=>entry.name==="grist_inspect")!;
+  const request={action:"column_dependencies",documentId:"doc-1",tableId:"Items",columnId:"Name"};
+  assert.deepEqual(inspect.options.inputSchema!.parse(request),request);
+  for(const bad of [{...request,columnId:"gristHelper_Private"},{...request,tableId:"_grist_Tables"},
+    {...request,raw:true}]) assert.throws(()=>inspect.options.inputSchema!.parse(bad));
+});

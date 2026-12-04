@@ -1,0 +1,93 @@
+import { PUBLIC_FORMULA_COLUMN_ID as publicId, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
+import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
+import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
+
+const MAX_RESULTS = 100;
+type ColumnIdentity = { tableId: string; columnId: string };
+type Domain<T> = { references: T[]; incomplete: boolean; truncated: boolean };
+function domain<T>(): Domain<T> { return { references: [], incomplete: false, truncated: false }; }
+function append<T>(result: Domain<T>, value: T): void {
+  if (result.references.length === MAX_RESULTS) result.truncated = true;
+  else result.references.push(value);
+}
+function nativeRef(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+/** Incoming persisted references, not a dependency engine or deletion prediction.
+ * The visible schema is validated once; private summary metadata is only used
+ * through the existing native grouping projector. No raw fields or refs escape. */
+export function inspectColumnDependencies(
+  visible: unknown, nativeColumns: unknown, limit: number, tableId: string, columnId: string
+) {
+  if (!publicId.test(tableId) || !publicId.test(columnId)) throw Error("Public stable IDs required.");
+  const tables = readVisibleSchema(visible);
+  const target = tables.find(t => t.id === tableId);
+  const column = target?.columns.find(c => c.id === columnId);
+  if (!target || target.fields.summarySourceTable !== 0 || !column)
+    throw Error("Dependency target must be an existing visible ordinary column.");
+  const targetRef = column.fields.colRef;
+  const display = domain<ColumnIdentity>();
+  const reciprocal = domain<ColumnIdentity>();
+  const recalculation = domain<ColumnIdentity>();
+  const grouping = domain<{ tableId: string }>();
+  const sorted = [...tables].sort((a,b) => a.id.localeCompare(b.id));
+  for (const table of sorted) {
+    for (const candidate of [...table.columns].sort((a,b) => a.id.localeCompare(b.id))) {
+      const fields = candidate.fields;
+      if (fields.type !== "Ref:" + tableId && fields.type !== "RefList:" + tableId) continue;
+      if (fields.visibleCol === targetRef) {
+        if (publicId.test(table.id) && publicId.test(candidate.id))
+          append(display, {tableId:table.id,columnId:candidate.id});
+        else display.incomplete = true;
+      } else if (fields.visibleCol !== 0 && !nativeRef(fields.visibleCol)) display.incomplete = true;
+      else if (nativeRef(fields.visibleCol) && !target.columns.some(c => c.fields.colRef === fields.visibleCol))
+        display.incomplete = true;
+    }
+  }
+  if (column.fields.reverseCol !== 0 &&
+      (typeof column.fields.type === "string" && /^(?:Ref|RefList):/.test(column.fields.type))) {
+    const relation = readReferenceRelation(visible, tableId, columnId);
+    if (relation.status === "paired") append(reciprocal, {tableId:relation.targetTableId,columnId:relation.reverseColumnId});
+    else reciprocal.incomplete = true;
+  }
+  const known = new Set(target.columns.map(c => c.fields.colRef as number));
+  for (const candidate of [...target.columns].sort((a,b) => a.id.localeCompare(b.id))) {
+    const fields = candidate.fields;
+    if (typeof fields.isFormula !== "boolean" || typeof fields.formula !== "string") {
+      recalculation.incomplete = true; continue;
+    }
+    if (fields.isFormula || !fields.formula.trim()) continue;
+    const refs = nativeTriggerDependencyRefs(fields.recalcDeps, known);
+    if (!refs || (fields.recalcWhen !== 0 && fields.recalcWhen !== 1 && fields.recalcWhen !== 2)) {
+      recalculation.incomplete = true; continue;
+    }
+    if (refs.includes(targetRef as number)) {
+      if (publicId.test(candidate.id)) append(recalculation, {tableId,columnId:candidate.id});
+      else recalculation.incomplete = true;
+    }
+  }
+  // Summary grouping requires native hidden-column provenance, never guessed
+  // from summary table names or a formula. Preserve independent domains if unavailable.
+  const summaries = sorted.filter(t => t.fields.summarySourceTable === target.fields.tableRef);
+  if (sorted.some(t => t.fields.summarySourceTable !== 0 && !nativeRef(t.fields.summarySourceTable)))
+    grouping.incomplete = true;
+  if (summaries.length) {
+    let complete: unknown;
+    try { complete = withNativeSummaryColumns(visible,nativeColumns,limit); }
+    catch { grouping.incomplete = true; }
+    if (complete !== undefined) for (const summary of summaries) {
+      try {
+        const observed = readNativeSummaryGroup(visible,complete,summary.id);
+        if (observed.status !== "observed") grouping.incomplete = true;
+        else if (observed.groupByColumnIds.includes(columnId)) append(grouping,{tableId:summary.id});
+      } catch { grouping.incomplete = true; }
+    }
+  }
+  return {
+    scope:"observed_native_direct_references" as const, atomicSnapshot:false,
+    completeDependencyGraph:false, mutationImpactQualified:false,
+    referenceDisplay:display, reciprocalReference:reciprocal,
+    triggerRecalculation:recalculation, summaryGrouping:grouping
+  };
+}

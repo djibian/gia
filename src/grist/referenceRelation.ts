@@ -12,21 +12,21 @@ function object(value:unknown):Fields|undefined {
 function ref(value:unknown):value is number {
   return typeof value==="number"&&Number.isSafeInteger(value)&&value>0;
 }
-function snapshot(response:unknown):Table[] {
+export function readVisibleSchema(response:unknown):Table[] {
   const tables=object(response)?.tables;
-  if(!Array.isArray(tables)||tables.length>1000)throw Error("Native reference table inventory unavailable or excessive.");
+  if(!Array.isArray(tables)||tables.length>1000)throw Error("Native visible table inventory unavailable or excessive.");
   const ids=new Set<string>(),tableRefs=new Set<number>(),columnRefs=new Set<number>();
   const result:Table[]=[];
   for(const raw of tables){
     const row=object(raw),fields=object(row?.fields),id=row?.id;
     if(typeof id!=="string"||!id||ids.has(id)||!fields||!ref(fields.tableRef)||tableRefs.has(fields.tableRef)||!Array.isArray(row?.columns))
-      throw Error("Native reference table inventory ambiguous.");
+      throw Error("Native visible table inventory ambiguous.");
     ids.add(id);tableRefs.add(fields.tableRef);
     const columns:Column[]=[],columnIds=new Set<string>();
     for(const entry of row.columns){
       const col=object(entry),cf=object(col?.fields),cid=col?.id;
       if(typeof cid!=="string"||!cid||columnIds.has(cid)||!cf||!ref(cf.colRef)||columnRefs.has(cf.colRef)||columnRefs.size>=5000)
-        throw Error("Native reference column inventory ambiguous or excessive.");
+        throw Error("Native visible column inventory ambiguous or excessive.");
       columnRefs.add(cf.colRef);columnIds.add(cid);columns.push({id:cid,fields:cf});
     }
     result.push({id,fields,columns});
@@ -42,7 +42,7 @@ function storedReference(col:Column|undefined,target:string):col is Column {
     (col.fields.type==="Ref:"+target||col.fields.type==="RefList:"+target);
 }
 export function readReferenceRelation(response:unknown,tableId:string,columnId:string) {
-  const tables=snapshot(response);
+  const tables=readVisibleSchema(response);
   const source=tables.find(t=>t.id===tableId),col=source?.columns.find(c=>c.id===columnId);
   const targetId=typeof col?.fields.type==="string"?/^(?:Ref|RefList):(.+)$/.exec(col.fields.type)?.[1]:undefined;
   const target=tables.find(t=>t.id===targetId);
@@ -63,7 +63,7 @@ export function verifyCreatedReferenceRelation(before:unknown,after:unknown,tabl
   const pair=readReferenceRelation(after,tableId,columnId);
   if(pair.status!=="paired"||pair.targetTableId!==targetTableId||pair.reverseType!=="RefList")
     throw Error("Native reciprocal reference postcondition not met.");
-  const old=snapshot(before),next=snapshot(after);
+  const old=readVisibleSchema(before),next=readVisibleSchema(after);
   // AddVisibleColumn may add a hidden native display helper; expanded visible
   // schema must differ only by the new reverse column and source link.
   const source=next.find(t=>t.id===tableId)?.columns.find(c=>c.id===columnId);

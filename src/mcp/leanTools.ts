@@ -928,6 +928,10 @@ export function registerLeanTools(
           widgetId: positiveIdSchema.optional()
         }).strict(),
         z.object({
+          action:z.literal("column_dependencies"),documentId:documentIdSchema,
+          tableId:publicStableIdSchema,columnId:publicStableIdSchema
+        }).strict(),
+        z.object({
           action:z.literal("reference_relation"),documentId:documentIdSchema,
           tableId:publicStableIdSchema,columnId:publicStableIdSchema,
           pairs:nativeRecordPairsSchema.optional()
@@ -988,6 +992,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectChoiceOptions(input.documentId,input.tableId,input.columnId,...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]));
           case "summary_group":
             return textResult(await grist.inspectSummaryGroup(input.documentId,input.tableId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
+          case "column_dependencies":
+            return textResult(await grist.inspectColumnDependencies(input.documentId,input.tableId,input.columnId));
           case "reference_relation":
             return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "column_formula":
