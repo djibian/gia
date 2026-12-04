@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Generalize native acknowledgement evidence to existing page, Form and
+  trusted-widget mutations that issue a single verified native write bundle.
+  Preserve uncertainty before acknowledgement, distinguish no-op and failed
+  persisted verification, and never represent existing IDs as creation evidence.
 
 ## Deferred work
 
