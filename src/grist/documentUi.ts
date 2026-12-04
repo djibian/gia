@@ -108,7 +108,11 @@ export interface GristPage {
   widgets: GristPageWidget[];
 }
 
+// Internal creation evidence covers the observed native identity namespace, not
+// only navigable pages and their widgets. Never serialize it in a public projection.
+export const NATIVE_UI_IDENTITIES = Symbol("nativeUiIdentities");
 export interface DocumentUiContext {
+  [NATIVE_UI_IDENTITIES]?: { views: ReadonlySet<number>; sections: ReadonlySet<number> };
   documentId: string;
   metadataSnapshotIncomplete?: true;
   summary: {
@@ -131,7 +135,7 @@ function records(value: unknown, incomplete: () => void): MetaRecord[] {
   const seenIds = new Set<number>();
   for (const entry of root.records) {
     const item = record(entry);
-    const id = typeof item?.id === "number" && Number.isInteger(item.id) && item.id > 0 ? item.id : undefined;
+    const id = typeof item?.id === "number" && Number.isSafeInteger(item.id) && item.id > 0 ? item.id : undefined;
     const fields = record(item?.fields);
     if (id === undefined || !fields) { incomplete(); continue; }
     if (seenIds.has(id)) { incomplete(); result.delete(id); continue; }
@@ -416,6 +420,9 @@ export class DocumentUiService {
       },
       pages
     };
+    Object.defineProperty(context, NATIVE_UI_IDENTITIES, {
+      value: { views: new Set(views.keys()), sections: sectionIds }
+    });
     const widgetIds = new Set(context.pages.flatMap((page) => page.widgets.map((widget) => widget.id)));
     for (const page of context.pages) {
       for (const widget of page.widgets) {

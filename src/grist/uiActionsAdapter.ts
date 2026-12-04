@@ -64,7 +64,7 @@ function record(value: unknown): JsonRecord | null {
 }
 
 function positiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value > 0
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
 }
@@ -149,26 +149,20 @@ function classifyPageVisibility(
 
 export class UiWriteVerificationError extends Error {
   public readonly createdId: number | undefined;
+  public readonly createdIds: readonly number[] | undefined;
 
   constructor(
     public readonly operation: string,
-    messageOrCreatedId: string | number | undefined,
-    createdIdOrMessage?: number | string
+    message: string,
+    created?: number | readonly number[]
   ) {
-    const message =
-      typeof messageOrCreatedId === "string"
-        ? messageOrCreatedId
-        : typeof createdIdOrMessage === "string"
-          ? createdIdOrMessage
-          : "Grist UI write could not be verified.";
     super(`${message} The Grist write may already have succeeded; do not retry the whole operation blindly.`);
     this.name = "UiWriteVerificationError";
-    this.createdId =
-      typeof messageOrCreatedId === "number"
-        ? messageOrCreatedId
-        : typeof createdIdOrMessage === "number"
-          ? createdIdOrMessage
-          : undefined;
+    this.createdId = typeof created === "number" && Number.isSafeInteger(created) && created > 0
+      ? created : undefined;
+    this.createdIds = Array.isArray(created) && created.length >= 1 && created.length <= 8 &&
+      created.every(id => Number.isSafeInteger(id) && id > 0) && new Set(created).size === created.length
+      ? [...created] : undefined;
   }
 }
 
@@ -441,8 +435,7 @@ export class GristUiActionsAdapter {
     ) {
       throw new UiWriteVerificationError(
         "add_page_widget",
-        "Grist CreateViewSection returned inconsistent identifiers.",
-        widgetId
+        "Grist CreateViewSection returned inconsistent identifiers."
       );
     }
 

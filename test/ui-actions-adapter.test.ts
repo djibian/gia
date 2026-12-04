@@ -422,3 +422,14 @@ test("updatePageWidget accepts an already-satisfied filter plan as a no-op", asy
 
   assert.deepEqual(observed, []);
 });
+
+test("contradictory CreateViewSection acknowledgement does not expose a created ID", async () => {
+  const {adapter,observed}=harness([{tableRef:3,viewRef:7,sectionRef:31}]);
+  await assert.rejects(adapter.addPageWidget("doc-1",7,2,"record"),(error:unknown)=>{
+    assert.ok(error instanceof Error);
+    assert.equal(error.name,"UiWriteVerificationError");
+    assert.equal((error as Error & {createdId?:number}).createdId,undefined);
+    return true;
+  });
+  assert.equal(observed.length,1);
+});

@@ -1635,8 +1635,20 @@ Record-field, query-filter and custom-mapping dictionaries reject the own key
 `__proto__` before parsing, rather than silently dropping it. Other ordinary
 string keys and arbitrary nested cell values remain supported. Persisted custom
 mappings containing this unsupported key are explicitly marked incomplete.
-Schema verification failure retains applied effect knowledge; UI creation retains
-known created IDs. Partial and uncertain outcomes use explicit typed errors and
+Schema verification failure distinguishes an acknowledged mutation from an uncertain
+effect. UI creation retains a scalar `createdId`, or a bounded ordered `createdIds`
+array for a complete acknowledged widget batch (including single-missing-item
+reconciliation), only for normalized safe positive identities not present in the
+complete observed native pre-write identity sets (`_grist_Views` and
+`_grist_Views_section`, including non-navigation views and raw sections).
+These internal identity sets are never exposed. Where creation already uses
+a preflight re-read, the relevant native identity set must also be unchanged.
+This is not atomic CAS or proof of identities outside the credential's observed
+metadata.
+Inconsistent, incomplete or ambiguous acknowledgement is
+`UNCERTAIN`, without guessed creation IDs. An acknowledged creation with failed
+readback is `APPLIED` with `postconditionVerified: false`; these IDs do not assert
+that the requested UI or preservation postconditions hold. Partial and uncertain outcomes use explicit typed errors and
 `retryWholeOperation: false`. An uncertain native write error (single request or batch) includes `status` when
 its native cause is an HTTP 4xx/5xx response; the status is an observation,
 not a no-effect or ACL-cause guarantee. Native response bodies remain private.
