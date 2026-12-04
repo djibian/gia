@@ -9,7 +9,6 @@ import {
   getRequiredCapability
 } from "../operations/registry.js";
 import {
-  AccessRuleWriteVerificationError,
   normalizeAccessRulesSnapshot,
   projectAccessRules,
   projectAccessPolicyCoverage,
@@ -2771,9 +2770,9 @@ export class AuthorizedGristService {
       try {
         const after = await this.loadAccessRulesSnapshot(id);
         return { ...base, ...verifyOwnerSchemaGuard(before, after, plan) };
-      } catch (error) {
-        throw new AccessRuleWriteVerificationError(error instanceof Error
-          ? error.message : "Native schema guard could not be verified.");
+      } catch {
+        throw new SchemaWriteVerificationError("access_rule_group", "APPLIED",
+          "Native schema guard could not be verified.");
       }
     });
   }
@@ -2960,9 +2959,9 @@ export class AuthorizedGristService {
       try {
         verifyAccessRulePatch(before, await this.loadAccessRulesSnapshot(id), plan);
         return result;
-      } catch (error) {
-        throw new AccessRuleWriteVerificationError(error instanceof Error
-          ? error.message : "Native ACL patch could not be verified.");
+      } catch {
+        throw new SchemaWriteVerificationError("access_rule_group", "APPLIED",
+          "Native ACL patch could not be verified.");
       }
     });
   }
@@ -2981,9 +2980,9 @@ export class AuthorizedGristService {
       try {
         verifyAccessRuleColumnRetarget(before, await this.loadAccessRulesSnapshot(id), plan);
         return result;
-      } catch (error) {
-        throw new AccessRuleWriteVerificationError(error instanceof Error
-          ? error.message : "Native ACL column retarget could not be verified.");
+      } catch {
+        throw new SchemaWriteVerificationError("access_rule_group", "APPLIED",
+          "Native ACL column retarget could not be verified.");
       }
     });
   }
@@ -3013,9 +3012,9 @@ export class AuthorizedGristService {
         try {
           const after = await this.loadAccessRulesSnapshot(id);
           return { ...base, ...verifyUserAttributeMutation(before, after, plan) };
-        } catch (error) {
-          throw new AccessRuleWriteVerificationError(error instanceof Error
-            ? error.message : "Native user-attribute write could not be verified.");
+        } catch {
+          throw new SchemaWriteVerificationError("access_rule_group", "APPLIED",
+            "Native user-attribute write could not be verified.");
         }
       }
       if (definition !== undefined) {
@@ -3052,12 +3051,9 @@ export class AuthorizedGristService {
           mode,
           ...verification
         };
-      } catch (error) {
-        throw new AccessRuleWriteVerificationError(
-          error instanceof Error
-            ? error.message
-            : "Updated access-rule state could not be verified."
-        );
+      } catch {
+        throw new SchemaWriteVerificationError("access_rule_group", "APPLIED",
+          "Updated access-rule state could not be verified.");
       }
     });
   }

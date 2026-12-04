@@ -6,13 +6,14 @@ import type { AuditLogger } from "../src/audit/auditLogger.js";
 import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { GristCapability, Principal } from "../src/auth/principal.js";
 import {
-  AccessRuleWriteVerificationError,
   type AccessRuleMutationPlan,
   type AccessRulePatchPlan,
   type AccessRuleColumnRetargetPlan
 } from "../src/grist/accessRules.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
-import type { GristService } from "../src/grist/service.js";
+import { SchemaWriteVerificationError, type GristService } from "../src/grist/service.js";
+import { GristApiError, GristTransportError } from "../src/grist/client.js";
+import { errorResult } from "../src/mcp/results.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
 const principal: Principal = {
@@ -28,7 +29,8 @@ const principal: Principal = {
 };
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
-  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; ambiguousScope?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown } = {}) {
+  aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; ambiguousScope?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown;
+  writeError?: Error; postReadError?: Error } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -72,6 +74,8 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   let nextResourceId = 2;
   let nextRuleId = 20;
   let ruleReads = 0;
+  let mutationCalls = 0;
+  const beginWrite = () => { mutationCalls++; if (options.writeError) throw options.writeError; };
   const capabilities: Array<GristCapability | null> = [];
   const ownerChecks: string[] = [];
   const writes: AccessRuleMutationPlan[] = [];
@@ -95,7 +99,9 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       }
       if (tableId === "_grist_ACLResources") return { records: resources };
       if (tableId === "_grist_ACLRules") {
-        if (options.aclChangesBeforeWrite && ++ruleReads === 2) {
+        ruleReads++;
+        if (mutationCalls && options.postReadError) throw options.postReadError;
+        if (options.aclChangesBeforeWrite && ruleReads === 2) {
           rules.push({ id: 11, fields: { resource: 1, aclFormula: "",
             aclFormulaParsed: "", permissionsText: "-U", rulePos: 2 } });
         }
@@ -145,6 +151,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   const uiActions = {
     retargetAccessRuleColumns: async (_id: string, plan: AccessRuleColumnRetargetPlan) => {
       retargets.push(plan);
+      beginWrite();
       if (options.applyWrite === false) return;
       const index = resources.findIndex(r => r.id === plan.resourceRecordId);
       const resource = resources[index]!;
@@ -152,6 +159,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     },
     patchAccessRule: async (_id: string, plan: AccessRulePatchPlan) => {
       patches.push(plan);
+      beginWrite();
       if (options.applyWrite === false) return;
       const index = rules.findIndex(r => r.id === plan.ruleId);
       if ("remove" in plan) {
@@ -161,11 +169,15 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       const rule = rules[index]!;
       rules[index] = {...rule, fields: {...rule.fields, ...plan.fields}};
     },
+    ensureOwnerSchemaGuard: async () => { beginWrite(); },
     mutateUserAttribute: async () => {
+      beginWrite();
+      if (options.applyWrite === false) return;
       throw new Error("Unexpected user-attribute write");
     },
     mutateAccessRuleGroup: async (_documentId: string, plan: AccessRuleMutationPlan) => {
       writes.push(plan);
+      beginWrite();
       if (options.applyWrite === false || plan.mode === "noop") return;
 
       if (plan.mode === "create") {
@@ -208,7 +220,9 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     ownerChecks,
     writes,
     patches,
-    retargets
+    retargets,
+    getMutationCalls: () => mutationCalls,
+    getRuleReads: () => ruleReads
   };
 }
 
@@ -336,7 +350,7 @@ test("ACL mutation requires doc.schema:write and verifies exact persisted target
   });
 });
 
-test("ACL post-write divergence becomes explicit non-blind-retry uncertainty", async () => {
+test("ACL acknowledged write divergence forbids replay without claiming verified persistence", async () => {
   const { service, writes } = harness({ applyWrite: false });
 
   await assert.rejects(
@@ -358,8 +372,9 @@ test("ACL post-write divergence becomes explicit non-blind-retry uncertainty", a
         ]
       ),
     (error: unknown) => {
-      assert.ok(error instanceof AccessRuleWriteVerificationError);
-      assert.match(error.message, /could not be normalized|differs|verification failed/i);
+      assert.ok(error instanceof SchemaWriteVerificationError);
+      assert.equal(error.effectState, "APPLIED");
+      assert.match(error.message, /could not be verified/i);
       assert.match(error.message, /do not retry the whole operation blindly/i);
       return true;
     }
@@ -368,7 +383,7 @@ test("ACL post-write divergence becomes explicit non-blind-retry uncertainty", a
 });
 
 
-test("ACL metadata disagreement makes the first write uncertain and refuses replacement before writing", async () => {
+test("ACL metadata disagreement makes the first acknowledged write unverified and refuses replacement before writing", async () => {
   const { service, writes } = harness({ persistedPredicate: '["Const",true]' });
   const rules = [{
     condition: { kind: "match_user", operator: "equals", columnId: "OwnerEmail", userProperty: "Email" },
@@ -376,7 +391,7 @@ test("ACL metadata disagreement makes the first write uncertain and refuses repl
   }] as const;
   const target = { tableId: "Projects" };
   await assert.rejects(() => service.changeAccessRuleGroup("doc-1", target, "create", [...rules]),
-    AccessRuleWriteVerificationError);
+    SchemaWriteVerificationError);
   assert.equal(writes.length, 1);
   await assert.rejects(() => service.changeAccessRuleGroup("doc-1", target, "replace", [...rules]),
     /cannot be modified/);
@@ -480,11 +495,11 @@ test("local ACL permission patch uses Owner/schema authorization and shared stal
   assert.equal(good.patches.length, 1);
   const lost = harness({existingGroup: true, applyWrite: false});
   await assert.rejects(() => lost.service.patchAccessRule("doc-1", target, expected, {permissions: replacement}),
-    AccessRuleWriteVerificationError);
+    SchemaWriteVerificationError);
   assert.equal(lost.patches.length, 1);
 });
 
-test("local ACL removal shares authorization, stale-state guard and uncertain effect reporting", async () => {
+test("local ACL removal shares authorization, stale-state guard and acknowledged effect reporting", async () => {
   const target = {tableId: "Projects"};
   const expected = {condition: {kind: "user_access", operator: "equals", role: "viewer"},
     permissions: {read: "deny", update: "unspecified"}} as const;
@@ -505,7 +520,7 @@ test("local ACL removal shares authorization, stale-state guard and uncertain ef
   assert.equal(good.patches.length, 1);
   const lost = harness({mixedGroup: true, applyWrite: false});
   await assert.rejects(() => lost.service.patchAccessRule("doc-1", target, expected, {remove: true}),
-    AccessRuleWriteVerificationError);
+    SchemaWriteVerificationError);
   assert.equal(lost.patches.length, 1);
 });
 
@@ -529,7 +544,7 @@ test("ACL column retarget is Owner/schema-gated, detects staleness and verifies 
   assert.equal(good.retargets.length, 1);
   const lost = harness({columnGroup: true, applyWrite: false});
   await assert.rejects(() => lost.service.retargetAccessRuleColumns("doc-1", target, expected, ["OwnerEmail"]),
-    AccessRuleWriteVerificationError);
+    SchemaWriteVerificationError);
 });
 
 test("Owner inspection can observe ambiguous scopes but even unrelated ACL writes fail closed", async () => {
@@ -545,4 +560,50 @@ test("Owner inspection can observe ambiguous scopes but even unrelated ACL write
   await assert.rejects(() => h.service.patchAccessRule("doc-1", target, expected, {permissions: {read: "deny", update: "unspecified"}}), /Overlapping ACL column resources/);
   await assert.rejects(() => h.service.retargetAccessRuleColumns("doc-1", target, [expected], ["OwnerEmail"]), /Overlapping ACL column resources/);
   assert.equal(h.writes.length + h.patches.length + h.retargets.length, 0);
+});
+
+
+test("ACL writes share the acknowledgement boundary without leaking private policy diagnostics", async () => {
+  const privateDiagnostic = "secret-native-acl-diagnostic";
+  const expected = {condition: {kind:"everyone"},permissions:{read:"allow",update:"unspecified"}} as const;
+  const replacement = {permissions:{read:"deny",update:"unspecified"}} as const;
+  const operations = ["group","patch","retarget","attribute","guard"] as const;
+  for (const operation of operations) {
+    for (const scenario of ["acknowledged_mismatch","acknowledged_read_failure","http_uncertain","transport_uncertain"] as const) {
+      const writeError = scenario==="http_uncertain" ? new GristApiError("Grist API request failed with HTTP 503",503,privateDiagnostic,"UNCERTAIN")
+        : scenario==="transport_uncertain" ? new GristTransportError("Grist API request failed before an HTTP response was received.","UNCERTAIN",new Error(privateDiagnostic)) : undefined;
+      const h=harness({
+        existingGroup:operation==="patch",columnGroup:operation==="retarget", applyWrite:false,
+        ...(writeError ? {writeError} : {}),
+        ...(scenario==="acknowledged_read_failure" ? {postReadError:new Error(privateDiagnostic)} : {})
+      });
+      const target={tableId:"Projects"};
+      const request=operation==="group" ? h.service.changeAccessRuleGroup("doc-1",target,"create",[expected])
+        : operation==="patch" ? h.service.patchAccessRule("doc-1",target,expected,replacement)
+        : operation==="retarget" ? h.service.retargetAccessRuleColumns("doc-1",{...target,columnIds:["Title"]},[expected],["OwnerEmail"])
+        : operation==="attribute" ? h.service.changeAccessRuleGroup("doc-1",{userAttributeName:"Mentor"},"create",undefined,
+          {tableId:"Projects",lookupColId:"OwnerEmail",source:{kind:"user_property",property:"Email"}})
+        : h.service.ensureOwnerSchemaGuard("doc-1",true);
+      await assert.rejects(request,(error:unknown)=>{
+        const result=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(result.retryWholeOperation,false);
+        if (scenario.startsWith("acknowledged")) {
+          assert.equal(result.code,"write_verification_failed");
+          assert.equal(result.operation,"access_rule_group");
+          assert.equal(result.effectState,"APPLIED");
+          assert.equal(result.postconditionVerified,false);
+        } else {
+          assert.equal(result.code,"uncertain_write");
+          assert.equal(result.effectState,"UNCERTAIN");
+          assert.equal(result.status,scenario==="http_uncertain" ? 503 : undefined);
+        }
+        assert.doesNotMatch(JSON.stringify(result),/secret-native-acl-diagnostic|do-not-expose|sensitive memo|LinkKey/);
+        return true;
+      },operation+":"+scenario);
+      assert.equal(h.getMutationCalls(),1);
+      assert.deepEqual(h.capabilities,["doc.schema:write"]);
+      assert.deepEqual(h.ownerChecks,["doc-1"]);
+      assert.equal(h.getRuleReads(),(operation==="guard" ? 1 : 2)+(scenario.startsWith("acknowledged") ? 1 : 0));
+    }
+  }
 });

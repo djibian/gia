@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize acknowledged ACL mutation verification failures to the existing
-  schema effect projection, preserving the public operation identity and native
-  error uncertainty before acknowledgement. Remove the obsolete ACL-specific
-  error family, retain redaction, no-replay, Owner checks and preservation tests.
+No selected unfinished work.
 
 ## Deferred work
 
