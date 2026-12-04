@@ -1,4 +1,4 @@
-import { PUBLIC_FORMULA_COLUMN_ID as publicId, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
 
@@ -32,17 +32,22 @@ export function inspectColumnDependencies(
   const recalculation = domain<ColumnIdentity>();
   const grouping = domain<{ tableId: string }>();
   const sorted = [...tables].sort((a,b) => a.id.localeCompare(b.id));
+  const known = new Set(target.columns.map(c => c.fields.colRef as number));
+  let incomingReciprocalCount = 0;
   for (const table of sorted) {
     for (const candidate of [...table.columns].sort((a,b) => a.id.localeCompare(b.id))) {
       const fields = candidate.fields;
-      if (fields.type !== "Ref:" + tableId && fields.type !== "RefList:" + tableId) continue;
+      const referenceToTarget = fields.type === "Ref:" + tableId || fields.type === "RefList:" + tableId;
+      if (fields.reverseCol === targetRef) incomingReciprocalCount++;
+      else if (referenceToTarget && fields.reverseCol !== 0 && !nativeRef(fields.reverseCol))
+        reciprocal.incomplete = true;
       if (fields.visibleCol === targetRef) {
-        if (publicId.test(table.id) && publicId.test(candidate.id))
+        if (referenceToTarget && publicId.test(table.id) && publicId.test(candidate.id))
           append(display, {tableId:table.id,columnId:candidate.id});
         else display.incomplete = true;
-      } else if (fields.visibleCol !== 0 && !nativeRef(fields.visibleCol)) display.incomplete = true;
-      else if (nativeRef(fields.visibleCol) && !target.columns.some(c => c.fields.colRef === fields.visibleCol))
+      } else if (referenceToTarget && fields.visibleCol !== 0 && !known.has(fields.visibleCol as number))
         display.incomplete = true;
+      else if (typeof fields.type !== "string" || !fields.type) display.incomplete = true;
     }
   }
   if (column.fields.reverseCol !== 0 &&
@@ -50,16 +55,23 @@ export function inspectColumnDependencies(
     const relation = readReferenceRelation(visible, tableId, columnId);
     if (relation.status === "paired") append(reciprocal, {tableId:relation.targetTableId,columnId:relation.reverseColumnId});
     else reciprocal.incomplete = true;
+  } else if (column.fields.reverseCol !== 0 && column.fields.reverseCol !== undefined) {
+    reciprocal.incomplete = true;
   }
-  const known = new Set(target.columns.map(c => c.fields.colRef as number));
+  // One supported mutual pair has exactly one observed incoming reverseCol.
+  // An extra or one-sided pointer is not a second proven reciprocal relation.
+  if (incomingReciprocalCount !== reciprocal.references.length) reciprocal.incomplete = true;
+  const publicRefs = new Set(target.columns.filter(c => publicId.test(c.id)).map(c => c.fields.colRef as number));
   for (const candidate of [...target.columns].sort((a,b) => a.id.localeCompare(b.id))) {
     const fields = candidate.fields;
     if (typeof fields.isFormula !== "boolean" || typeof fields.formula !== "string") {
       recalculation.incomplete = true; continue;
     }
     if (fields.isFormula || !fields.formula.trim()) continue;
-    const refs = nativeTriggerDependencyRefs(fields.recalcDeps, known);
-    if (!refs || (fields.recalcWhen !== 0 && fields.recalcWhen !== 1 && fields.recalcWhen !== 2)) {
+    const refs = nativeTriggerDependencyRefs(fields.recalcDeps, publicRefs);
+    const mode = typeof fields.recalcWhen === "number" && Number.isInteger(fields.recalcWhen)
+      ? RECALC_MODES[fields.recalcWhen] : undefined;
+    if (!refs || !mode || (mode !== "default" && refs.length > 0)) {
       recalculation.incomplete = true; continue;
     }
     if (refs.includes(targetRef as number)) {

@@ -793,9 +793,12 @@ column. Returns independent `referenceDisplay`, `reciprocalReference`,
 referencing identities each and explicit `incomplete`/`truncated` flags.
 Common visible-column references use native `visibleCol`; reciprocal evidence
 uses the supported mutually verified stored-reference subset; trigger evidence
-uses explicit same-table native `recalcDeps`; summary evidence uses verified
-source/grouping provenance including hidden native grouping metadata. An
-unavailable grouping observation does not suppress other domains. Only public
+uses supported explicit public same-table native `recalcDeps`; summary evidence
+uses verified source/grouping provenance including hidden native grouping metadata.
+Observed contradictory display pointers, one-sided or conflicting reciprocal
+pointers, and unsupported trigger policies mark the relevant domain incomplete
+without suppressing independently verified references. An unavailable grouping
+observation does not suppress other domains. Only public
 stable IDs are returned, never native internal refs, formulas or cells.
 Empty results are scoped to observed supported metadata, not proof of no other
 dependents. The result is neither atomic nor a complete dependency graph and

@@ -46,3 +46,39 @@ test("incoming display identities are bounded and private references remain unre
   assert.equal(result.referenceDisplay.incomplete,true);
   assert.equal(JSON.stringify(result).includes("gristHelper"),false);
 });
+
+
+test("one-sided and conflicting incoming reciprocal pointers mark only reciprocal evidence incomplete",()=>{
+  const broken=structuredClone(visible);
+  Object.assign(broken.tables[0]!.columns[1]!.fields,{reverseCol:0});
+  const oneSided=inspectColumnDependencies(broken,native,5000,"Items","Parent");
+  assert.deepEqual(oneSided.reciprocalReference,{references:[],incomplete:true,truncated:false});
+  assert.equal(oneSided.referenceDisplay.incomplete,false);
+
+  const conflict=structuredClone(visible);
+  conflict.tables[1]!.columns.push(col("gristHelper_Claim",22,{type:"Ref:Items",reverseCol:11}));
+  const conflicting=inspectColumnDependencies(conflict,native,5000,"Items","Parent");
+  assert.deepEqual(conflicting.reciprocalReference,{references:[{tableId:"Parents",columnId:"Children"}],incomplete:true,truncated:false});
+  assert.equal(JSON.stringify(conflicting).includes("gristHelper"),false);
+});
+
+test("contradictory display pointers do not erase verified incoming display identities",()=>{
+  const mixed=structuredClone(visible);
+  mixed.tables[1]!.columns.push(col("Contradictory",22,{type:"Ref:Parents",visibleCol:10}),
+    col("UnknownType",23,{type:null,visibleCol:10}));
+  const result=inspectColumnDependencies(mixed,native,5000,"Items","Name");
+  assert.deepEqual(result.referenceDisplay,{references:[{tableId:"Parents",columnId:"Children"}],incomplete:true,truncated:false});
+  assert.equal(result.triggerRecalculation.incomplete,false);
+});
+
+test("unsupported trigger policies and private dependency identities are incomplete",()=>{
+  for (const fields of [{recalcWhen:1,recalcDeps:["L",10]},{recalcWhen:0,recalcDeps:["L",10,13]}]) {
+    const mixed=structuredClone(visible);
+    mixed.tables[0]!.columns.push(col("gristHelper_Private",13));
+    Object.assign(mixed.tables[0]!.columns[2]!.fields,fields);
+    mixed.tables[0]!.columns.push(col("KnownTrigger",14,{formula:"$Name",recalcWhen:0,recalcDeps:["L",10]}));
+    const result=inspectColumnDependencies(mixed,native,5000,"Items","Name");
+    assert.deepEqual(result.triggerRecalculation,{references:[{tableId:"Items",columnId:"KnownTrigger"}],incomplete:true,truncated:false});
+    assert.equal(JSON.stringify(result).includes("gristHelper"),false);
+  }
+});
