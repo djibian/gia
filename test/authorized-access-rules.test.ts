@@ -30,7 +30,7 @@ const principal: Principal = {
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; ambiguousScope?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown;
-  writeError?: Error; postReadError?: Error } = {}) {
+  writeError?: Error; postReadError?: Error; guardFixture?: boolean } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -47,6 +47,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       }
     }
   ];
+  if (options.guardFixture) rules.length = 0; // The native guard protects arbitrary existing default policy.
   if (options.existingGroup || options.mixedGroup || options.columnGroup) {
     resources.push({ id: 3, fields: { tableId: "Projects", colIds: options.columnGroup ? "Title" : "*" } });
     rules.push({ id: 12, fields: { resource: 3, aclFormula: "",
@@ -573,7 +574,7 @@ test("ACL writes share the acknowledgement boundary without leaking private poli
       const writeError = scenario==="http_uncertain" ? new GristApiError("Grist API request failed with HTTP 503",503,privateDiagnostic,"UNCERTAIN")
         : scenario==="transport_uncertain" ? new GristTransportError("Grist API request failed before an HTTP response was received.","UNCERTAIN",new Error(privateDiagnostic)) : undefined;
       const h=harness({
-        existingGroup:operation==="patch",columnGroup:operation==="retarget", applyWrite:false,
+        existingGroup:operation==="patch",columnGroup:operation==="retarget",guardFixture:operation==="guard",applyWrite:false,
         ...(writeError ? {writeError} : {}),
         ...(scenario==="acknowledged_read_failure" ? {postReadError:new Error(privateDiagnostic)} : {})
       });
