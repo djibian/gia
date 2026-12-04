@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DocumentUiService } from "../src/grist/documentUi.js";
+import { inspectUiColumnDependencies } from "../src/grist/uiColumnDependencies.js";
+
+const column=(id:string,colRef:number,type:string)=>({id,fields:{colRef,type}});
+const table=(id:string,tableRef:number,columns:ReturnType<typeof column>[])=>({
+  id,fields:{tableRef,summarySourceTable:0,onDemand:false},columns
+});
+const visible={tables:[
+  table("Items",1,[column("Shared",10,"Ref:Parents"),column("Label",11,"Text"),
+    column("Value",12,"Numeric"),column("Day",13,"Date")]),
+  table("Other",2,[column("Shared",20,"Ref:Parents"),column("Value",21,"Numeric")]),
+  table("Parents",3,[column("Name",30,"Text")])
+]};
+const section=(id:number,tableRef:number,parentKey:string,fields:Record<string,unknown>={})=>({
+  id,fields:{parentId:1,tableRef,parentKey,options:"{}",sortColRefs:"[]",
+    linkSrcSectionRef:0,linkSrcColRef:0,linkTargetColRef:0,title:"PRIVATE_TITLE",...fields}
+});
+const field=(id:number,parentId:number,colRef:number,fields:Record<string,unknown>={})=>({
+  id,fields:{parentId,colRef,parentPos:id,width:100,...fields}
+});
+const filter=(id:number,viewSectionRef:number,colRef:number)=>({
+  id,fields:{viewSectionRef,colRef,filter:"PRIVATE_PREDICATE",pinned:true}
+});
+const metadata={
+  pages:{records:[{id:1,fields:{viewRef:1,pagePos:1}}]},
+  views:{records:[{id:1,fields:{name:"PRIVATE_PAGE"}}]},
+  sections:{records:[
+    section(101,1,"record",{sortColRefs:'[10,"bad",-11]'}),
+    section(102,2,"record",{sortColRefs:"[20]",linkSrcSectionRef:101,linkSrcColRef:10,linkTargetColRef:20}),
+    section(103,1,"chart",{chartType:"bar",options:'{"isXAxisUndefined":false}'}),
+    section(104,1,"calendar",{options:JSON.stringify({customView:JSON.stringify({
+      columnsMapping:{title:11,startDate:0,endDate:13}
+    })})}),
+    section(105,1,"custom",{options:JSON.stringify({customView:JSON.stringify({
+      access:"read table",columnsMapping:{PRIVATE_MAPPING:[10,12]},widgetOptions:{secret:"PRIVATE_OPTIONS"}
+    })})}),
+    section(106,1,"form"),
+    section(107,1,"record",{parentId:0}),
+    section(108,1,"record",{linkSrcSectionRef:101})
+  ]},
+  fields:{records:[field(1,101,10,{width:"bad",parentPos:null}),field(2,102,20),
+    field(3,103,11),field(4,103,12),field(5,106,10),field(6,107,10)]},
+  filters:{records:[filter(1,101,10),filter(2,102,20)]}
+};
+const inspect=(tableId:string,columnId:string,input:Parameters<typeof inspectUiColumnDependencies>[3]=metadata,
+  limit=5000)=>inspectUiColumnDependencies(new DocumentUiService(),"doc",visible,input,limit,tableId,columnId);
+const widget=(widgetId:number,tableId="Items")=>({pageId:1,widgetId,tableId});
+
+test("incoming UI usage preserves public persisted field/filter identity despite protected configuration",()=>{
+  const result=inspect("Items","Shared");
+  assert.deepEqual(result.widgetField,{references:[widget(101),widget(106)],incomplete:false,truncated:false});
+  assert.deepEqual(result.widgetFilter,{references:[widget(101)],incomplete:false,truncated:false});
+  assert.deepEqual(result.widgetSort,{references:[widget(101)],incomplete:true,truncated:false});
+  assert.deepEqual(result.widgetSelectBy,{references:[{
+    ...widget(102,"Other"),endpoint:"source",sourceWidgetId:101
+  }],incomplete:false,truncated:false});
+  assert.deepEqual(result.customWidgetMapping.references,[widget(105)]);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE_|colRef|filterId|fieldId/);
+  const other=inspect("Other","Shared");
+  assert.deepEqual(other.widgetField.references,[widget(102,"Other")]);
+  assert.deepEqual(other.widgetSort.references,[widget(102,"Other")]);
+  assert.deepEqual(other.widgetFilter.references,[widget(102,"Other")]);
+  assert.deepEqual(other.widgetSelectBy.references,[{
+    ...widget(102,"Other"),endpoint:"target",sourceWidgetId:101
+  }]);
+});
+
+test("native role observations reuse supported chart roles and retain partial calendar identity",()=>{
+  const label=inspect("Items","Label");
+  assert.deepEqual(label.chartRole,{references:[{...widget(103),role:"x"}],incomplete:false,truncated:false});
+  assert.deepEqual(label.calendarRole,{references:[{...widget(104),role:"title"}],incomplete:true,truncated:false});
+  assert.deepEqual(inspect("Items","Day").calendarRole.references,[{...widget(104),role:"endDate"}]);
+  const value=inspect("Items","Value");
+  assert.deepEqual(value.chartRole.references,[{...widget(103),role:"series"}]);
+  assert.deepEqual(value.customWidgetMapping.references,[widget(105)]);
+  const malformed=structuredClone(metadata);
+  Object.assign(malformed.sections.records[2]!.fields,{chartType:"unsupported"});
+  const retained=inspect("Items","Value",malformed);
+  assert.deepEqual(retained.widgetField.references,[widget(103)]);
+  assert.deepEqual(retained.chartRole,{references:[],incomplete:true,truncated:false});
+});
+
+test("optional missing or saturated filter input does not erase field, sort or link evidence",()=>{
+  const baseline=inspect("Items","Shared");
+  for (const filters of [undefined,{records:Array.from({length:20},(_,i)=>filter(i+1,101,10))}]) {
+    const result=inspect("Items","Shared",{...metadata,filters},20);
+    assert.equal(result.widgetFilter.incomplete,true);
+    assert.deepEqual(result.widgetField,baseline.widgetField);
+    assert.deepEqual(result.widgetSort,baseline.widgetSort);
+    assert.deepEqual(result.widgetSelectBy,baseline.widgetSelectBy);
+  }
+  const missingFields=inspect("Items","Shared",{...metadata,fields:undefined});
+  assert.equal(missingFields.widgetField.incomplete,true);
+  assert.equal(missingFields.chartRole.incomplete,true);
+  assert.deepEqual(missingFields.widgetFilter,baseline.widgetFilter);
+  assert.deepEqual(missingFields.widgetSelectBy,baseline.widgetSelectBy);
+});
+
+test("ambiguous link endpoint does not fabricate the opposite association or hide other domains",()=>{
+  const broken=structuredClone(metadata);
+  Object.assign(broken.sections.records[1]!.fields,{linkSrcSectionRef:999});
+  const result=inspect("Other","Shared",broken);
+  assert.deepEqual(result.widgetSelectBy,{references:[{
+    ...widget(102,"Other"),endpoint:"target"
+  }],incomplete:true,truncated:false});
+  assert.equal(result.widgetField.incomplete,false);
+  assert.equal(result.widgetFilter.incomplete,false);
+  assert.deepEqual(inspect("Items","Shared",broken).widgetSelectBy.references,[]);
+  Object.assign(broken.sections.records[1]!.fields,{linkSrcSectionRef:101,linkTargetColRef:10});
+  const source=inspect("Items","Shared",broken);
+  assert.deepEqual(source.widgetSelectBy,{references:[{
+    ...widget(102,"Other"),endpoint:"source",sourceWidgetId:101
+  }],incomplete:true,truncated:false});
+});
+
+test("malformed native sort never establishes a complete negative; duplicate metadata is not identity evidence",()=>{
+  const broken=structuredClone(metadata);
+  Object.assign(broken.sections.records[0]!.fields,{sortColRefs:42});
+  assert.deepEqual(inspect("Items","Shared",broken).widgetSort,{references:[],incomplete:true,truncated:false});
+  broken.fields.records.push(field(1,106,10));
+  const result=inspect("Items","Shared",broken);
+  assert.deepEqual(result.widgetField,{references:[widget(106)],incomplete:true,truncated:false});
+});
+
+test("UI dependency output remains bounded without truncating unrelated domains",()=>{
+  const many=Array.from({length:101},(_,i)=>section(200+i,1,"record"));
+  const result=inspect("Items","Shared",{
+    ...metadata,sections:{records:many},fields:{records:many.map((s,i)=>field(i+1,s.id,10))},
+    filters:{records:[]}
+  });
+  assert.equal(result.widgetField.references.length,100);
+  assert.equal(result.widgetField.truncated,true);
+  assert.deepEqual(result.widgetFilter,{references:[],incomplete:false,truncated:false});
+});
