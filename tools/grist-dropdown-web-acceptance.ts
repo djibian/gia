@@ -414,6 +414,47 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         assertThat(clear.changed&&clear.persistedFrozenColumnsVerified&&
           isDeepStrictEqual(await inspectFrozen(),{status:"observed",columnIds:[],clamped:false}),"native_frozen_clear_wrong");
         await observeFrozen([]);
+        // Observe native configuration, class binding and CSS variable on the
+        // same grid; no pixel-height approximation or production browser.
+        for(const rowHeight of [{mode:"limited",lines:3},{mode:"uniform",lines:3},{mode:"auto"}] as const){
+          const result=await callTool(bridge.baseUrl,"grist_change_ui",{
+            action:"update_widget",documentId:docId,pageId,widgetId:section.id,update:{gridOptions:{rowHeight}}
+          }) as {changed:boolean;persistedRowHeightVerified:boolean;widget:{gridRowHeight:unknown}};
+          const expected={status:"observed",...rowHeight};
+          assertThat(result.changed&&result.persistedRowHeightVerified&&
+            isDeepStrictEqual(result.widget.gridRowHeight,expected),"native_row_height_persistence_wrong");
+          const inspected=await callTool(bridge.baseUrl,"grist_inspect",{action:"page_widgets",documentId:docId,pageId}) as
+            {widgets:Array<{id:number;gridRowHeight:unknown}>};
+          assertThat(isDeepStrictEqual(inspected.widgets.find(w=>w.id===section.id)?.gridRowHeight,expected),
+            "native_row_height_inspection_wrong");
+          await navigate(driverBase,sessionId,gridUrl.toString());
+          let stable=0,last:unknown;
+          for(let attempt=0;attempt<60;attempt++){
+            last=await execute(`
+              const path=location.pathname.split("/").map(decodeURIComponent),model=window.gristDocPageModel;
+              if(location.origin!==arguments[0]||!path.includes(arguments[1])||
+                path.at(-2)!=="p"||path.at(-1)!==String(arguments[2])||
+                model?.currentDocId.get()!==arguments[3]||model.user.get()?.Email!==arguments[4]||
+                model.isReadonly.get())return null;
+              const s=model.gristDoc.get()?.docModel.viewSections.getRowModel(arguments[5]),v=s?.viewInstance();
+              if(s?.id()!==arguments[5]||s.parentId()!==arguments[2]||s.parentKey()!=="record"||
+                s.table().tableId()!==arguments[6]||!v?.viewPane?.isConnected)return null;
+              const pane=v.viewPane.matches(".gridview_data_pane")?v.viewPane:v.viewPane.querySelector(".gridview_data_pane");
+              if(!pane?.getClientRects().length)return null;
+              return {lines:s.rowHeight.get(),uniform:s.rowHeightUniform.get(),
+                limitedClass:pane.classList.contains("row_height_set"),
+                uniformClass:pane.classList.contains("row_height_uniform"),
+                cssLines:pane.style.getPropertyValue("--row-height-lines")};
+            `,[gridUrl.origin,routeId,pageId,docId,ownerEmail,section.id,tableId]).catch(()=>undefined);
+            const lines=rowHeight.mode==="auto"?0:rowHeight.lines,uniform=rowHeight.mode==="uniform";
+            stable=isDeepStrictEqual(last,{lines,uniform,limitedClass:lines>0,uniformClass:uniform,cssLines:String(lines)})?stable+1:0;
+            if(stable>=2)break;
+            await delay(250);
+          }
+          console.log(JSON.stringify({version,surface:"web",scope:"native_grid_row_height",mode:rowHeight.mode,
+            status:stable>=2?"PASS":last?"FAIL":"UNKNOWN",...(stable<2?{observed:last}:{})}));
+          assertThat(stable>=2,"native_grid_row_height_mismatch");
+        }
         assertThat(isDeepStrictEqual(await readMeta("_grist_Views_section_field"),frozenFieldsBefore)&&
           isDeepStrictEqual(await frozenRows(),frozenRowsBefore),"native_frozen_changed_fields_or_rows");
       }

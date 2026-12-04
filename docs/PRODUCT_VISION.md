@@ -74,6 +74,9 @@ Native grid frozen columns expose the current stable visible prefix and bounded
 differential configuration via native grid options, preserving field identities,
 order and other options; disposable browser tests observe the native frozen
 field model, not production scroll behavior.
+Native grid row-height configuration composes automatic, limited and uniform
+modes through the same verified grid options mechanism, with disposable native
+model and DOM-binding qualification, not pixel-height or access claims.
 The supported subset and its limits are defined by the contract and executable tests.
 
 Business applications such as teaching, stage tracking, CRM or inventory are

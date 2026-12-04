@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   normalizeGridOptions,
-  resolveGridOptionsUpdate, inspectFrozenColumns
+  resolveGridOptionsUpdate, inspectFrozenColumns, inspectGridRowHeight
 } from "../src/grist/gridOptions.js";
 
 const tableWidget = {
@@ -130,4 +130,24 @@ test("frozen prefix follows native field order, clamp and stable visible identit
     assert.throws(()=>resolveGridOptionsUpdate(widget,{frozenColumnIds:[]},invalid));
   }
   assert.deepEqual(inspectFrozenColumns({...widget,options:{numFrozen:"2"}},metadata),{status:"incomplete"});
+});
+
+test("row height reconciles native automatic, limited and uniform modes without disturbing other options",()=>{
+  assert.deepEqual(inspectGridRowHeight(tableWidget),{status:"observed",mode:"auto"});
+  const uniform=resolveGridOptionsUpdate(tableWidget,{rowHeight:{mode:"uniform",lines:3}}).options;
+  assert.deepEqual(uniform,{...tableWidget.options,rowHeight:3,rowHeightUniform:true});
+  assert.deepEqual(inspectGridRowHeight({...tableWidget,options:uniform}),{status:"observed",mode:"uniform",lines:3});
+  const limited=resolveGridOptionsUpdate({...tableWidget,options:uniform},{rowHeight:{mode:"limited",lines:3}}).options;
+  assert.deepEqual(limited,{...uniform,rowHeightUniform:false});
+  assert.deepEqual(inspectGridRowHeight({...tableWidget,options:limited}),{status:"observed",mode:"limited",lines:3});
+  const auto=resolveGridOptionsUpdate({...tableWidget,options:uniform},{rowHeight:{mode:"auto"}}).options;
+  assert.deepEqual(auto,{...tableWidget.options,rowHeightUniform:true});
+  assert.deepEqual(inspectGridRowHeight({...tableWidget,options:auto}),{status:"observed",mode:"auto"});
+  assert.deepEqual(resolveGridOptionsUpdate({...tableWidget,options:auto},{rowHeight:{mode:"auto"}}).options,auto);
+  for(const options of [{rowHeight:"2"},{rowHeight:101},{rowHeight:-1},{rowHeight:1.5},{rowHeightUniform:"true"}]){
+    const target={...tableWidget,options};
+    assert.deepEqual(inspectGridRowHeight(target),{status:"incomplete"});
+    assert.throws(()=>resolveGridOptionsUpdate(target,{rowHeight:{mode:"auto"}}));
+    assert.deepEqual(resolveGridOptionsUpdate(target,{zebraStripes:true}).options,{...options,zebraStripes:true});
+  }
 });

@@ -468,3 +468,8 @@ field provenance is required for the stable ordered prefix. Preflight and
 readback compare native schema and field metadata and preserve untargeted
 widget state. No raw field IDs or arbitrary option payloads are added. Freezing
 is positional presentation state, not confidentiality or atomic CAS.
+
+Native grid row-height modes reuse the verified grid options boundary and
+preserve untargeted options, fields and schema. Only closed modes and bounded
+native line counts are accepted; unsupported present row-height metadata is
+not overwritten by this intention. Presentation is not access control.

@@ -31,7 +31,7 @@ import {
   MAX_CUSTOM_WIDGET_MAPPED_COLUMNS,
   MAX_CUSTOM_WIDGET_MAPPING_KEYS
 } from "../grist/customWidgetSettings.js";
-import { GRID_ROW_NUMBER_MODES } from "../grist/gridOptions.js";
+import { GRID_ROW_NUMBER_MODES, MAX_GRID_ROW_HEIGHT_LINES } from "../grist/gridOptions.js";
 import {
   MAX_NORMALIZED_LAYOUT_NODES,
   MAX_NORMALIZED_LAYOUT_WIDGET_IDS,
@@ -446,6 +446,11 @@ const gridOptionsUpdateSchema = z
     horizontalGridlines: z.boolean().optional(),
     zebraStripes: z.boolean().optional(),
     rowNumbers: z.enum(GRID_ROW_NUMBER_MODES).optional(),
+    rowHeight:z.discriminatedUnion("mode",[
+      z.object({mode:z.literal("auto")}).strict(),
+      z.object({mode:z.literal("limited"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict(),
+      z.object({mode:z.literal("uniform"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict()
+    ]).optional(),
     frozenColumnIds: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS-1)
       .refine(ids=>new Set(ids).size===ids.length).optional()
   })
@@ -455,7 +460,7 @@ const gridOptionsUpdateSchema = z
       value.verticalGridlines !== undefined ||
       value.horizontalGridlines !== undefined ||
       value.zebraStripes !== undefined ||
-      value.rowNumbers !== undefined || value.frozenColumnIds !== undefined,
+      value.rowNumbers !== undefined || value.frozenColumnIds !== undefined || value.rowHeight !== undefined,
     "At least one grid display option must be supplied."
   );
 
@@ -617,9 +622,9 @@ function widgetUpdateSchema() {
       const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
       return !key||Object.entries(value).every(([name,field])=>name===key||field===undefined);
     },"Chart roles and appearance must be separate bounded intentions.")
-    .refine(value=>value.gridOptions?.frozenColumnIds===undefined||
+    .refine(value=>(value.gridOptions?.frozenColumnIds===undefined&&value.gridOptions?.rowHeight===undefined)||
       Object.entries(value).every(([key,field])=>key==="gridOptions"||field===undefined),
-      "Frozen columns require a standalone gridOptions update.");
+      "Frozen columns and row height require a standalone gridOptions update.");
 }
 
 function normalizeWidgetUpdate(
@@ -691,6 +696,7 @@ function normalizeWidgetUpdate(
             ...(update.gridOptions.rowNumbers !== undefined
               ? { rowNumbers: update.gridOptions.rowNumbers }
               : {}),
+            ...(update.gridOptions.rowHeight !== undefined ? {rowHeight:update.gridOptions.rowHeight} : {}),
             ...(update.gridOptions.frozenColumnIds !== undefined
               ? { frozenColumnIds: update.gridOptions.frozenColumnIds }
               : {})
