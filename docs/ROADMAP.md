@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Preserve bounded native UI creation evidence on failed post-read: expose complete,
+identity-checked acknowledged widget IDs for batch creation/reconciliation and
+retain scalar creation IDs only when they are consistent with the native response
+and complete prior UI snapshot. Normalize the internal verification-error constructor;
+retain existing error codes, no-retry semantics and native authority. Add focused
+regressions for acknowledged, missing and contradictory creation evidence.
 
 ## Deferred work
 
