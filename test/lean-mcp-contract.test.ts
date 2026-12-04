@@ -477,6 +477,56 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   assert.doesNotMatch(JSON.stringify(payload), /private-token|example\\.com|sk-proj/i);
 });
 
+test("action-scoped help uses exact registered branches, including actionless requests", async () => {
+  const registrations = capture(new Proxy({}, { get: () => { throw new Error("Help must not access Grist"); } }));
+  const help = registrations.find(entry => entry.name === "grist_help")!;
+  const schema = help.options.inputSchema!;
+  const call = async (input: unknown) => {
+    const result = await help.callback(schema.parse(input));
+    if (result.isError) assert.fail(`Action help failed for ${JSON.stringify(input)}: ${result.content[0].text}`);
+    return JSON.parse(result.content[0].text);
+  };
+  const full = await call({ tools: registrations.map(entry => entry.name) });
+  const actionless = new Set(["grist_query", "grist_add_records", "grist_help"]);
+  for (const entry of full.tools) {
+    const registered = registrations.find(tool => tool.name === entry.name)!;
+    const actions = [...(entry.guide.actions ?? []), ...(actionless.has(entry.name) ? [null] : [])];
+    for (const action of actions) {
+      const result = await call({ tools: [entry.name], action });
+      assert.equal(result.contractVersion, "3");
+      assert.equal(result.tool, entry.name);
+      assert.equal(result.action, action);
+      assert.deepEqual(result.semanticGuide, { tools: [entry.name] });
+      assert.equal(result.inputSchema.additionalProperties, false);
+      if (action === null) {
+        if (entry.name !== "grist_help") assert.equal(result.inputSchema.properties.action, undefined);
+      } else {
+        assert.equal(result.inputSchema.properties.action.const, action);
+      }
+      for (const example of result.examples) {
+        assert.equal(example.arguments.action ?? null, action);
+        assert.deepEqual(registered.options.inputSchema!.parse(example.arguments), example.arguments);
+      }
+    }
+  }
+  const deleteColumns = await call({tools: ["grist_change_structure"], action: "delete_columns"});
+  const whole = z.toJSONSchema(registrations.find(entry => entry.name === "grist_change_structure")!
+    .options.inputSchema as z.ZodType, {io: "input"});
+  assert(JSON.stringify(deleteColumns.inputSchema).length < JSON.stringify(whole).length / 4);
+  const minimum = capture({}, {maxReadRecords: 1, maxWriteRecords: 1, maxSchemaItems: 1});
+  const minimumHelp = minimum.find(entry => entry.name === "grist_help")!;
+  const one = JSON.parse((await minimumHelp.callback({tools:["grist_add_records"],action:null})).content[0].text);
+  assert.equal(one.inputSchema.properties.records.maxItems, 1);
+  assert.throws(() => schema.parse({action:"delete_columns"}));
+  assert.throws(() => schema.parse({tools:["grist_query","grist_inspect"],action:null}));
+  assert.throws(() => schema.parse({tools:["grist_query"],action:7}));
+  for (const input of [
+    {tools:["grist_query"],action:"delete_columns"},
+    {tools:["grist_inspect"],action:null},
+    {tools:["not_a_tool"],action:"document"}
+  ]) assert.equal((await help.callback(schema.parse(input))).isError, true);
+});
+
 test("ACL MCP schema exposes only bounded LinkKey names", async () => {
   const observed: unknown[] = [];
   const registrations = capture({
