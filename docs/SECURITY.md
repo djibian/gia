@@ -83,7 +83,12 @@ Native per-user access deltas are used; Gia never writes an entire access list. 
 ambiguous targets cannot be reassigned. Grist's readback must confirm the
 target and preserve unrelated grant identities/roles or an uncertain-effect
 error is returned. The full access list and personal emails of unrelated
-members are kept private. Persisted grants are not represented as proof of
+members are kept private. All three sharing mutations use the existing typed
+effect results: native response loss is `UNCERTAIN`, including a native HTTP
+4xx/5xx observation where available; an acknowledged delta with failed persisted
+verification is `APPLIED` with `postconditionVerified: false`, never an assertion
+that access is effective. Both prohibit whole-operation replay and omit native
+sharing diagnostics. Persisted grants are not represented as proof of
 effective row ACL enforcement, and this operation never publishes a Form.
 
 ## Application access rules
