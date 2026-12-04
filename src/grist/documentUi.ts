@@ -112,7 +112,7 @@ export interface GristPage {
 // only navigable pages and their widgets. Never serialize it in a public projection.
 export const NATIVE_UI_IDENTITIES = Symbol("nativeUiIdentities");
 export interface DocumentUiContext {
-  [NATIVE_UI_IDENTITIES]?: { views: ReadonlySet<number>; sections: ReadonlySet<number> };
+  [NATIVE_UI_IDENTITIES]?: { views: ReadonlySet<number>; sections: ReadonlySet<number>; incomplete?: true };
   documentId: string;
   metadataSnapshotIncomplete?: true;
   summary: {
@@ -128,12 +128,14 @@ function record(value: unknown): JsonRecord | null {
     : null;
 }
 
-function records(value: unknown, incomplete: () => void): MetaRecord[] {
+export function records(value: unknown, incomplete: () => void, limit?: number): MetaRecord[] {
   const root = record(value);
   if (!Array.isArray(root?.records)) { incomplete(); return []; }
   const result = new Map<number, MetaRecord>();
   const seenIds = new Set<number>();
-  for (const entry of root.records) {
+  const source = limit !== undefined && root.records.length >= limit
+    ? (incomplete(), root.records.slice(0, limit)) : root.records;
+  for (const entry of source) {
     const item = record(entry);
     const id = typeof item?.id === "number" && Number.isSafeInteger(item.id) && item.id > 0 ? item.id : undefined;
     const fields = record(item?.fields);
@@ -262,7 +264,9 @@ export class DocumentUiService {
     filtersResponse?: unknown
   ): DocumentUiContext {
     let metadataIncomplete = false;
-    const incomplete = () => { metadataIncomplete = true; };
+    let identityIncomplete = false;
+    const incomplete = () => { metadataIncomplete = true; identityIncomplete = true; };
+    const configurationIncomplete = () => { metadataIncomplete = true; };
     const tableIds = tableRefMap(tableResponse, incomplete);
     const views = new Map(records(viewsResponse, incomplete).map((view) => [view.id, view]));
     const pageRecords = records(pagesResponse, incomplete);
@@ -271,8 +275,8 @@ export class DocumentUiService {
     const sectionIds = new Set(sections.map((section) => section.id));
     for (const [response, parentKey] of [[sectionFieldsResponse, "parentId"], [filtersResponse, "viewSectionRef"]] as const) {
       if (response === undefined) continue;
-      for (const item of records(response, incomplete)) {
-        if (!sectionIds.has(ref(item.fields[parentKey])) || !ref(item.fields.colRef)) incomplete();
+      for (const item of records(response, configurationIncomplete)) {
+        if (!sectionIds.has(ref(item.fields[parentKey])) || !ref(item.fields.colRef)) configurationIncomplete();
       }
     }
 
@@ -297,9 +301,9 @@ export class DocumentUiService {
       const targetColumnRef = ref(section.fields.linkTargetColRef);
       for (const key of ["linkSrcSectionRef", "linkSrcColRef", "linkTargetColRef"]) {
         const value = section.fields[key];
-        if (value !== undefined && !(typeof value === "number" && Number.isInteger(value) && value >= 0)) incomplete();
+        if (value !== undefined && !(typeof value === "number" && Number.isInteger(value) && value >= 0)) configurationIncomplete();
       }
-      if (!sourceSectionId && (sourceColumnRef || targetColumnRef)) incomplete();
+      if (!sourceSectionId && (sourceColumnRef || targetColumnRef)) configurationIncomplete();
 
       const widget: GristPageWidget = {
         id: section.id,
@@ -421,12 +425,13 @@ export class DocumentUiService {
       pages
     };
     Object.defineProperty(context, NATIVE_UI_IDENTITIES, {
-      value: { views: new Set(views.keys()), sections: sectionIds }
+      value: { views: new Set(views.keys()), sections: sectionIds,
+        ...(identityIncomplete ? { incomplete: true } : {}) }
     });
     const widgetIds = new Set(context.pages.flatMap((page) => page.widgets.map((widget) => widget.id)));
     for (const page of context.pages) {
       for (const widget of page.widgets) {
-        if (widget.selectBy && !widgetIds.has(widget.selectBy.sourceSectionId)) incomplete();
+        if (widget.selectBy && !widgetIds.has(widget.selectBy.sourceSectionId)) configurationIncomplete();
       }
     }
     if (metadataIncomplete) context.metadataSnapshotIncomplete = true;
