@@ -4,7 +4,9 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Finish generic widget mutation effect knowledge using the existing adapter's
+  actual native bundle dispatch, not the shape of the requested update. Preserve
+  no-op readback, typed native uncertainty, exact postconditions and redaction.
 
 ## Deferred work
 
