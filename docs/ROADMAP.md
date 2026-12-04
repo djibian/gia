@@ -4,7 +4,15 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Bounded native reciprocal initialization on populated tables
+
+- Retain the empty-table default, fresh Owner, read/write/schema capabilities,
+  explicit bidirectional intent and unrestricted native policy checks.
+- Add explicit populated-row intent, complete bounded visible row observations
+  and exact preservation of both existing tables plus native inverse membership
+  readback. Refuse truncated, invalid, censored or dangling references.
+- Qualify actual native initialization for Ref and RefList, replay and refusal;
+  absorb the selection before integration. No broader migration or access claim.
 
 ## Deferred work
 
