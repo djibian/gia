@@ -75,6 +75,7 @@ export function errorResult(error: unknown) {
       error: "Grist schema write verification failed",
       operation: error.operation,
       effectState: error.effectState,
+      ...(error.status !== undefined ? { status: error.status } : {}),
       postconditionVerified: false,
       retryWholeOperation: false
     };
