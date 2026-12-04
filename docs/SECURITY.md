@@ -63,8 +63,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    single-bundle mutations distinguish acknowledged native writes (`APPLIED`,
    without a verified postcondition) from absent or insufficient acknowledgement
    (`UNCERTAIN`). Native HTTP/transport uncertainty before acknowledgement retains
-   the existing typed result; no-op navigation does not imply a write.
-   An existing update target is never a newly created ID.
+   the existing typed result. Generic widget updates use the actual adapter
+   dispatch acknowledgement, including empty differential plans; failed
+   verification without native dispatch is a redacted readback failure, not
+   an uncertain write. An existing update target is never a newly created ID.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the

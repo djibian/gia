@@ -8,8 +8,9 @@ import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import type { WidgetFilterMutationPlan } from "../src/grist/widgetFilters.js";
+import { errorResult } from "../src/mcp/results.js";
 
-function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=false) {
+function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=false, failPostRead=false) {
   let nextFilterId = 200;
   let filters = [
     {
@@ -54,6 +55,7 @@ function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=fals
     }),
     queryRecords: async (_documentId: string, tableId: string) => {
       if (tableId === "_grist_Pages") {
+        if(failPostRead&&writes.length)throw new Error("private native filter diagnostic");
         return {
           records: [{ id: 12, fields: { viewRef: 7, indentation: 0, pagePos: 1 } }]
         };
@@ -117,8 +119,10 @@ function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=fals
       update: { filters?: WidgetFilterMutationPlan }
     ) => {
       writes.push({ documentId, widgetId, update });
-      if (!applyWrite || update.filters === undefined) return;
       const plan = update.filters;
+      if (!plan) throw new Error("Expected filter plan.");
+      if (!plan.removeFilterIds.length&&!plan.update.length&&!plan.add.length)return false;
+      if (!applyWrite) return true;
 
       const removed = new Set(plan.removeFilterIds);
       filters = filters.filter((filter) => !removed.has(filter.id));
@@ -140,6 +144,7 @@ function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=fals
           }
         });
       }
+      return true;
     }
   } as unknown as GristUiActionsAdapter;
 
@@ -234,4 +239,17 @@ test("protected neighbor readback detects collateral native changes",async()=>{
   const {service}=harness(true,true,true);
   await assert.rejects(()=>service.updatePageWidget("doc-1",7,21,{filters:[{columnId:"Name",mode:"remove"}]}),
     /did not match the requested persistent filters/);
+});
+
+
+test("empty differential filter plan cannot be reported as an uncertain or acknowledged mutation",async()=>{
+  const {service,writes}=harness(true,false,false,true);
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,{filters:[{columnId:"City",mode:"remove"}]}),error=>{
+    assert.deepEqual(JSON.parse(errorResult(error).content[0]!.text),
+      {code:"operation_failed",error:"Widget state could not be verified; no native write was dispatched. Inspect before retry."});
+    return true;
+  });
+  const plan=(writes[0] as {update:{filters:WidgetFilterMutationPlan}}).update.filters;
+  assert.equal(writes.length,1); // Adapter invoked, but the native bundle is empty.
+  assert.deepEqual([plan.removeFilterIds,plan.update,plan.add],[[],[],[]]);
 });

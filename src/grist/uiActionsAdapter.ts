@@ -742,7 +742,7 @@ export class GristUiActionsAdapter {
     documentId: string,
     widgetId: number,
     update: WidgetUiUpdate
-  ): Promise<void> {
+  ): Promise<boolean> {
     assertPositiveId(widgetId, "Grist widget ID");
 
     const fields: Record<string, unknown> = {};
@@ -944,10 +944,11 @@ export class GristUiActionsAdapter {
     }
 
     if (actions.length === 0) {
-      if (update.visibleFields !== undefined || update.filters !== undefined) return;
+      if (update.visibleFields !== undefined || update.filters !== undefined) return false;
       throw new Error("At least one widget UI field must be updated.");
     }
 
     await this.client.applyUserActions(documentId, actions);
+    return true;
   }
 }

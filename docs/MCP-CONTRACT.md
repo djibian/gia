@@ -1669,7 +1669,13 @@ metadata.
 Inconsistent, incomplete or ambiguous acknowledgement is
 `UNCERTAIN`, without guessed creation IDs. An acknowledged creation with failed
 readback is `APPLIED` with `postconditionVerified: false`; these IDs do not assert
-that the requested UI or preservation postconditions hold. Partial and uncertain outcomes use explicit typed errors and
+that the requested UI or preservation postconditions hold. Existing-target
+UI writes use the same acknowledged effect without creation IDs. For generic
+widget updates, the native adapter distinguishes a nonempty acknowledged action
+bundle from an empty differential plan; an unsuccessful readback without native
+dispatch returns a redacted `operation_failed`, explicitly stating that no write
+was dispatched and inspection is required before retry. Native response loss
+remains uncertain. Partial and uncertain outcomes use explicit typed errors and
 `retryWholeOperation: false`. An uncertain native write error (single request or batch) includes `status` when
 its native cause is an HTTP 4xx/5xx response; the status is an observation,
 not a no-effect or ACL-cause guarantee. Native response bodies remain private.

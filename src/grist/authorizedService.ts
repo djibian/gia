@@ -2169,14 +2169,11 @@ export class AuthorizedGristService {
           throw new Error(verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
-      try {
-        if(expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged))
-          await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate);
-      } catch(error) {
-        if(expectedChart||summaryLinkState||verifiedGridIntent)throw new UiWriteVerificationError("update_page_widget",
-          "Native widget configuration effect may be uncertain; inspect before retry.");
-        throw error;
-      }
+      // Only the adapter knows whether a differential plan emitted native actions.
+      // Let native request errors retain their typed uncertainty before acknowledgement.
+      const dispatched = expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged)
+        ? await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate)
+        : false;
       try {
         const afterTableResponse =
           update.customWidgetSettings !== undefined ||
@@ -2338,9 +2335,13 @@ export class AuthorizedGristService {
           ...(expectedChartConfig?{changed:expectedChartConfig.changed,persistedChartConfigVerified:true,nativeRenderingQualified:false}:{}),
           ...(expectedChartAppearance?{changed:expectedChartAppearance.changed,persistedChartAppearanceVerified:true,nativeRenderingQualified:false}:{}) };
       } catch (error) {
+        if (dispatched === false) {
+          throw new Error("Widget state could not be verified; no native write was dispatched. Inspect before retry.");
+        }
         throw new UiWriteVerificationError(
           "update_page_widget",
-          error instanceof Error ? error.message : "Updated widget could not be verified."
+          error instanceof Error ? error.message : "Updated widget could not be verified.",
+          dispatched === true ? "acknowledged" : undefined
         );
       }
     });
