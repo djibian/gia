@@ -749,7 +749,7 @@ function actionInputSchema(schema: z.ZodType, action: string | null) {
   for (const branch of branches) {
     if (!(branch instanceof z.ZodObject)) continue;
     const discriminator = branch.shape.action;
-    if (action === null ? !Object.hasOwn(branch.shape, "action") :
+    if (action === null ? !discriminator || discriminator.safeParse(undefined).success :
       discriminator instanceof z.ZodLiteral && discriminator.safeParse(action).success) {
       matches.push(branch);
     }

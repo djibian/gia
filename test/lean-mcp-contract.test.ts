@@ -483,7 +483,7 @@ test("action-scoped help uses exact registered branches, including actionless re
   const schema = help.options.inputSchema!;
   const call = async (input: unknown) => {
     const result = await help.callback(schema.parse(input));
-    assert.equal(result.isError, undefined);
+    if (result.isError) assert.fail(`Action help failed for ${JSON.stringify(input)}: ${result.content[0].text}`);
     return JSON.parse(result.content[0].text);
   };
   const full = await call({ tools: registrations.map(entry => entry.name) });
