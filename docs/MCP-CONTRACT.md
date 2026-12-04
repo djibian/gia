@@ -1638,8 +1638,12 @@ mappings containing this unsupported key are explicitly marked incomplete.
 Schema verification failure distinguishes an acknowledged mutation from an uncertain
 effect. UI creation retains a scalar `createdId`, or a bounded ordered `createdIds`
 array for a complete acknowledged widget batch (including single-missing-item
-reconciliation), only for normalized new identities not present in the complete
-prior UI snapshot. Inconsistent, incomplete or ambiguous acknowledgement is
+reconciliation), only for normalized safe positive identities not present in the
+complete observed native pre-write identity sets (`_grist_Views` and
+`_grist_Views_section`, including non-navigation views and raw sections).
+These internal identity sets are never exposed. This is not atomic CAS or
+proof of identities outside the credential's observed metadata.
+Inconsistent, incomplete or ambiguous acknowledgement is
 `UNCERTAIN`, without guessed creation IDs. An acknowledged creation with failed
 readback is `APPLIED` with `postconditionVerified: false`; these IDs do not assert
 that the requested UI or preservation postconditions hold. Partial and uncertain outcomes use explicit typed errors and

@@ -103,7 +103,7 @@ import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
 import { readFormFieldOptions, resolveFormFieldOptions, type FormFieldOptionsInput } from "./formFieldOptions.js";
 import { DocumentContextService } from "./documentContext.js";
-import { DocumentUiService, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
+import { DocumentUiService, NATIVE_UI_IDENTITIES, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
 import {
   projectPublicColumns,
   projectPublicPage,
@@ -215,14 +215,15 @@ function assertCompleteUiSnapshot(context: CompletenessAwareDocumentUiContext): 
 
 // Only complete, normalized acknowledgements with new identities can support
 // recovery. A returned existing ID is not proof of a creation.
-function acknowledgedNewWidgetIds(
+function acknowledgedNewUiIds(
   before: DocumentUiContext,
-  created: readonly {widgetId: number}[],
+  kind: "views" | "sections",
+  ids: number[],
   count: number
 ): number[] | undefined {
-  const ids = created.map(item => item.widgetId);
-  const old = new Set(before.pages.flatMap(page => page.widgets.map(widget => widget.id)));
-  return ids.length === count && new Set(ids).size === count &&
+  const old = before[NATIVE_UI_IDENTITIES]?.[kind];
+  return old && !before.metadataSnapshotIncomplete &&
+    ids.length === count && count >= 1 && count <= 8 && new Set(ids).size === count &&
     ids.every(id => Number.isSafeInteger(id) && id > 0 && !old.has(id)) ? ids : undefined;
 }
 
@@ -665,7 +666,7 @@ export class AuthorizedGristService {
       const before = await this.loadDocumentUi(id);
       assertCompleteUiSnapshot(before);
       const created = await this.uiActions.createEmptyPage(id, tableId, name);
-      const createdId = before.pages.some(page => page.id === created.pageId) ? undefined : created.pageId;
+      const createdId = acknowledgedNewUiIds(before, "views", [created.pageId], 1)?.[0];
       try {
         if (createdId === undefined) throw new Error("Native page creation returned an existing identity.");
         const ui = await this.loadDocumentUi(id);
@@ -731,7 +732,7 @@ export class AuthorizedGristService {
       let createdId: number | undefined;
       try {
         const created = await this.uiActions.createEmptyPage(id, tableId, pageName);
-        createdId = before.pages.some(page => page.id === created.pageId) ? undefined : created.pageId;
+        createdId = acknowledgedNewUiIds(before, "views", [created.pageId], 1)?.[0];
         if (createdId === undefined) throw new Error("Native page creation returned an existing identity.");
         const after = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(after);
@@ -806,7 +807,7 @@ export class AuthorizedGristService {
         const created = await this.uiActions.addPageWidget(
           id, pageId, tableRef, type, summaryPlan?.groupByColumnRefs
         );
-        createdId = acknowledgedNewWidgetIds(before, [created], 1)?.[0];
+        createdId = acknowledgedNewUiIds(before, "sections", [created.widgetId], 1)?.[0];
         if (createdId === undefined) throw new Error("Native widget creation returned an existing or invalid identity.");
         const afterTables = summaryPlan ? await readSummaryState() : undefined;
         const after = await this.loadDocumentUi(id, afterTables?.visible);
@@ -878,7 +879,7 @@ export class AuthorizedGristService {
         summaryPlan?.groupByColumnRefs
       );
 
-      const createdId = acknowledgedNewWidgetIds(before, [created], 1)?.[0];
+      const createdId = acknowledgedNewUiIds(before, "sections", [created.widgetId], 1)?.[0];
       try {
         if (createdId === undefined) throw new Error("Native widget creation returned an existing or invalid identity.");
         const afterTables = summaryPlan
@@ -953,9 +954,12 @@ export class AuthorizedGristService {
         throw new Error("Native page or source tables changed before batch creation; reconcile first.");
       }
       let created: Array<{pageId:number;tableRef:number;widgetId:number}> = [];
+      let newIds: number[] | undefined;
       try {
         created = await this.uiActions.addPageWidgets(id, pageId,
           specs.map((item, index) => ({tableRef:sourceRefs[index]!,type:item.type})));
+        newIds = acknowledgedNewUiIds(before, "sections", created.map(item => item.widgetId), specs.length);
+        if (!newIds) throw new Error("Native widget batch returned an existing or invalid identity.");
         const after = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(after);
         const page = after.pages.find(candidate => candidate.id === pageId);
@@ -988,7 +992,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError("add_page_widgets",
           "Native section batch effect uncertain; inspect before retry.",
-          acknowledgedNewWidgetIds(before, created, specs.length));
+          newIds);
       }
     });
   }
@@ -1060,12 +1064,15 @@ export class AuthorizedGristService {
         throw new Error("Native page or source table changed before reconciliation; inspect first.");
       }
       let created: Array<{pageId:number;tableRef:number;widgetId:number}> = [];
+      let newIds: number[] | undefined;
       try {
         created = missing.length === 1
           ? [await this.uiActions.addPageWidget(id, pageId,
             missing[0]!.tableRef, missing[0]!.type)]
           : await this.uiActions.addPageWidgets(id, pageId,
             missing.map(item => ({ tableRef: item.tableRef, type: item.type })));
+        newIds = acknowledgedNewUiIds(before, "sections", created.map(item => item.widgetId), missing.length);
+        if (!newIds) throw new Error("Native widget batch returned an existing or invalid identity.");
         const after = await this.loadDocumentUi(id);
         assertCompleteUiSnapshot(after);
         const page = after.pages.find(item => item.id === pageId);
@@ -1109,7 +1116,7 @@ export class AuthorizedGristService {
       } catch (error) {
         throw new UiWriteVerificationError("ensure_page_widgets",
           "Native section reconciliation effect uncertain; inspect before retry.",
-          acknowledgedNewWidgetIds(before, created, missing.length));
+          newIds);
       }
     });
   }

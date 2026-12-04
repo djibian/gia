@@ -10,7 +10,8 @@ import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
 import { errorResult } from "../src/mcp/results.js";
 
-function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncertain" | "collision" = "acknowledged") {
+function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncertain" | "collision" = "acknowledged",
+  hidden: { viewId?: number; sectionId?: number } = {}) {
   let pageCreated = false;
   let widgetCreated = false;
   let widget12Deleted = false;
@@ -39,14 +40,16 @@ function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncert
       }
       if (tableId === "_grist_Views") {
         return {
-          records: pageCreated
-            ? [{ id: 7, fields: { name: pageName, type: "empty", layoutSpec: "" } }]
-            : []
+          records: [
+            ...(pageCreated ? [{ id: 7, fields: { name: pageName, type: "empty", layoutSpec: "" } }] : []),
+            ...(hidden.viewId !== undefined ? [{id:hidden.viewId,fields:{name:"Internal view",type:"raw"}}] : [])
+          ]
         };
       }
       if (tableId === "_grist_Views_section") {
         return {
-          records: widgetCreated && pageCreated
+          records: [
+            ...(widgetCreated && pageCreated
             ? [
                 {
                   id: 11,
@@ -87,7 +90,9 @@ function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncert
                     ]
                   : [])
               ]
-            : []
+            : []),
+            ...(hidden.sectionId !== undefined ? [{id:hidden.sectionId,fields:{parentId:0,tableRef:2}}] : [])
+          ]
         };
       }
       return { records: [] };
@@ -136,9 +141,10 @@ function buildHarness(singleWidget = false, batchReply: "acknowledged" | "uncert
       type: string
     ) => {
       uiCalls.push({ action: "widget", documentId, pageId, tableRef, type });
+      const widgetId = widgetCreated ? hidden.sectionId ?? 11 : 11;
       widgetCreated = true;
       widget12Deleted = false;
-      return { pageId, tableRef, widgetId: 11 };
+      return { pageId, tableRef, widgetId };
     },
     addPageWidgets: async (documentId: string, pageId: number, specs: Array<{tableRef:number;type:string}>) => {
       uiCalls.push({action:"widget-batch", documentId, pageId, specs});
@@ -633,5 +639,57 @@ test("a native response reusing a prior widget ID cannot be reported as a new cr
     assert.equal(Object.hasOwn(result,"createdId"),false);
     return true;
   });
+  assert.equal(h.uiCalls.length,1);
+});
+
+
+test("creation evidence rejects existing native views outside navigation", async () => {
+  for (const operation of ["createPage","ensurePage"] as const) {
+    const h = buildHarness(true, "acknowledged", {viewId:7});
+    assert.deepEqual((await h.service.getPages("doc-1") as {pages:unknown[]}).pages, []);
+    await assert.rejects(h.service[operation]("doc-1","Personnes","Vue générale"), (error:unknown) => {
+      const result = JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(result.effectState,"UNCERTAIN");
+      assert.equal(Object.hasOwn(result,"createdId"),false);
+      return true;
+    });
+    assert.equal(h.uiCalls.length,1);
+  }
+});
+
+test("raw native section IDs cannot become evidence of scalar or batch widget creation", async () => {
+  const assertUncertain = (error:unknown) => {
+    const result = JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(result.code,"write_verification_failed");
+    assert.equal(result.effectState,"UNCERTAIN");
+    assert.equal(Object.hasOwn(result,"createdId"),false);
+    assert.equal(Object.hasOwn(result,"createdIds"),false);
+    assert.equal(result.retryWholeOperation,false);
+    return true;
+  };
+  for (const operation of ["addPageWidget","ensurePageWidget"] as const) {
+    const h=buildHarness(true,"acknowledged",{sectionId:11});
+    await h.service.createPage("doc-1","Personnes","Vue générale");
+    const page=await h.service.getPages("doc-1") as {pages:Array<{widgetIds:number[]}>};
+    assert.deepEqual(page.pages[0]!.widgetIds,[]);
+    assert.equal(JSON.stringify(page).includes("nativeUiIdentities"),false);
+    h.uiCalls.length=0;
+    await assert.rejects(h.service[operation]("doc-1",7,"Personnes","record"),assertUncertain);
+    assert.equal(h.uiCalls.length,1);
+  }
+  const specs=[{tableId:"Personnes",type:"record" as const},{tableId:"Personnes",type:"form" as const}];
+  for (const operation of ["addPageWidgets","ensurePageWidgets"] as const) {
+    const h=buildHarness(true,"acknowledged",{sectionId:31});
+    await h.service.createPage("doc-1","Personnes","Vue générale");
+    h.uiCalls.length=0;
+    await assert.rejects(h.service[operation]("doc-1",7,specs),assertUncertain);
+    assert.equal(h.uiCalls.length,1);
+  }
+  // Existing public grid + one missing Form: the scalar adapter echoes a raw ID.
+  const h=buildHarness(true,"acknowledged",{sectionId:31});
+  await h.service.createPage("doc-1","Personnes","Vue générale");
+  await h.service.addPageWidget("doc-1",7,"Personnes","record");
+  h.uiCalls.length=0;
+  await assert.rejects(h.service.ensurePageWidgets("doc-1",7,specs),assertUncertain);
   assert.equal(h.uiCalls.length,1);
 });
