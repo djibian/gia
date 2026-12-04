@@ -102,12 +102,10 @@ export function inspectUiColumnDependencies(
 
     // Sort normalizer preserves independently valid entries; non-string
     // missing/malformed native storage must not become an empty sort.
-    if (onTarget(widget)) {
-      if (typeof section.sortColRefs !== "string" || widget.sortNormalizationIncomplete !== false)
-        result.widgetSort.incomplete = true;
-      if (widget.sort?.some(entry => entry.columnId === columnId))
-        append(result.widgetSort,owner);
-    }
+    if (typeof section.sortColRefs !== "string" || widget.sortNormalizationIncomplete !== false)
+      result.widgetSort.incomplete = true;
+    if (onTarget(widget) && widget.sort?.some(entry => entry.columnId === columnId))
+      append(result.widgetSort,owner);
 
     // The link is owned by the target widget. Resolve a source endpoint
     // against the actual source widget/table, never the owner's table.
@@ -149,7 +147,8 @@ export function inspectUiColumnDependencies(
         if (config.labelColumnId === columnId) append(result.chartRole,{...owner,role:"label"});
       }
     }
-    const calendar = readCalendarColumnRoles(widget,visible);
+    const calendar = widget.calendarConfig ? {roles:widget.calendarConfig,
+      incomplete:widget.calendarConfigNormalizationIncomplete === true} : readCalendarColumnRoles(widget,visible);
     if (calendar) {
       if (calendar.incomplete) result.calendarRole.incomplete = true;
       for (const [key,role] of [
