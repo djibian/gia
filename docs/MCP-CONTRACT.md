@@ -192,9 +192,18 @@ compiled text is bounded by the native 2048-character limit.
 Conditions require a new `Ref` or `RefList` column and existing operand columns.
 Gia builds the native definition in the creation action and verifies the stable
 ID and persisted configuration. An exact existing definition is reconciled
-without another create. A conflicting existing column fails preflight. If Grist
-assigns a different ID or persisted state cannot be confirmed, reconcile the
-issued IDs before retrying. Native Form settings and dropdown conditions are
+without another create. Before creating missing columns, Gia repeats the
+bounded visible schema identity/type/formula-ownership snapshot and resolves
+the same plan. A conflicting existing column or detected stale state fails
+preflight. Readback verifies the requested configuration, all preexisting
+visible table/column identities, types and observed formula ownership, and
+the expected visible column count change only on the target table. This is
+not atomic CAS or a guarantee about unobserved metadata. If Grist assigns
+a different ID, reconcile the issued IDs before retrying. Exact normalized
+acknowledgement followed by failed verification returns
+`effectState:"APPLIED"`, `postconditionVerified:false` and the existing
+`confirmedEffects` column-ID projection, without confusing readback HTTP
+status with a failed write response. No blind replay. Native Form settings and dropdown conditions are
 stored separately from ACL enforcement. A stored dropdown predicate does not
 establish filtering behavior in a native Form or authorization of submissions.
 
