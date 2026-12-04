@@ -1665,17 +1665,26 @@ Unresolved or unsupported state is not a negative relation proof.
 `grist_change_structure(action="ensure_reverse_reference")` accepts the same
 identity, explicit targetTableId and confirmBidirectional:true. Requires native
 Owner and doc:read, doc:write and doc.schema:write grants. Creates only through
-Grist's AddReverseColumn on two verified empty ordinary tables in an
-unrestricted bootstrap document (no custom ACL resources/rules or native
-shares; the native legacy blank ACL seed is recognized). Grist chooses
-the new visible RefList column ID, adds it to native views and may create its
-display helper. Existing verified reciprocal pairs on that target replay as
-no-op. Exact preflight and readback check emptiness, stable native mutual
-references, unchanged bootstrap policy and preservation of preexisting visible
-schema, not atomic CAS.
+Grist's AddReverseColumn on two ordinary tables in an unrestricted document
+(no custom ACL resources/rules or native shares; the native legacy blank ACL
+seed is recognized). By default both tables must be empty. Optional
+confirmExistingRows:true explicitly allows initialization with existing rows:
+at most 100 per table, strictly below the configured read limit, at most
+100 public visible columns per table including the new counterpart, complete
+typed current-credential rows and valid non-dangling stored references.
+Grist chooses the new visible RefList column ID, adds it to native views
+and may create its display helper. Existing verified reciprocal pairs on that
+target replay as no-op (schema verification only). Exact preflight and readback
+check stable native mutual references, unchanged policy and preexisting visible
+schema. With populated confirmation the creation also verifies all preexisting
+visible cells and row IDs in the two tables and the exact native reverse
+membership against the source reference values; returns
+persistedExistingRowsVerified:true only on successful creation and verification.
+No cells or membership inventory are returned. This is bounded two-table
+evidence, not a document-wide migration guarantee or atomic CAS.
 Native subsequent writes may propagate automatically in both directions;
-no local relation engine, populated-table migration, cardinality change,
-implicit relinking, detachment or effective-access claim.
+no local relation engine, cardinality change, implicit relinking, detachment
+or effective-access claim.
 
 The optional `pairs` argument to `reference_relation` contains one to eight
 distinct explicit {sourceRecordId, targetRecordId} pairs. With the same native
@@ -1690,9 +1699,9 @@ produce unknown qualification (403 is reported separately); an unpaired or
 unsupported relation is not qualified. The two reads are not an atomic
 snapshot and do not establish a propagation event, global consistency or
 another user's effective access.
-Populated creation remains unsupported: native reverse-column initialization
-may recalculate across all target rows, and bounded visible observations
-cannot establish a complete native migration or guarantee its effects.
+Populated creation outside the complete bounded two-table observation subset
+remains unsupported. Recalculation or effects elsewhere in the document are
+not qualified by the two-table readback.
 
 ### Native summary groups
 

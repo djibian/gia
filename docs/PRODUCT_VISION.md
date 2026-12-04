@@ -60,8 +60,10 @@ section options with stable axis, series, label and split identities.
 Differential native chart appearance preserves even protected field roles
 and other section options, with disposable native plot qualification.
 Native reciprocal references expose stable mutual identity, explicit native
-counterpart creation during empty-table bootstrap and bounded current-credential
-native paired-row membership observations, without a Gia relation engine.
+counterpart creation during empty-table bootstrap or explicitly confirmed
+bounded populated initialization under unchanged unrestricted policy, and
+current-credential native paired-row membership observations, without a Gia
+relation engine.
 Native summary groups expose stable source/grouping identity and bounded native
 membership observations, including list-valued grouping, using existing native
 summary creation and source record operations rather than a local group engine.

@@ -1306,7 +1306,7 @@ export function registerLeanTools(
         z.object({
             action:z.literal("ensure_reverse_reference"),documentId:documentIdSchema,
             tableId:publicStableIdSchema,columnId:publicStableIdSchema,
-            targetTableId:publicStableIdSchema,confirmBidirectional:z.literal(true)
+            targetTableId:publicStableIdSchema,confirmBidirectional:z.literal(true),confirmExistingRows:z.literal(true).optional()
           }).strict(),
         z
           .object({
@@ -1676,7 +1676,7 @@ export function registerLeanTools(
               )
             );
           case "ensure_reverse_reference":
-            return textResult(await grist.ensureReverseReference(input.documentId,input.tableId,input.columnId,input.targetTableId,input.confirmBidirectional));
+            return textResult(await grist.ensureReverseReference(input.documentId,input.tableId,input.columnId,input.targetTableId,input.confirmBidirectional,input.confirmExistingRows));
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation

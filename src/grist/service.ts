@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
-import { bootstrapPolicyUnrestricted, emptyNativeRows, readReferenceRelation, verifyCreatedReferenceRelation } from "./referenceRelation.js";
+import { bootstrapPolicyUnrestricted, emptyNativeRows, readReferenceRelation, verifyCreatedReferenceRelation,
+  MAX_RECIPROCAL_EXISTING_ROWS, readReferenceCreationRows, expectedReverseMembership, verifyReferenceCreationRows } from "./referenceRelation.js";
 import { AccessPolicy } from "./accessPolicy.js";
 import {
   GristApiError,
@@ -775,7 +776,7 @@ export class GristService {
   }
 
   /** Native visible reciprocal column, restricted to an empty ordinary table pair. */
-  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string):Promise<unknown>{
+  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string,confirmExistingRows?:true):Promise<unknown>{
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     await this.assertDocumentOwner(documentId);
     this.assertSchemaCount(1);
@@ -794,16 +795,31 @@ export class GristService {
     const policy=await readPolicy();
     if(!bootstrapPolicyUnrestricted(policy[0],policy[1],policy[2]))
       throw Error("Reciprocal reference creation requires an unrestricted bootstrap document without custom ACL or shares.");
-    const empty=async()=>emptyNativeRows(await this.queryRecords(documentId,tableId,{limit:1}))&&
-      emptyNativeRows(await this.queryRecords(documentId,targetTableId,{limit:1}));
-    if(!await empty()||!isDeepStrictEqual(before,await read())||!await empty()||
+    const populated=confirmExistingRows===true;
+    const limit=populated?Math.min(MAX_RECIPROCAL_EXISTING_ROWS+1,this.maxReadRecords||MAX_RECIPROCAL_EXISTING_ROWS+1):1;
+    const readRows=async(schema:unknown)=>{
+      const [source,target]=await Promise.all([tableId,targetTableId].map(id=>
+        this.queryRecords(documentId,id,{limit,hidden:false,...(populated?{cellFormat:"typed" as const}:{})})));
+      if(!populated){
+        if(!emptyNativeRows(source)||!emptyNativeRows(target))
+          throw Error("Reciprocal creation defaults to verified empty tables; populated initialization requires explicit confirmation.");
+        return {source:new Map<number,Record<string,unknown>>(),target:new Map<number,Record<string,unknown>>()};
+      }
+      return {source:readReferenceCreationRows(source,schema,tableId,limit),
+        target:readReferenceCreationRows(target,schema,targetTableId,limit)};
+    };
+    const rows=await readRows(before);
+    const expected=expectedReverseMembership(rows.source,rows.target,columnId,state.sourceType,targetTableId);
+    if(!isDeepStrictEqual(before,await read())||!isDeepStrictEqual(rows,await readRows(before))||
         !isDeepStrictEqual(policy,await readPolicy()))
-      throw Error("Reciprocal reference creation requires two verified empty ordinary tables and unchanged schema/policy.");
+      throw Error("Native reciprocal schema, rows or policy changed before creation; reconcile first.");
     try {
       await this.client.applyUserActions(documentId,[["AddReverseColumn",tableId,columnId]]);
-      const pair=verifyCreatedReferenceRelation(before,await read(),tableId,columnId,targetTableId);
-      if(!await empty()||!isDeepStrictEqual(policy,await readPolicy()))throw Error("Native table emptiness or policy changed during creation.");
-      return {...result,...pair,changed:true,persistedRelationVerified:true};
+      const after=await read(),pair=verifyCreatedReferenceRelation(before,after,tableId,columnId,targetTableId);
+      verifyReferenceCreationRows(rows,await readRows(after),expected,tableId,pair.reverseColumnId);
+      if(!isDeepStrictEqual(policy,await readPolicy()))throw Error("Native reciprocal policy changed during creation.");
+      return {...result,...pair,changed:true,persistedRelationVerified:true,
+        ...(populated?{persistedExistingRowsVerified:true}: {})};
     } catch {
       throw new SchemaWriteVerificationError("ensure_reverse_reference","Native reciprocal reference effect may be uncertain; inspect before retry.");
     }

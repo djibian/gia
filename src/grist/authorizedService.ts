@@ -529,11 +529,11 @@ export class AuthorizedGristService {
     });
   }
 
-  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string,confirmBidirectional:true):Promise<unknown>{
+  async ensureReverseReference(documentIdOrUrl:string,tableId:string,columnId:string,targetTableId:string,confirmBidirectional:true,confirmExistingRows?:true):Promise<unknown>{
     return this.execute("ensure_reverse_reference",documentIdOrUrl,1,async id=>{
       if(confirmBidirectional!==true)throw Error("Explicit bidirectional reference confirmation required.");
       for(const capability of ["doc:read","doc:write"] as const)await this.authorization.assertDocumentAllowed(this.principal,id,capability);
-      return this.inner.ensureReverseReference(id,tableId,columnId,targetTableId);
+      return this.inner.ensureReverseReference(id,tableId,columnId,targetTableId,confirmExistingRows);
     });
   }
 

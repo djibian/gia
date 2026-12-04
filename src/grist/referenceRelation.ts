@@ -73,6 +73,63 @@ export function verifyCreatedReferenceRelation(before:unknown,after:unknown,tabl
   if(!isDeepStrictEqual(old,restored))throw Error("Native reciprocal reference changed untargeted visible schema.");
   return pair;
 }
+export const MAX_RECIPROCAL_EXISTING_ROWS=100;
+type NativeRows=Map<number,Fields>;
+
+/** Full, bounded visible row inventory; no limit-hit, guessed or censored cells. */
+export function readReferenceCreationRows(response:unknown,schema:unknown,tableId:string,limit:number):NativeRows {
+  const table=snapshot(schema).find(t=>t.id===tableId),rows=object(response)?.records;
+  if(!ordinary(table)||!Array.isArray(rows)||rows.length>=limit||rows.length>MAX_RECIPROCAL_EXISTING_ROWS)
+    throw Error("Complete bounded native reciprocal row inventory required.");
+  const columns=table.columns.map(c=>c.id);
+  if(columns.length>100||columns.some(id=>!publicId.test(id)))
+    throw Error("Native reciprocal visible column inventory unsupported.");
+  const result:NativeRows=new Map();
+  for(const raw of rows){
+    const row=object(raw),id=row?.id,fields=object(row?.fields);
+    if(!ref(id)||result.has(id)||!fields||Object.keys(fields).length!==columns.length||
+        columns.some(key=>!Object.hasOwn(fields,key)||
+          (Array.isArray(fields[key])&&["C","E"].includes((fields[key] as unknown[])[0] as string))))
+      throw Error("Native reciprocal row identity or visible cells incomplete.");
+    result.set(id,fields);
+  }
+  return result;
+}
+
+function nativeReferenceIds(value:unknown,type:"Ref"|"RefList",targetTableId:string):number[]|undefined {
+  if(!Array.isArray(value)||value.length!==3||value[1]!==targetTableId)return undefined;
+  if(type==="Ref"&&value[0]==="R"&&(value[2]===0||ref(value[2])))return value[2]===0?[]:[value[2]];
+  if(type==="RefList"&&value[0]==="r"&&Array.isArray(value[2])&&
+      value[2].every(ref)&&new Set(value[2]).size===value[2].length)return value[2] as number[];
+  return undefined;
+}
+
+/** Expected membership is only a comparison witness; Grist performs all initialization. */
+export function expectedReverseMembership(source:NativeRows,target:NativeRows,columnId:string,
+    type:"Ref"|"RefList",targetTableId:string) {
+  const expected=new Map<number,Set<number>>([...target.keys()].map(id=>[id,new Set<number>()]));
+  for(const [id,fields] of source){
+    const ids=nativeReferenceIds(fields[columnId],type,targetTableId);
+    if(!ids||ids.some(targetId=>!expected.has(targetId)))
+      throw Error("Native reciprocal initialization requires valid non-dangling stored references.");
+    for(const targetId of ids)expected.get(targetId)!.add(id);
+  }
+  return expected;
+}
+
+export function verifyReferenceCreationRows(before:{source:NativeRows;target:NativeRows},
+    after:{source:NativeRows;target:NativeRows},expected:Map<number,Set<number>>,sourceTableId:string,reverseColumnId:string) {
+  if(!isDeepStrictEqual(before.source,after.source)||after.target.size!==before.target.size)
+    throw Error("Native reciprocal initialization changed preexisting visible rows.");
+  for(const [id,fields] of after.target){
+    const {[reverseColumnId]:value,...rest}=fields;
+    const ids=nativeReferenceIds(value,"RefList",sourceTableId);
+    if(!before.target.has(id)||!isDeepStrictEqual(before.target.get(id),rest)||
+        !ids||!isDeepStrictEqual(expected.get(id),new Set(ids)))
+      throw Error("Native reciprocal initialization membership or visible row preservation differs.");
+  }
+}
+
 export function emptyNativeRows(response:unknown):boolean {
   const rows=object(response)?.records;
   return Array.isArray(rows)&&rows.length===0;
@@ -119,13 +176,8 @@ export function classifyNativeReferenceMembership(rows:Map<number,Fields|undefin
   if(!Array.isArray(value))return "unknown";
   if(value[0]==="C"&&value.length===1)return "censored";
   if(value[0]==="E")return "error";
-  if(value.length!==3||value[1]!==targetTableId)return "unknown";
-  if(type==="Ref"&&value[0]==="R"&&(value[2]===0||ref(value[2])))
-    return value[2]===targetId?"member":"not_member";
-  if(type==="RefList"&&value[0]==="r"&&Array.isArray(value[2])&&
-      value[2].every(ref)&&new Set(value[2]).size===value[2].length)
-    return value[2].includes(targetId)?"member":"not_member";
-  return "unknown";
+  const ids=nativeReferenceIds(value,type,targetTableId);
+  return ids===undefined?"unknown":ids.includes(targetId)?"member":"not_member";
 }
 
 /** Current-credential typed cells only; never return another relation or raw value. */

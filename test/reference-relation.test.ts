@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readReferenceRelation,verifyCreatedReferenceRelation,emptyNativeRows,bootstrapPolicyUnrestricted, classifyReferencePairs, referencePairRecordIds } from "../src/grist/referenceRelation.js";
+import { readReferenceRelation,verifyCreatedReferenceRelation,emptyNativeRows,bootstrapPolicyUnrestricted, classifyReferencePairs, referencePairRecordIds,
+  readReferenceCreationRows, expectedReverseMembership, verifyReferenceCreationRows } from "../src/grist/referenceRelation.js";
 const ordinary={summarySourceTable:0,onDemand:false,locked:false};
 const original={tables:[
   {id:"Children",fields:{...ordinary,tableRef:1},columns:[{id:"Parent",fields:{colRef:11,type:"Ref:Parents",isFormula:false,formula:"",reverseCol:0}}]},
@@ -65,4 +66,33 @@ test("native pair observation distinguishes membership from missing, censored, e
   assert.deepEqual(classifyReferencePairs(source,{records:[]},"Children","Parent",relation,[pairs[0]!],8),undefined);
   const missing=classifyReferencePairs({records:[source.records[0]]},{records:[]},"Children","Parent",relation,[pairs[0]!],8)!;
   assert.equal(missing[0]!.reverse,"not_returned");
+});
+
+test("populated reciprocal initialization requires complete visible rows and verifies native inverse membership",()=>{
+  const source={records:[{id:1,fields:{Parent:["R","Parents",2]}},{id:2,fields:{Parent:["R","Parents",2]}},
+    {id:3,fields:{Parent:["R","Parents",0]}}]};
+  const target={records:[{id:1,fields:{Name:"A"}},{id:2,fields:{Name:"B"}}]};
+  const before={source:readReferenceCreationRows(source,original,"Children",4),
+    target:readReferenceCreationRows(target,original,"Parents",4)};
+  const expected=expectedReverseMembership(before.source,before.target,"Parent","Ref","Parents");
+  assert.deepEqual(expected,new Map([[1,new Set()],[2,new Set([1,2])]]));
+  const afterSchema=structuredClone(original);
+  afterSchema.tables[0]!.columns[0]!.fields.reverseCol=13;
+  afterSchema.tables[1]!.columns.push({id:"Children",fields:{colRef:13,type:"RefList:Children",isFormula:false,formula:"",reverseCol:11}});
+  const afterTarget={records:[{id:1,fields:{Name:"A",Children:["r","Children",[]]}},
+    {id:2,fields:{Name:"B",Children:["r","Children",[2,1]]}}]};
+  const after={source:readReferenceCreationRows(source,afterSchema,"Children",4),
+    target:readReferenceCreationRows(afterTarget,afterSchema,"Parents",4)};
+  assert.doesNotThrow(()=>verifyReferenceCreationRows(before,after,expected,"Children","Children"));
+  for(const invalid of [{records:[...source.records,source.records[0]]},{records:[{id:1,fields:{}}]},
+    {records:[{id:1,fields:{Parent:["C"]}}]},{records:[{id:1,fields:{Parent:["E","opaque"]}}]}])
+    assert.throws(()=>readReferenceCreationRows(invalid,original,"Children",10));
+  assert.throws(()=>readReferenceCreationRows(source,original,"Children",3));
+  assert.throws(()=>expectedReverseMembership(new Map([[1,{Parent:["R","Parents",9]}]]),before.target,"Parent","Ref","Parents"));
+  assert.throws(()=>expectedReverseMembership(new Map([[1,{Parent:["r","Parents",[2,2]]}]]),before.target,"Parent","RefList","Parents"));
+  after.target.get(2)!.Children=["r","Children",[1]];
+  assert.throws(()=>verifyReferenceCreationRows(before,after,expected,"Children","Children"));
+  after.target.get(2)!.Children=["r","Children",[1,2]];
+  after.target.get(2)!.Name="changed";
+  assert.throws(()=>verifyReferenceCreationRows(before,after,expected,"Children","Children"));
 });

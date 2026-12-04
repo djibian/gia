@@ -6042,7 +6042,8 @@ async function run(): Promise<void> {
         {id:"Parents",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]},
         {id:"Children",columns:[{id:"Name",fields:{type:"Text",isFormula:false}},
           {id:"Parent",fields:{type:"Ref:Parents",isFormula:false}},
-          {id:"Other",fields:{type:"Ref:Parents",isFormula:false}}]}
+          {id:"Other",fields:{type:"Ref:Parents",isFormula:false}},
+          {id:"Many",fields:{type:"RefList:Parents",isFormula:false}}]}
       ]});
       const identity={documentId:doc,tableId:"Children",columnId:"Parent"};
       const inspect=()=>callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",...identity});
@@ -6095,6 +6096,32 @@ async function run(): Promise<void> {
         tableId:"Parents",columnId:reverse}),"native_relation_reciprocal");
       assert(reciprocal.status==="paired"&&reciprocal.reverseColumnId==="Parent","native_relation_identity_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,columnId:"Other"});
+      // Explicitly initialize two populated stored reference columns, including
+      // shared targets, overlapping lists, and blank forward/reverse values.
+      await add("Parents",{Name:"Unlinked"});
+      await callTool(bridgeBaseUrl,"grist_change_records",{action:"update",documentId:doc,tableId:"Children",
+        records:[{id:1,fields:{Other:1,Many:["L",1,2]}}]});
+      await add("Children",{Name:"Second child",Other:1,Many:["L",1]});
+      await add("Children",{Name:"Unlinked child",Other:0,Many:["L"]});
+      for(const fixture of [{columnId:"Other",type:"Ref",members:[[1,2],[],[]]},
+        {columnId:"Many",type:"RefList",members:[[1,2],[1],[]]}]){
+        const sourceBefore=await rows("Children"),targetBefore=await rows("Parents");
+        const populatedRequest={...request,columnId:fixture.columnId,confirmExistingRows:true};
+        const created=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",populatedRequest),"native_populated_reciprocal") as
+          {status:string;reverseColumnId:string;changed:boolean;persistedExistingRowsVerified:boolean};
+        assert(created.status==="paired"&&created.changed&&created.persistedExistingRowsVerified,"native_populated_reciprocal_creation_wrong");
+        const actual=await rows("Parents");
+        for(const row of actual){
+          assert(isDeepStrictEqual(row.fields[created.reverseColumnId],["r","Children",fixture.members[row.id-1]]),
+            "native_populated_reciprocal_membership_wrong");
+        }
+        assert(isDeepStrictEqual(await rows("Children"),sourceBefore)&&
+          isDeepStrictEqual(actual.map(row=>{const {[created.reverseColumnId]:_new,...fields}=row.fields;return {...row,fields};}),targetBefore),
+          "native_populated_reciprocal_changed_existing_rows");
+        const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",populatedRequest),"native_populated_reciprocal_replay");
+        assert(replay.changed===false&&replay.reverseColumnId===created.reverseColumnId,"native_populated_reciprocal_replay_wrong");
+        console.log(JSON.stringify({version,scope:"native_populated_reciprocal",type:fixture.type,status:"PASS"}));
+      }
       // An independently empty pair must also refuse under custom policy.
       await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_tables",documentId:doc,tables:[
         {id:"EmptyParents",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]},
@@ -6102,6 +6129,7 @@ async function run(): Promise<void> {
       ]});
       await callTool(bridgeBaseUrl,"grist_change_structure",{action:"ensure_owner_schema_guard",documentId:doc,confirmSchemaRestriction:true});
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,tableId:"EmptyChildren",columnId:"Parent",targetTableId:"EmptyParents"});
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...request,tableId:"EmptyChildren",columnId:"Parent",targetTableId:"EmptyParents",confirmExistingRows:true});
     }
 
     // An actual anonymous submission through a link assembled only from stable native IDs.
