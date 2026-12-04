@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Preserve evidence of native mutation acknowledgement in schema verification errors and report uncertainty conservatively before acknowledgement; never report an existing widget ID as a created ID.
 
 ## Deferred work
 
