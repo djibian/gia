@@ -88,7 +88,8 @@ export class SchemaWriteVerificationError extends Error {
     public readonly operation: string,
     public readonly effectState: "APPLIED" | "UNCERTAIN",
     message: string,
-    nativeFailure?: unknown
+    nativeFailure?: unknown,
+    public readonly confirmedResults?: readonly {columns: readonly {id:string}[]}[]
   ) {
     super(
       `${message} The schema write may already have succeeded; do not retry the whole operation blindly.`
@@ -272,7 +273,7 @@ function schemaIdentities(
 }
 
 
-/** Strict metadata used only for restart-safe table-seed reconciliation. */
+/** Bounded visible schema identities used by table and configured-column reconciliation. */
 function tableSeedSnapshot(raw: unknown): Map<string, {
   ref:number; columns:Map<string,{ref:number;type:string;isFormula?:boolean}>
 }> {
@@ -320,11 +321,13 @@ function missingTableSeeds(
   });
 }
 function unchangedTableSeeds(
-  before:ReturnType<typeof tableSeedSnapshot>,after:ReturnType<typeof tableSeedSnapshot>
+  before:ReturnType<typeof tableSeedSnapshot>,after:ReturnType<typeof tableSeedSnapshot>,
+  addedColumns?: {tableId:string;count:number}
 ):void{
   for(const [id,old] of before) {
     const now=after.get(id);
-    if(!now||now.ref!==old.ref||now.columns.size!==old.columns.size)
+    const added=addedColumns?.tableId===id ? addedColumns.count : 0;
+    if(!now||now.ref!==old.ref||now.columns.size!==old.columns.size+added)
       throw new Error("Existing native table changed during seed creation.");
     for(const [colId,col] of old.columns){
       const current=now.columns.get(colId);
@@ -837,21 +840,38 @@ export class GristService {
     this.assertUniqueStrings(columns.map((column) => column.id), "Column IDs");
     if (columns.some(column => "configuration" in column)) {
       const read = () => this.client.listTables(documentId, { expandColumns: true });
-      const missing = planConfiguredColumns(await read(), tableId, columns);
+      const initial = await read();
+      const before = tableSeedSnapshot(initial);
+      const missing = planConfiguredColumns(initial, tableId, columns);
       if (missing.length > 0) {
+        const fresh = await read();
+        if (!isDeepStrictEqual(before, tableSeedSnapshot(fresh)) ||
+            !isDeepStrictEqual(missing, planConfiguredColumns(fresh, tableId, columns))) {
+          throw new Error("Native configured column metadata changed before creation; reconcile first.");
+        }
         const response = await this.client.createColumns(documentId, tableId, missing);
         const created = projectCreatedItems(response, "columns", missing.length, "string");
+        const result = jsonRecord(created);
+        const actualIds = (result?.columns as { id: string }[]).map(column => column.id);
+        if (result?.resultNormalizationIncomplete ||
+            actualIds.some((id, index) => id !== missing[index]?.id)) {
+          throw new UncertainWriteError("create_columns", 0, 0, 1, missing.length, 0, 0,
+            [created], new Error("Native configured column acknowledgement is incomplete or changed."));
+        }
         try {
-          const result = jsonRecord(created);
-          const actualIds = (result?.columns as { id: string }[]).map(column => column.id);
-          if (result?.resultNormalizationIncomplete ||
-              actualIds.some((id, index) => id !== missing[index]?.id) ||
-              planConfiguredColumns(await read(), tableId, columns).length !== 0) {
+          const current = await read();
+          const after = tableSeedSnapshot(current);
+          unchangedTableSeeds(before, after, {tableId, count:missing.length});
+          if (after.size !== before.size ||
+              planConfiguredColumns(current, tableId, columns).length !== 0) {
             throw new Error("Native configured column identity or options did not match.");
           }
-        } catch (error) {
-          throw new UncertainWriteError("create_columns", 0, 0, 1, missing.length, 0, 0,
-            [created], error);
+        } catch {
+          // The exact normalized creation IDs are known; a later readback error
+          // is not evidence about the native write response.
+          throw new SchemaWriteVerificationError("create_columns", "APPLIED",
+            "Native configured column creation could not be verified.", undefined,
+            [{columns:actualIds.map(id=>({id}))}]);
         }
       }
       return { columns: columns.map(({ id }) => ({ id })), changed: missing.length > 0,

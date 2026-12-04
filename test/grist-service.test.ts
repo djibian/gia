@@ -747,3 +747,81 @@ test("schema creation failures retain only native unacknowledged write status, n
     }
   }
 });
+
+
+test("configured-column reconciliation reuses native schema freshness and prior-identity preservation",async()=>{
+  const existing={id:"Existing",fields:{colRef:11,type:"Text",isFormula:false}};
+  const table={id:"Items",fields:{tableRef:1},columns:[existing]};
+  const initial={tables:[table]};
+  const spec={id:"Flag",fields:{type:"Bool"},configuration:{form:{required:true}}};
+  const seed={id:"Flag",fields:{colRef:12,type:"Bool",label:"Flag",isFormula:false,formula:"",widgetOptions:'{"formRequired":true}'}};
+  const persisted={tables:[{...table,columns:[existing,seed]}]};
+  for(const fresh of [
+    {tables:[{...table,fields:{tableRef:2}}]},
+    {tables:[{...table,columns:[{...existing,fields:{...existing.fields,colRef:13}}]}]},
+    {tables:[{...table,columns:[{...existing,fields:{...existing.fields,type:"Int"}}]}]},
+    persisted
+  ]){
+    let reads=0,writes=0;
+    const {grist}=service(1000,100,2,20,{
+      listTables:async()=>++reads===1?initial:fresh,
+      createColumns:async()=>{writes++;return {columns:[{id:"Flag"}]};}
+    });
+    await assert.rejects(grist.createColumns("doc","Items",[spec]),/changed before creation/);
+    assert.equal(reads,2);assert.equal(writes,0);
+  }
+  let reads=0,writes=0;
+  const {grist}=service(1000,100,2,20,{
+    listTables:async()=>{reads++;return writes?persisted:initial;},
+    createColumns:async()=>{writes++;return {columns:[{id:"Flag"}]};}
+  });
+  assert.deepEqual(await grist.createColumns("doc","Items",[spec]),{columns:[{id:"Flag"}],changed:true,persistedOptionsVerified:true});
+  assert.equal(reads,3);assert.equal(writes,1);
+  assert.deepEqual(await grist.createColumns("doc","Items",[spec]),{columns:[{id:"Flag"}],changed:false,persistedOptionsVerified:true});
+  assert.equal(reads,4);assert.equal(writes,1);
+});
+
+test("configured-column creation retains exact acknowledged IDs without misclassifying post-read failure",async()=>{
+  const existing={id:"Existing",fields:{colRef:11,type:"Text",isFormula:false}};
+  const table={id:"Items",fields:{tableRef:1},columns:[existing]};
+  const initial={tables:[table]};
+  const spec={id:"Flag",fields:{type:"Bool"},configuration:{form:{required:true}}};
+  const seed={id:"Flag",fields:{colRef:12,type:"Bool",label:"Flag",isFormula:false,formula:"",widgetOptions:'{"formRequired":true}'}};
+  for(const scenario of ["postread","collateral_identity","extra_column","wrong_ack","write_http"] as const){
+    let reads=0,writes=0;
+    const {grist}=service(1000,100,2,20,{
+      listTables:async()=>{
+        reads++;
+        if(!writes)return initial;
+        if(scenario==="postread")throw new GristApiError("Native read failed",503,"private configured diagnostic");
+        const prior=scenario==="collateral_identity"?{...existing,fields:{...existing.fields,colRef:14}}:existing;
+        return {tables:[{...table,columns:[prior,seed,...(scenario==="extra_column"?[{id:"Extra",fields:{colRef:15,type:"Text"}}]:[])]}]};
+      },
+      createColumns:async()=>{
+        writes++;
+        if(scenario==="write_http")throw new GristApiError("Native write failed",503,"private configured diagnostic","UNCERTAIN");
+        return {columns:[{id:scenario==="wrong_ack"?"Flag2":"Flag"}]};
+      }
+    });
+    await assert.rejects(grist.createColumns("doc","Items",[spec]),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      if(scenario==="write_http"){
+        assert.equal(body.effectState,"UNCERTAIN");assert.equal(body.status,503);
+      }else if(scenario==="wrong_ack"){
+        assert.equal(body.effectState,"UNCERTAIN");
+        assert.deepEqual(body.confirmedEffects,[{columns:[{id:"Flag2"}]}]);
+      }else{
+        assert.equal(body.code,"write_verification_failed");
+        assert.equal(body.operation,"create_columns");
+        assert.equal(body.effectState,"APPLIED");
+        assert.equal(body.postconditionVerified,false);
+        assert.deepEqual(body.confirmedEffects,[{columns:[{id:"Flag"}]}]);
+      }
+      if(scenario!=="write_http")assert.equal(body.status,undefined);
+      assert.equal(body.retryWholeOperation,false);
+      assert.equal(JSON.stringify(body).includes("private configured diagnostic"),false);
+      return true;
+    });
+    assert.equal(writes,1);assert.equal(reads,scenario==="write_http"||scenario==="wrong_ack"?2:3);
+  }
+});
