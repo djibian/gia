@@ -25,36 +25,51 @@ function incompletePredicate(node: unknown): boolean {
   return node.slice(1).some(incompletePredicate);
 }
 
-type DropdownUsage = ColumnIdentity & {
+export type DropdownOperandEvidence = {
   role: "rec" | "choice";
   textAstAgreement: "canonical_match" | "canonical_mismatch" | "opaque" | "malformed";
 };
 
-/** Common persisted Ref/RefList predicates only; local field options are outside scope. */
+export function dropdownOperandDomain<T extends ColumnIdentity>() {
+  return {...domain<T & DropdownOperandEvidence>(),basis:"persisted_ast" as const};
+}
+
+export function publicSchemaColumnIds(tables: ReturnType<typeof readVisibleSchema>) {
+  return new Map(tables.filter(table=>publicId.test(table.id)).map(table=>
+    [table.id,new Set(table.columns.filter(column=>publicId.test(column.id)).map(column=>column.id))]));
+}
+
+/** Shared reverse projection for common and independent field-local options. */
+export function appendDropdownOperands<T extends ColumnIdentity>(
+  result: Domain<T & DropdownOperandEvidence>, ids: ReadonlyMap<string,ReadonlySet<string>>,
+  owner: T, type: unknown, widgetOptions: unknown, tableId: string, columnId: string
+) {
+  if (typeof type !== "string" || !type) { result.incomplete = true; return; }
+  if (!/^(?:Ref|RefList):/.test(type)) return;
+  if (widgetOptions === undefined) { result.incomplete = true; return; }
+  const observed = projectColumnDropdownCondition(columnWidgetOptions(widgetOptions),type,
+    (base,field)=>resolveDropdownFieldIdentity(ids,owner.tableId,type,base,field));
+  if (!observed) return;
+  if (!publicId.test(owner.tableId) || !publicId.test(owner.columnId)) {
+    result.incomplete = true; return;
+  }
+  const agreement = observed.textAstAgreement;
+  if (observed.status === "incomplete" || agreement !== "canonical_match" ||
+      incompletePredicate(observed.nativePredicate)) result.incomplete = true;
+  if (!agreement) return;
+  for (const ref of observed.nativeDependencies?.references ?? []) {
+    if (ref.tableId === tableId && ref.columnId === columnId)
+      append(result,{...owner,role:ref.role,textAstAgreement:agreement});
+  }
+}
+
 function incomingDropdownOperands(tables: ReturnType<typeof readVisibleSchema>,
   tableId: string, columnId: string) {
-  const result = {...domain<DropdownUsage>(), basis:"persisted_ast" as const};
-  const ids = new Map(tables.filter(table=>publicId.test(table.id)).map(table=>
-    [table.id,new Set(table.columns.filter(column=>publicId.test(column.id)).map(column=>column.id))]));
+  const result = dropdownOperandDomain<ColumnIdentity>();
+  const ids = publicSchemaColumnIds(tables);
   for (const table of tables) for (const column of [...table.columns].sort((a,b)=>a.id.localeCompare(b.id))) {
-    const {type,widgetOptions} = column.fields;
-    if (typeof type !== "string" || !type) { result.incomplete = true; continue; }
-    if (!/^(?:Ref|RefList):/.test(type)) continue;
-    if (widgetOptions === undefined) { result.incomplete = true; continue; }
-    const observed = projectColumnDropdownCondition(columnWidgetOptions(widgetOptions),type,
-      (base,field)=>resolveDropdownFieldIdentity(ids,table.id,type,base,field));
-    if (!observed) continue;
-    if (!publicId.test(table.id) || !publicId.test(column.id)) {
-      result.incomplete = true; continue;
-    }
-    const agreement = observed.textAstAgreement;
-    if (observed.status === "incomplete" || agreement !== "canonical_match" ||
-        incompletePredicate(observed.nativePredicate)) result.incomplete = true;
-    if (!agreement) continue;
-    for (const ref of observed.nativeDependencies?.references ?? []) {
-      if (ref.tableId === tableId && ref.columnId === columnId)
-        append(result,{tableId:table.id,columnId:column.id,role:ref.role,textAstAgreement:agreement});
-    }
+    appendDropdownOperands(result,ids,{tableId:table.id,columnId:column.id},
+      column.fields.type,column.fields.widgetOptions,tableId,columnId);
   }
   return result;
 }
