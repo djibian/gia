@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Generalize incoming column dependencies to advisory lexical references in
+  visible ordinary calculated and trigger formulas. Reuse the current tokenizer,
+  resolve only exact stable same-table and one-hop reference identities, and
+  bound scanning without claiming native evaluation or dependency completeness.
 
 ## Deferred work
 
