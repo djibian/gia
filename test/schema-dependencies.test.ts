@@ -127,3 +127,80 @@ test("common dropdown reverse output is bounded and ignores known absent options
   assert.equal(result.truncated,true);
   assert.equal(result.incomplete,false);
 });
+
+
+test("incoming formula lexical hints resolve exact same-table and one-hop ordinary identities",()=>{
+  const schema={tables:[
+    table("Items",1,[col("Name",10),col("Parent",11,{type:"Ref:Parents"}),col("Peers",12,{type:"RefList:Parents"}),
+      col("Direct",13,{isFormula:true,formula:'$Name + "$Parent.Name" # $Peers.Name'}),
+      col("ReadParent",14,{isFormula:true,formula:"$Parent.Name"}),
+      col("ReadPeers",15,{formula:"$Peers.Name"}),
+      col("Deep",16,{isFormula:true,formula:"$Parent.Name.other"}),
+      col("Called",17,{isFormula:true,formula:"$Parent.Name()"}),
+      col("CaseMismatch",18,{isFormula:true,formula:"$name"}),
+      col("gristHelper_Private",19,{isFormula:true,formula:"$Parent.Name"})]),
+    table("Parents",2,[col("Name",20)]),
+    table("Other",3,[col("Name",30),col("OtherFormula",31,{isFormula:true,formula:"$Name"})]),
+    table("Items_summary_Name",4,[col("Group",40,{isFormula:true,formula:"$Name"})],1)
+  ]};
+  const read=(tableId:string,columnId:string)=>inspectColumnDependencies(schema,undefined,5000,tableId,columnId).formulaLexical;
+  assert.deepEqual(read("Items","Name").references,[{tableId:"Items",columnId:"Direct",formulaKind:"calculated",role:"same_table"}]);
+  const parent=read("Parents","Name");
+  assert.deepEqual(parent.references,[
+    {tableId:"Items",columnId:"ReadParent",formulaKind:"calculated",role:"one_hop",viaColumnId:"Parent"},
+    {tableId:"Items",columnId:"ReadPeers",formulaKind:"trigger",role:"one_hop",viaColumnId:"Peers"}
+  ]);
+  assert.equal(parent.basis,"advisory_lexical");
+  assert.equal(parent.completeNativeDependencies,false);
+  assert.equal(parent.incomplete,true);
+  assert.doesNotMatch(JSON.stringify(parent),/gristHelper|\$Parent|colRef/);
+  assert.deepEqual(read("Other","Name").references,[{tableId:"Other",columnId:"OtherFormula",formulaKind:"calculated",role:"same_table"}]);
+  assert(read("Items","Parent").references.some(x=>x.columnId==="Deep"&&x.role==="same_table"));
+});
+test("formula lexical observation bounds input and output and never proves native absence",()=>{
+  const columns=[col("Name",10),col("Unread",11,{formula:undefined}),
+    col("Oversize",12,{isFormula:true,formula:"$Name"+" ".repeat(4096)}),
+    ...Array.from({length:101},(_,i)=>col("Ref"+String(i).padStart(3,"0"),100+i,{isFormula:true,formula:"$Name"}))];
+  const result=inspectColumnDependencies({tables:[table("Items",1,columns)]},undefined,5000,"Items","Name").formulaLexical;
+  assert.equal(result.references.length,100);
+  assert.equal(result.incomplete,true);
+  assert.equal(result.truncated,true);
+  const budget=inspectColumnDependencies({tables:[table("Items",1,[col("Name",10),
+    ...Array.from({length:250},(_,i)=>col("F"+String(i).padStart(3,"0"),100+i,{isFormula:true,formula:"x".repeat(4096)}))
+  ])]},undefined,5000,"Items","Name").formulaLexical;
+  assert.equal(budget.incomplete,true);
+  assert.equal(budget.truncated,true);
+  const empty=inspectColumnDependencies({tables:[table("Items",1,[col("Name",10),col("F",11,{isFormula:true,formula:"rec.Name"})])]},undefined,5000,"Items","Name").formulaLexical;
+  assert.deepEqual(empty,{basis:"advisory_lexical",completeNativeDependencies:false,references:[],incomplete:false,truncated:false});
+});
+
+
+test("formula lexical scan retains positive evidence despite ambiguous table classification or tokenizer saturation",()=>{
+  const text="$Name + "+Array.from({length:101},(_,i)=>"$Missing"+i).join(" + ");
+  const unknown=table("Unknown",2,[col("Other",20,{isFormula:true,formula:"$Name"})]);
+  const schema={tables:[table("Items",1,[col("Name",10),col("F",11,{isFormula:true,formula:text})]),
+    {...unknown,fields:{...unknown.fields,summarySourceTable:undefined}}]};
+  const result=inspectColumnDependencies(schema,undefined,5000,"Items","Name").formulaLexical;
+  assert.deepEqual(result.references,[{tableId:"Items",columnId:"F",formulaKind:"calculated",role:"same_table"}]);
+  assert.equal(result.incomplete,true);
+  assert.equal(result.truncated,true);
+  const classificationOnly=inspectColumnDependencies({tables:[
+    table("Items",1,[col("Name",10)]),schema.tables[1]!
+  ]},undefined,5000,"Items","Name").formulaLexical;
+  assert.equal(classificationOnly.incomplete,true);
+  assert.equal(classificationOnly.truncated,false);
+});
+
+
+test("per-formula scan cap alone marks truncation and retains independent lexical evidence",()=>{
+  const read=(...columns:ReturnType<typeof col>[])=>inspectColumnDependencies({
+    tables:[table("Items",1,[col("Name",10),...columns])]
+  },undefined,5000,"Items","Name").formulaLexical;
+  const oversized=col("Oversize",11,{isFormula:true,formula:"$Name"+" ".repeat(4096)});
+  assert.deepEqual(read(oversized),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[],incomplete:true,truncated:true});
+  assert.deepEqual(read(oversized,col("Valid",12,{isFormula:true,formula:"$Name"})),{
+    basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[{tableId:"Items",columnId:"Valid",formulaKind:"calculated",role:"same_table"}],
+    incomplete:true,truncated:true});
+});

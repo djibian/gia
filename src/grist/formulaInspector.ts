@@ -111,7 +111,7 @@ function isIdentifierPart(character: string | undefined): boolean {
   return character !== undefined && /[A-Za-z0-9_]/.test(character);
 }
 
-function extractReferences(formula: string): {
+export function extractReferences(formula: string): {
   references: string[];
   dereferences: ExtractedDereference[];
   truncated: boolean;

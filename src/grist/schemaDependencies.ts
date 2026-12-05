@@ -1,5 +1,6 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
+import { extractReferences } from "./formulaInspector.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
 import { columnWidgetOptions, projectColumnDropdownCondition, resolveDropdownFieldIdentity } from "./publicMetadata.js";
 
@@ -74,7 +75,66 @@ function incomingDropdownOperands(tables: ReturnType<typeof readVisibleSchema>,
   return result;
 }
 
-/** Incoming persisted references, not a dependency engine or deletion prediction.
+type FormulaUsage = ColumnIdentity & {
+  formulaKind: "calculated" | "trigger";
+} & ({role:"same_table"} | {role:"one_hop";viaColumnId:string});
+
+/** Lexical hints only. Reuse the forward tokenizer without typo suggestions or
+ * evaluating arbitrary Python. Budget counts UTF-16 code units, not bytes. */
+function incomingFormulaReferences(tables: ReturnType<typeof readVisibleSchema>,
+  tableId: string, columnId: string) {
+  const result = {...domain<FormulaUsage>(),basis:"advisory_lexical" as const,
+    completeNativeDependencies:false as const};
+  const ordinary = tables.filter(table=>table.fields.summarySourceTable === 0);
+  if (tables.some(table=>table.fields.summarySourceTable !== 0 &&
+      !nativeRef(table.fields.summarySourceTable))) result.incomplete = true;
+  const ids = new Map(ordinary.filter(table=>publicId.test(table.id)).map(table=>[
+    table.id,new Map(table.columns.filter(column=>publicId.test(column.id)).map(column=>[column.id,column.fields]))
+  ]));
+  let remaining = 1_000_000;
+  for (const table of ordinary) for (const column of [...table.columns].sort((a,b)=>a.id.localeCompare(b.id))) {
+    const {formula,isFormula} = column.fields;
+    if (typeof formula !== "string" || typeof isFormula !== "boolean") {
+      result.incomplete = true; continue;
+    }
+    if (formula.length === 0) continue;
+    if (formula.length > 4096) {
+      result.incomplete = true; result.truncated = true; continue;
+    }
+    if (formula.includes("\0") || !publicId.test(table.id) || !publicId.test(column.id)) {
+      result.incomplete = true; continue;
+    }
+    if (!formula.trim()) continue;
+    if (formula.length > remaining) {
+      result.incomplete = true; result.truncated = true; return result;
+    }
+    remaining -= formula.length;
+    const extracted = extractReferences(formula);
+    if (extracted.truncated || extracted.dereferencesTruncated) {
+      result.incomplete = true; result.truncated = true;
+    }
+    const ownerColumns = ids.get(table.id);
+    const owner = {tableId:table.id,columnId:column.id,
+      formulaKind:isFormula ? "calculated" as const : "trigger" as const};
+    for (const reference of extracted.references) {
+      if (!ownerColumns?.has(reference)) { result.incomplete = true; continue; }
+      if (table.id === tableId && reference === columnId)
+        append(result,{...owner,role:"same_table"});
+    }
+    for (const {sourceReference,member} of extracted.dereferences) {
+      const type = ownerColumns?.get(sourceReference)?.type;
+      if (typeof type !== "string" || !type) { result.incomplete = true; continue; }
+      const target = /^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
+      if (!target || member === "id") continue;
+      if (!ids.get(target)?.has(member)) { result.incomplete = true; continue; }
+      if (target === tableId && member === columnId)
+        append(result,{...owner,role:"one_hop",viaColumnId:sourceReference});
+    }
+  }
+  return result;
+}
+
+/** Incoming persisted references and advisory hints, not a dependency engine or deletion prediction.
  * The visible schema is validated once; private summary metadata is only used
  * through the existing native grouping projector. No raw fields or refs escape. */
 export function inspectColumnDependencies(
@@ -161,6 +221,7 @@ export function inspectColumnDependencies(
     completeDependencyGraph:false, mutationImpactQualified:false,
     referenceDisplay:display, reciprocalReference:reciprocal,
     triggerRecalculation:recalculation, summaryGrouping:grouping,
-    dropdownPredicate:incomingDropdownOperands(sorted,tableId,columnId)
+    dropdownPredicate:incomingDropdownOperands(sorted,tableId,columnId),
+    formulaLexical:incomingFormulaReferences(sorted,tableId,columnId)
   };
 }
