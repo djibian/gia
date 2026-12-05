@@ -837,7 +837,7 @@ Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
 persisted observed references, not effective rendering, filtering, custom-code
 dependencies or mutation effects, are claimed. No raw native refs, filter values,
 titles, or private configuration are returned. The strict mutation snapshot
-remains unchanged. Field-local display, implicit formula reads, styles,
+remains unchanged. Field-local display, effective formula reads, styles,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 
@@ -862,6 +862,23 @@ mark the local domain incomplete without suppressing independent common
 evidence. Duplicate field owners are not resolved by guessing a field identity.
 Raw-table sections, arbitrary Python, effective candidate visibility and ACL
 enforcement remain outside this observation.
+
+The separate `formulaLexical` domain is **advisory**, with
+`basis:"advisory_lexical"` and `completeNativeDependencies:false`. It reuses the
+existing formula tokenizer to find visible ordinary calculated and trigger
+columns with exact same-table `$Column` tokens or one-hop
+`$Ref.Field` / `$RefList.Field` tokens resolved against public stable schema
+IDs. Each reference contains the owner table/column, formula kind and role
+(`same_table` or `one_hop`, the latter with `viaColumnId`). No formula text,
+private helper ID, literal or typo suggestion is returned. Strings and comments
+are ignored, including formatted string contents; deeper chains, lookup calls,
+arbitrary Python, summary formulas and hidden style/display helpers are outside
+this lexical subset. The scan is bounded to 4096 UTF-16 code units per formula,
+1,000,000 across formulas, the existing tokenizer bounds and 100 output
+references. Skipped malformed/protected formulas, unresolved lexical identities
+and exhausted scan/token budgets mark the domain incomplete; scan/token or
+output caps mark it truncated. Even an empty result without those flags never
+proves absence of a native dependency or safe mutation.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.

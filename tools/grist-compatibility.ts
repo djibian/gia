@@ -3201,9 +3201,15 @@ async function run(): Promise<void> {
 
     const incomingTrigger=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
       action:"column_dependencies",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Base"
-    }),"native_incoming_trigger") as {triggerRecalculation:{references:Array<{columnId:string}>}};
+    }),"native_incoming_trigger") as {triggerRecalculation:{references:Array<{columnId:string}>};
+      formulaLexical:{basis:string;completeNativeDependencies:boolean;references:unknown[]}};
     assert(incomingTrigger.triggerRecalculation.references.some(c=>c.columnId==="Dependent"),
       "native_incoming_trigger_wrong");
+    assert(incomingTrigger.formulaLexical.basis==="advisory_lexical"&&
+      incomingTrigger.formulaLexical.completeNativeDependencies===false&&
+      incomingTrigger.formulaLexical.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:"CompatFormula",columnId:"Echo",formulaKind:"calculated",role:"same_table"
+      })),"native_incoming_formula_lexical_wrong");
 
     // Native errors are qualified through the ordinary formula observation, not a simulator.
     const echoFormula = {action:"replace_column_formula",documentId:emptyDocumentId,
@@ -3341,6 +3347,16 @@ async function run(): Promise<void> {
     await updatePolicy(seedRow.id,{Extra:"4"});
     assert((await readFormulaRows()).records.find(r=>r.id===seedRow.id)?.fields.SeedNumeric===0.5,
       "native_numeric_replacement_recalculation_wrong");
+
+    await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_columns",documentId:emptyDocumentId,
+      tableId:"CompatFormula",columns:[{id:"IncomingLabel",fields:{type:"Text",isFormula:true,formula:"$SeedRef.Label"}}]});
+    const incomingFormula=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId:emptyDocumentId,tableId:"CompatFormulaTargets",columnId:"Label"
+    }),"native_incoming_formula_one_hop") as {formulaLexical:{references:unknown[];completeNativeDependencies:boolean}};
+    assert(incomingFormula.formulaLexical.completeNativeDependencies===false&&
+      incomingFormula.formulaLexical.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:"CompatFormula",columnId:"IncomingLabel",formulaKind:"calculated",role:"one_hop",viaColumnId:"SeedRef"
+      })),"native_incoming_formula_one_hop_wrong");
 
     const configuredRequest = {
       action: "create_columns", documentId: emptyDocumentId, tableId: "Placements", columns: [
