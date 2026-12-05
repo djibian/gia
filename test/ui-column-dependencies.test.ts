@@ -153,3 +153,44 @@ test("unassignable field parent cannot qualify roles from a complete-looking cha
   assert.deepEqual(shared.widgetSort,baseline.widgetSort);
   assert.deepEqual(shared.widgetSelectBy,baseline.widgetSelectBy);
 });
+
+
+test("local dropdown dependencies distinguish inherited definitions, local owners and cross-table operands",()=>{
+  const text="choice.Name == $Label";
+  const parsed=JSON.stringify(["Eq",["Attr",["Name","choice"],"Name"],["Attr",["Name","rec"],"Label"]]);
+  const options=JSON.stringify({dropdownCondition:{text,parsed},question:"PRIVATE_LOCAL"});
+  const input={...metadata,fields:{records:[
+    field(1,101,10,{widgetOptions:options}),
+    field(2,106,10,{widgetOptions:""}),
+    field(3,102,20,{widgetOptions:"{}"}),
+    field(4,107,10,{widgetOptions:options})
+  ]}};
+  const result=inspect("Items","Label",input).fieldDropdownPredicate;
+  assert.deepEqual(result,{basis:"persisted_ast",references:[{
+    ...widget(101),columnId:"Shared",role:"rec",textAstAgreement:"canonical_match"
+  }],incomplete:false,truncated:false});
+  assert.deepEqual(inspect("Parents","Name",input).fieldDropdownPredicate.references,[{
+    ...widget(101),columnId:"Shared",role:"choice",textAstAgreement:"canonical_match"
+  }]);
+  assert.deepEqual(inspect("Other","Shared",input).fieldDropdownPredicate.references,[]);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE_LOCAL|choice.Name|colRef/);
+});
+
+test("local dropdown ambiguity or absent metadata does not hide independently observed fields",()=>{
+  const options=JSON.stringify({dropdownCondition:{text:'choice.Name == "PRIVATE_LITERAL"',
+    parsed:JSON.stringify(["Eq",["Attr",["Name","choice"],"Name"],["Const","PRIVATE_LITERAL"]])}});
+  const input={...metadata,fields:{records:[
+    field(1,101,10,{widgetOptions:options}),
+    field(2,101,10,{widgetOptions:""}),
+    field(3,102,20,{widgetOptions:options}),
+    field(4,106,10,{widgetOptions:undefined})
+  ]}};
+  const result=inspect("Parents","Name",input);
+  assert.deepEqual(result.fieldDropdownPredicate,{basis:"persisted_ast",references:[{
+    ...widget(102,"Other"),columnId:"Shared",role:"choice",textAstAgreement:"canonical_match"
+  }],incomplete:true,truncated:false});
+  assert.doesNotMatch(JSON.stringify(result.fieldDropdownPredicate),/PRIVATE_LITERAL/);
+  const missing=inspect("Items","Shared",{...metadata,fields:undefined});
+  assert.equal(missing.fieldDropdownPredicate.incomplete,true);
+  assert.deepEqual(missing.widgetFilter,inspect("Items","Shared").widgetFilter);
+});

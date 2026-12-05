@@ -1,6 +1,6 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./referenceRelation.js";
-import { domain, append } from "./schemaDependencies.js";
+import { domain, append, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands } from "./schemaDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, records as readUiMetadataRecords, type GristPageWidget } from "./documentUi.js";
 import { normalizeChartConfig } from "./chartConfig.js";
 import { readCalendarColumnRoles } from "./calendarConfig.js";
@@ -19,7 +19,8 @@ export function emptyUiColumnDependencies(incomplete = false) {
     widgetSelectBy: domain<LinkUsage>(),
     chartRole: domain<ChartUsage>(),
     calendarRole: domain<CalendarUsage>(),
-    customWidgetMapping: domain<WidgetIdentity>()
+    customWidgetMapping: domain<WidgetIdentity>(),
+    fieldDropdownPredicate: dropdownOperandDomain<WidgetIdentity & {columnId:string}>()
   };
   if (incomplete) for (const value of Object.values(result)) value.incomplete = true;
   return result;
@@ -48,9 +49,10 @@ export function inspectUiColumnDependencies(
   const selectedRef = target?.columns.find(column => column.id === columnId)?.fields.colRef;
   if (!target || !positive(selectedRef) || !publicId.test(tableId) || !publicId.test(columnId))
     throw Error("Public dependency target required.");
-  const columns = new Map<number, number>();
+  const columns = new Map<number,{tableRef:number;columnId:string;type:unknown}>();
   for (const table of tables) for (const column of table.columns)
-    columns.set(column.fields.colRef as number, table.fields.tableRef as number);
+    columns.set(column.fields.colRef as number,{tableRef:table.fields.tableRef as number,
+      columnId:column.id,type:column.fields.type});
 
   const pages = inventory(metadata.pages,limit), views = inventory(metadata.views,limit);
   const sections = inventory(metadata.sections,limit), fields = inventory(metadata.fields,limit);
@@ -82,7 +84,7 @@ export function inspectUiColumnDependencies(
       if (bySection.get(parent)?.parentId === 0) continue; // native raw section
       const widget = byWidget.get(parent);
       if (!widget || !identity(widget) || !positive(colRef) ||
-          columns.get(colRef) !== widget.tableRef) {
+          columns.get(colRef)?.tableRef !== widget.tableRef) {
         output.incomplete = true; continue;
       }
       if (colRef === selectedRef && onTarget(widget)) matched.add(widget.id);
@@ -91,6 +93,38 @@ export function inspectUiColumnDependencies(
   };
   rowUsages(fields,"parentId",result.widgetField);
   rowUsages(filters,"viewSectionRef",result.widgetFilter);
+
+  // Separate local options are native field-owned definitions, not inherited
+  // copies of the common column predicate. Verify each field owner independently.
+  const local = result.fieldDropdownPredicate;
+  if (fields.incomplete) local.incomplete = true;
+  const ids = publicSchemaColumnIds(tables);
+  const localFields = new Map<string,{owner:WidgetIdentity & {columnId:string};type:unknown;options:unknown}>();
+  const seenFields = new Set<string>();
+  for (const row of fields.rows) {
+    const parent = row.fields.parentId, ref = row.fields.colRef;
+    if (positive(parent) && bySection.get(parent)?.parentId === 0) continue;
+    const widget = positive(parent) ? byWidget.get(parent) : undefined;
+    const owner = identity(widget);
+    const column = positive(ref) ? columns.get(ref) : undefined;
+    if (!owner || !widget || !column || column.tableRef !== widget.tableRef ||
+        !publicId.test(column.columnId)) {
+      local.incomplete = true; continue;
+    }
+    const key = owner.widgetId+":"+ref;
+    if (seenFields.has(key)) {
+      local.incomplete = true; localFields.delete(key); continue;
+    }
+    seenFields.add(key);
+    if (row.fields.widgetOptions === "") continue; // native inheritance
+    localFields.set(key,{owner:{...owner,columnId:column.columnId},
+      type:column.type,options:row.fields.widgetOptions});
+  }
+  for (const field of [...localFields.values()].sort((a,b)=>
+    a.owner.pageId-b.owner.pageId || a.owner.widgetId-b.owner.widgetId ||
+    a.owner.columnId.localeCompare(b.owner.columnId))) {
+    appendDropdownOperands(local,ids,field.owner,field.type,field.options,tableId,columnId);
+  }
 
   // A field with no assignable parent could belong to any chart. A
   // complete-looking ordered subset cannot establish its actual roles.
@@ -126,7 +160,7 @@ export function inspectUiColumnDependencies(
       role: LinkUsage["endpoint"]) => {
       if (ref === 0) return; // cursor link without an explicit column
       if (!positive(ref) || !endpointWidget || !identity(endpointWidget) ||
-          columns.get(ref) !== endpointWidget.tableRef) {
+          columns.get(ref)?.tableRef !== endpointWidget.tableRef) {
         result.widgetSelectBy.incomplete = true; return;
       }
       if (ref === selectedRef && onTarget(endpointWidget))

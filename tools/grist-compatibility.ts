@@ -3635,6 +3635,44 @@ async function run(): Promise<void> {
       action: "create_page", documentId: emptyDocumentId, tableId: "Placements", name: "Applications"
     }), "configured_form_page");
     const configuredPageId = positiveResultId((configuredPage.page as { id: number }).id, "configured_form_page_id");
+    // A native independent field predicate must be observed separately from
+    // inherited common column options, with no literal or raw metadata exposure.
+    {
+      const grid=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",documentId:emptyDocumentId,pageId:configuredPageId,tableId:"Placements",type:"record"
+      }),"native_local_dropdown_grid") as {widget:{id:number}};
+      const column=nativeColumns.columns.find(c=>c.id==="ActiveMentor");
+      assert(column,"native_local_dropdown_column_missing");
+      const fields=await gristApi(gristBaseUrl,apiKey,
+        `${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`) as {
+          records:Array<{id:number;fields:Record<string,unknown>}>
+        };
+      const field=fields.records.find(row=>row.fields.parentId===grid.widget.id&&row.fields.colRef===column.fields.colRef);
+      assert(field,"native_local_dropdown_field_missing");
+      const localOptions=JSON.stringify({dropdownCondition:{text:'choice.Status == "actif"',
+        parsed:JSON.stringify(["Eq",["Attr",["Name","choice"],"Status"],["Const","actif"]])}});
+      const read=async()=>resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:emptyDocumentId,tableId:"Mentors",columnId:"Status"
+      }),"native_local_dropdown_dependencies") as {dropdownPredicate:{references:unknown[]};
+        fieldDropdownPredicate:{basis:string;references:unknown[]}};
+      const setOptions=(widgetOptions:unknown)=>gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/apply`,{
+        method:"POST",body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions}]])
+      });
+      const expected={pageId:configuredPageId,widgetId:grid.widget.id,tableId:"Placements",
+        columnId:"ActiveMentor",role:"choice",textAstAgreement:"canonical_match"};
+      await setOptions("");
+      const inherited=await read();
+      assert(!inherited.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,expected)),
+        "native_inherited_dropdown_duplicated");
+      await setOptions(localOptions);
+      const local=await read();
+      assert(local.fieldDropdownPredicate.basis==="persisted_ast"&&
+        local.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,expected)),
+        "native_local_dropdown_operand_wrong");
+      assert(isDeepStrictEqual(local.dropdownPredicate,inherited.dropdownPredicate)&&
+        !JSON.stringify(local.fieldDropdownPredicate).includes("actif"),"native_local_dropdown_leaked_or_changed_common");
+      await setOptions(field.fields.widgetOptions);
+    }
     const newConfiguredForm = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "add_widget", documentId: emptyDocumentId, pageId: configuredPageId, tableId: "Placements", type: "form"
     }), "configured_form");

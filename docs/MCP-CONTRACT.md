@@ -852,8 +852,16 @@ An unknown subtree does not erase independently resolved operands. Missing or
 unreadable options, missing/malformed AST, unresolved operands and non-matching
 or opaque text/AST mark the domain incomplete; they do not prove absence.
 Literal values, text, ASTs and private owners are never returned by this action.
-Only common visible column definitions are covered, not separate field-local
-options, arbitrary Python, effective candidate visibility or ACL enforcement.
+The separate `fieldDropdownPredicate` domain uses the same operand projection,
+bounds and basis for independent navigable widget field options. Its owning
+identity additionally contains `pageId` and `widgetId`; a native empty field
+options string inherits the common column definition and is not reported again.
+An explicit local empty object contains no predicate. Missing, malformed or
+ambiguous field ownership/options and unavailable or saturated field metadata
+mark the local domain incomplete without suppressing independent common
+evidence. Duplicate field owners are not resolved by guessing a field identity.
+Raw-table sections, arbitrary Python, effective candidate visibility and ACL
+enforcement remain outside this observation.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
