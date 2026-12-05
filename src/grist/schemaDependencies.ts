@@ -86,6 +86,8 @@ function incomingFormulaReferences(tables: ReturnType<typeof readVisibleSchema>,
   const result = {...domain<FormulaUsage>(),basis:"advisory_lexical" as const,
     completeNativeDependencies:false as const};
   const ordinary = tables.filter(table=>table.fields.summarySourceTable === 0);
+  if (tables.some(table=>table.fields.summarySourceTable !== 0 &&
+      !nativeRef(table.fields.summarySourceTable))) result.incomplete = true;
   const ids = new Map(ordinary.filter(table=>publicId.test(table.id)).map(table=>[
     table.id,new Map(table.columns.filter(column=>publicId.test(column.id)).map(column=>[column.id,column.fields]))
   ]));

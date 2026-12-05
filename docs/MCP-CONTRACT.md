@@ -870,9 +870,10 @@ columns with exact same-table `$Column` tokens or one-hop
 `$Ref.Field` / `$RefList.Field` tokens resolved against public stable schema
 IDs. Each reference contains the owner table/column, formula kind and role
 (`same_table` or `one_hop`, the latter with `viaColumnId`). No formula text,
-private helper ID, literal or typo suggestion is returned. Strings and comments
-are ignored, including formatted string contents; deeper chains, lookup calls,
-arbitrary Python, summary formulas and hidden style/display helpers are outside
+private helper ID, literal or typo suggestion is returned. The existing
+tokenizer skips recognized quoted regions and comments, without interpreting
+formatted strings or general Python syntax. Deeper chains, lookup-call
+dependencies, summary formulas and hidden style/display helpers are outside
 this lexical subset. The scan is bounded to 4096 UTF-16 code units per formula,
 1,000,000 across formulas, the existing tokenizer bounds and 100 output
 references. Skipped malformed/protected formulas, unresolved lexical identities

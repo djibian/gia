@@ -173,3 +173,20 @@ test("formula lexical observation bounds input and output and never proves nativ
   const empty=inspectColumnDependencies({tables:[table("Items",1,[col("Name",10),col("F",11,{isFormula:true,formula:"rec.Name"})])]},undefined,5000,"Items","Name").formulaLexical;
   assert.deepEqual(empty,{basis:"advisory_lexical",completeNativeDependencies:false,references:[],incomplete:false,truncated:false});
 });
+
+
+test("formula lexical scan retains positive evidence despite ambiguous table classification or tokenizer saturation",()=>{
+  const text="$Name + "+Array.from({length:101},(_,i)=>"$Missing"+i).join(" + ");
+  const unknown=table("Unknown",2,[col("Other",20,{isFormula:true,formula:"$Name"})]);
+  const schema={tables:[table("Items",1,[col("Name",10),col("F",11,{isFormula:true,formula:text})]),
+    {...unknown,fields:{...unknown.fields,summarySourceTable:undefined}}]};
+  const result=inspectColumnDependencies(schema,undefined,5000,"Items","Name").formulaLexical;
+  assert.deepEqual(result.references,[{tableId:"Items",columnId:"F",formulaKind:"calculated",role:"same_table"}]);
+  assert.equal(result.incomplete,true);
+  assert.equal(result.truncated,true);
+  const classificationOnly=inspectColumnDependencies({tables:[
+    table("Items",1,[col("Name",10)]),schema.tables[1]!
+  ]},undefined,5000,"Items","Name").formulaLexical;
+  assert.equal(classificationOnly.incomplete,true);
+  assert.equal(classificationOnly.truncated,false);
+});
