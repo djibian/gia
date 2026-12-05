@@ -190,3 +190,17 @@ test("formula lexical scan retains positive evidence despite ambiguous table cla
   assert.equal(classificationOnly.incomplete,true);
   assert.equal(classificationOnly.truncated,false);
 });
+
+
+test("per-formula scan cap alone marks truncation and retains independent lexical evidence",()=>{
+  const read=(...columns:ReturnType<typeof col>[])=>inspectColumnDependencies({
+    tables:[table("Items",1,[col("Name",10),...columns])]
+  },undefined,5000,"Items","Name").formulaLexical;
+  const oversized=col("Oversize",11,{isFormula:true,formula:"$Name"+" ".repeat(4096)});
+  assert.deepEqual(read(oversized),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[],incomplete:true,truncated:true});
+  assert.deepEqual(read(oversized,col("Valid",12,{isFormula:true,formula:"$Name"})),{
+    basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[{tableId:"Items",columnId:"Valid",formulaKind:"calculated",role:"same_table"}],
+    incomplete:true,truncated:true});
+});

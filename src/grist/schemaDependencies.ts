@@ -98,8 +98,10 @@ function incomingFormulaReferences(tables: ReturnType<typeof readVisibleSchema>,
       result.incomplete = true; continue;
     }
     if (formula.length === 0) continue;
-    if (formula.length > 4096 || formula.includes("\0") ||
-        !publicId.test(table.id) || !publicId.test(column.id)) {
+    if (formula.length > 4096) {
+      result.incomplete = true; result.truncated = true; continue;
+    }
+    if (formula.includes("\0") || !publicId.test(table.id) || !publicId.test(column.id)) {
       result.incomplete = true; continue;
     }
     if (!formula.trim()) continue;
