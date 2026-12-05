@@ -188,17 +188,17 @@ export function canonicalWidgetType(type: string): string {
   return isCalendarWidgetType(type) ? "calendar" : type;
 }
 
-export function normalizeCalendarConfig(
+export function readCalendarColumnRoles(
   widget: CalendarWidgetTarget,
   tableResponse: unknown
-): CalendarConfigNormalizationResult | undefined {
+): { roles: Partial<NormalizedCalendarConfig>; incomplete: boolean } | undefined {
   if (!isCalendarWidgetType(widget.type)) return undefined;
 
   const customView = customViewOptions(widget.options);
   const mapping = record(customView?.columnsMapping);
   const maps = tableColumnMaps(widget, tableResponse);
   if (!customView || !mapping || !maps) {
-    return { calendarConfigNormalizationIncomplete: true };
+    return { roles: {}, incomplete: true };
   }
 
   let incomplete = false;
@@ -219,19 +219,27 @@ export function normalizeCalendarConfig(
 
   if (!startDateColumnId || !titleColumnId) incomplete = true;
 
+  return { roles: {
+    ...(startDateColumnId ? {startDateColumnId} : {}),
+    ...(titleColumnId ? {titleColumnId} : {}),
+    ...(endDateColumnId ? {endDateColumnId} : {}),
+    ...(allDayColumnId ? {allDayColumnId} : {}),
+    ...(typeColumnId ? {typeColumnId} : {})
+  }, incomplete };
+}
+
+export function normalizeCalendarConfig(
+  widget: CalendarWidgetTarget,
+  tableResponse: unknown
+): CalendarConfigNormalizationResult | undefined {
+  const observed = readCalendarColumnRoles(widget, tableResponse);
+  if (!observed) return undefined;
+  const {roles, incomplete} = observed;
   return {
-    ...(startDateColumnId && titleColumnId
-      ? {
-          calendarConfig: {
-            startDateColumnId,
-            titleColumnId,
-            ...(endDateColumnId ? { endDateColumnId } : {}),
-            ...(allDayColumnId ? { allDayColumnId } : {}),
-            ...(typeColumnId ? { typeColumnId } : {})
-          }
-        }
-      : {}),
-    ...(incomplete ? { calendarConfigNormalizationIncomplete: true } : {})
+    ...(roles.startDateColumnId && roles.titleColumnId ? {
+      calendarConfig: {...roles, startDateColumnId: roles.startDateColumnId, titleColumnId: roles.titleColumnId}
+    } : {}),
+    ...(incomplete ? {calendarConfigNormalizationIncomplete: true} : {})
   };
 }
 

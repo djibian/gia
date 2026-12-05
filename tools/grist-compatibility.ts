@@ -1308,6 +1308,12 @@ async function run(): Promise<void> {
       persistedCalendarConfig.typeColumnId === "Kind",
       "calendar_config_not_persisted"
     );
+    const incomingCalendar=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:"Compat_Events",columnId:"Start"
+    }),"native_incoming_calendar_role") as {calendarRole:{references:unknown[]}};
+    assert(incomingCalendar.calendarRole.references.some(ref=>isDeepStrictEqual(ref,{
+      pageId,widgetId:calendarWidgetId,tableId:"Compat_Events",role:"startDate"
+    })),"native_incoming_calendar_role_wrong");
 
     const rawCalendarSectionsAfter = await gristApi(
       gristBaseUrl,
@@ -1843,6 +1849,30 @@ async function run(): Promise<void> {
     const clearedSummaryLink = await gristApi(gristBaseUrl, apiKey, pairPath) as MetaRecords;
     assert(isDeepStrictEqual(clearedSummaryLink, summaryLinkBefore), "summary_link_clear_unverified");
 
+    // Cross-table native column links must be attributed to their actual endpoint table.
+    const ordinaryLink=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"add_widget",documentId:directDocumentId,pageId:directPageId,
+      tableId:summaryLinkTable,type:"record"
+    }),"native_incoming_link_widget") as {widget:{id:number}};
+    const ordinaryLinkId=ordinaryLink.widget.id;
+    const changeLink=(widgetId:number,selectBy:Record<string,unknown>|null)=>callTool(bridgeBaseUrl,"grist_change_ui",{
+      action:"update_widget",documentId:directDocumentId,pageId:directPageId,widgetId,update:{selectBy}
+    });
+    const readIncomingLink=async()=>resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId:directDocumentId,tableId:summaryLinkTable,columnId:"Selected"
+    }),"native_incoming_link") as {widgetSelectBy:{references:unknown[]}};
+    await changeLink(pairGrid,{sourceWidgetId:ordinaryLinkId,sourceColumnId:"Selected"});
+    assert((await readIncomingLink()).widgetSelectBy.references.some(ref=>isDeepStrictEqual(ref,{
+      pageId:directPageId,widgetId:pairGrid,tableId:directTableId,endpoint:"source",sourceWidgetId:ordinaryLinkId
+    })),"native_incoming_source_link_wrong");
+    await changeLink(pairGrid,null);
+    await changeLink(ordinaryLinkId,{sourceWidgetId:pairGrid,targetColumnId:"Selected"});
+    assert((await readIncomingLink()).widgetSelectBy.references.some(ref=>isDeepStrictEqual(ref,{
+      pageId:directPageId,widgetId:ordinaryLinkId,tableId:summaryLinkTable,endpoint:"target",sourceWidgetId:pairGrid
+    })),"native_incoming_target_link_wrong");
+    await changeLink(ordinaryLinkId,null);
+    assert((await readIncomingLink()).widgetSelectBy.references.length===0,"native_incoming_cleared_link_wrong");
+
     // Native grouped summary -> ordinary detail grid, using the zero-column main-node link.
     {
       const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
@@ -1897,6 +1927,12 @@ async function run(): Promise<void> {
     const customSettings = (configuredCustom.widget as Record<string, unknown>)?.customWidgetSettings as Record<string, unknown>;
     assert(customSettings?.access === "none", "native_empty_custom_settings_not_configured");
     assert((customSettings?.columnsMapping as Record<string, unknown>)?.title === "Name", "custom_mapping_not_stable");
+    const incomingCustom=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Name"
+    }),"native_incoming_custom_mapping") as {customWidgetMapping:{references:unknown[]}};
+    assert(incomingCustom.customWidgetMapping.references.some(ref=>isDeepStrictEqual(ref,{
+      pageId,widgetId:customWidgetId,tableId:TABLE_ID
+    })),"native_incoming_custom_mapping_wrong");
     const sections = await gristApi(gristBaseUrl, apiKey, `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_Views_section/records`) as { records: Array<{ id: number; fields: Record<string, unknown> }> };
     const customSection = sections.records.find((section) => section.id === customWidgetId);
     const nativeOptions = JSON.parse(customSection?.fields.options as string) as Record<string, unknown>;
@@ -5893,6 +5929,28 @@ async function run(): Promise<void> {
       assert(protectedProjection.widget.filtersNormalizationIncomplete===true&&
         isDeepStrictEqual(protectedProjection.widget.protectedFilterColumnIds,["Moment"])&&
         !JSON.stringify(protectedProjection).includes("-4000"),"native_protected_filter_projection_wrong");
+      await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"ensure_tables",documentId:filterDoc,tables:[{id:"OtherDates",columns:[
+          {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}}
+        ]}]
+      });
+      const otherWidget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",documentId:filterDoc,pageId:page.page.id,tableId:"OtherDates",type:"record"
+      }),"native_incoming_same_name_widget") as {widget:{id:number}};
+      for(const widgetId of [widget.widget.id,otherWidget.widget.id]) await callTool(bridgeBaseUrl,"grist_change_ui",{
+        action:"update_widget",documentId:filterDoc,pageId:page.page.id,widgetId,
+        update:{sort:[{columnId:"Moment",direction:"asc"}]}
+      });
+      const incoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:filterDoc,tableId:"Dates",columnId:"Moment"
+      }),"native_incoming_ui") as {
+        widgetField:{references:Array<{widgetId:number}>};widgetSort:{references:Array<{widgetId:number}>};
+        widgetFilter:{references:Array<{widgetId:number}>}
+      };
+      for(const usage of [incoming.widgetField,incoming.widgetSort,incoming.widgetFilter]) assert(
+        usage.references.some(ref=>ref.widgetId===widget.widget.id)&&
+        !usage.references.some(ref=>ref.widgetId===otherWidget.widget.id),"native_incoming_ui_identity_wrong");
+      assert(!JSON.stringify(incoming).includes("-4000"),"native_incoming_filter_value_leaked");
       assert(isDeepStrictEqual(await markers(),["Near"]),"native_protected_filter_neighbor_effect_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...pageTarget,action:"update_widget",
         update:{filters:[{columnId:"Moment",mode:"remove"}]}});
@@ -5938,6 +5996,12 @@ async function run(): Promise<void> {
       const chartConfig={xColumnId:"Category",seriesColumnIds:["Amount","Second"],splitColumnId:"Group"};
       const first=resultJson(await patch({chartConfig}),"native_chart_roles") as {changed:boolean;persistedChartConfigVerified:boolean;widget:{chartConfig:unknown}};
       assert(first.changed&&first.persistedChartConfigVerified&&isDeepStrictEqual(first.widget.chartConfig,chartConfig),"native_chart_roles_wrong");
+      const incomingChart=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:chartDoc,tableId:"ChartData",columnId:"Group"
+      }),"native_incoming_chart_role") as {chartRole:{references:unknown[]};widgetField:{references:unknown[]}};
+      const chartIdentity={pageId:page.page.id,widgetId:widget.widget.id,tableId:"ChartData"};
+      assert(incomingChart.chartRole.references.some(ref=>isDeepStrictEqual(ref,{...chartIdentity,role:"split"}))&&
+        incomingChart.widgetField.references.some(ref=>isDeepStrictEqual(ref,chartIdentity)),"native_incoming_chart_role_wrong");
       const reread=await section();
       assert(reread&&isDeepStrictEqual(JSON.parse(String(reread.fields.options)),{...options,stacked:true,multiseries:true,isXAxisUndefined:false}),
         "native_chart_options_not_preserved");

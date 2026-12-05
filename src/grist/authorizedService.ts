@@ -103,6 +103,7 @@ import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, r
 import { readFormFieldOptions, resolveFormFieldOptions, type FormFieldOptionsInput } from "./formFieldOptions.js";
 import { DocumentContextService } from "./documentContext.js";
 import { inspectColumnDependencies } from "./schemaDependencies.js";
+import { emptyUiColumnDependencies, inspectUiColumnDependencies } from "./uiColumnDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
 import {
   projectPublicColumns,
@@ -566,7 +567,21 @@ export class AuthorizedGristService {
       // Independently unavailable summary evidence must not hide visible references.
       const nativeColumns = await this.inner.queryRecords(id,"_grist_Tables_column",{limit,hidden:true})
         .catch(() => undefined);
-      return {documentId:id,tableId,columnId,...inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId)};
+      const schema = inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId);
+      const uiLimit = Math.min(limit, 5000);
+      let ui = emptyUiColumnDependencies(true);
+      try {
+        const [pages,views,sections,fields,filters] = await Promise.all([
+          "_grist_Pages", "_grist_Views", "_grist_Views_section",
+          "_grist_Views_section_field", "_grist_Filters"
+        ].map(table => this.inner.queryRecords(id,table,{limit:uiLimit,hidden:true})
+          .catch(() => undefined)));
+        ui = inspectUiColumnDependencies(this.documentUi,id,visible,
+          {pages,views,sections,fields,filters},uiLimit,tableId,columnId);
+      } catch {
+        // An unavailable UI observation cannot erase verified schema evidence.
+      }
+      return {documentId:id,tableId,columnId,...schema,...ui};
     });
   }
 

@@ -812,9 +812,34 @@ observation does not suppress other domains. Only public
 stable IDs are returned, never native internal refs, formulas or cells.
 Empty results are scoped to observed supported metadata, not proof of no other
 dependents. The result is neither atomic nor a complete dependency graph and
-never predicts the effect or safety of a rename/deletion. Field-local display,
-UI dependencies, implicit formula reads, styles, and ACLs are outside this
-projection; compose the existing specialized observations separately.
+never predicts the effect or safety of a rename/deletion.
+
+The same action also returns seven independent bounded incoming native navigable
+widget domains: `widgetField`, `widgetSort`, `widgetFilter`, `widgetSelectBy`,
+`chartRole`, `calendarRole`, and `customWidgetMapping`. Each has up to 100
+references and explicit incomplete/truncated flags. Widget identities contain
+`pageId`, `widgetId`, and public `tableId`. Native field/filter pointers remain
+evidence even when presentation or predicate configuration is protected;
+a field pointer is not a displayed Form question. Sort references use the
+supported native sort projection; malformed storage does not prove absence.
+A select-by reference identifies the owning target widget, an
+`endpoint: "source" | "target"`, and the verified `sourceWidgetId` when known.
+The source endpoint is resolved against its own source table; an unknown opposite
+endpoint is not a fabricated association. Direct cursor links with zero column
+refs create no column dependency. Supported chart role names are x/series/split/label;
+calendar roles are title/startDate/endDate/allDay/type, including independently
+resolved roles when another required role is missing. Custom mappings expose
+widget identity only, not mapping names, URLs or options. Chart roles require
+complete ordered field evidence, independently of native field identity.
+Missing or saturated optional field/filter reads mark their respective domains
+incomplete; known unrelated roles and the four schema domains remain observable.
+Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
+persisted observed references, not effective rendering, filtering, custom-code
+dependencies or mutation effects, are claimed. No raw native refs, filter values,
+titles, or private configuration are returned. The strict mutation snapshot
+remains unchanged. Field-local display, implicit formula reads, styles,
+arbitrary custom-code/options dependencies and ACLs remain outside this
+projection; compose existing specialized observations separately.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
