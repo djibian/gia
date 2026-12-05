@@ -841,6 +841,20 @@ remains unchanged. Field-local display, implicit formula reads, styles,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 
+The independent `dropdownPredicate` domain observes incoming **common column**
+Ref/RefList dropdown operands using the same redacted persisted AST projection
+as expanded schema inspection. It returns up to 100 public owning table/column
+IDs, operand role (`rec` or `choice`), and text/AST agreement
+(`canonical_match`, `canonical_mismatch`, `opaque` or `malformed`), with
+`basis:"persisted_ast"` and incomplete/truncated flags. Operand identity is
+resolved against the owner or referenced table, not by equal column names.
+An unknown subtree does not erase independently resolved operands. Missing or
+unreadable options, missing/malformed AST, unresolved operands and non-matching
+or opaque text/AST mark the domain incomplete; they do not prove absence.
+Literal values, text, ASTs and private owners are never returned by this action.
+Only common visible column definitions are covered, not separate field-local
+options, arbitrary Python, effective candidate visibility or ACL enforcement.
+
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
 Fresh native Owner proof and `doc:read` are required. The selected ID must be

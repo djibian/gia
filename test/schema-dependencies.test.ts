@@ -82,3 +82,48 @@ test("unsupported trigger policies and private dependency identities are incompl
     assert.equal(JSON.stringify(result).includes("gristHelper"),false);
   }
 });
+
+
+const attr=(role:string,id:string)=>["Attr",["Name",role],id];
+const predicate=(text:string,parsed:unknown)=>JSON.stringify({dropdownCondition:{text,parsed:JSON.stringify(parsed)}});
+const owner=(id:string,ref:number,widgetOptions:unknown)=>col(id,ref,{type:"Ref:Parents",widgetOptions});
+const dropdownSchema=(...columns:ReturnType<typeof col>[])=>({tables:[
+  table("Items",1,[col("Name",10),...columns]),table("Parents",2,[col("Name",20)])
+]});
+test("incoming common dropdown predicates distinguish owner and choice roles and redact literal values",()=>{
+  const text='(choice.Name == $Name) and (not (choice.Name == "PRIVATE_LITERAL"))';
+  const ast=["And",["Eq",attr("choice","Name"),attr("rec","Name")],
+    ["Not",["Eq",attr("choice","Name"),["Const","PRIVATE_LITERAL"]]]];
+  const schema=dropdownSchema(owner("Pick",11,predicate(text,ast)));
+  for(const [tableId,role] of [["Items","rec"],["Parents","choice"]] as const){
+    const result=inspectColumnDependencies(schema,undefined,5000,tableId,"Name").dropdownPredicate;
+    assert.deepEqual(result,{basis:"persisted_ast",references:[{tableId:"Items",columnId:"Pick",role,textAstAgreement:"canonical_match"}],
+      incomplete:false,truncated:false});
+    assert.doesNotMatch(JSON.stringify(result),/PRIVATE_LITERAL|Attr|colRef/);
+  }
+});
+test("incoming dropdown operands retain independent AST evidence on mismatch, opacity and missing options",()=>{
+  const schema=dropdownSchema(
+    owner("Mismatch",11,predicate('choice.Name == "PUBLIC"',["Eq",attr("choice","Name"),attr("rec","Name")])),
+    owner("Opaque",12,predicate("unknown expression",["And",["Eq",attr("rec","Name"),["Const","PRIVATE"]],["Unsupported"]])),
+    owner("Missing",13,JSON.stringify({dropdownCondition:{text:"choice.Name == $Name"}})),
+    owner("Invalid",14,"not JSON"),
+    owner("gristHelper_Private",15,predicate("choice.Name == $Name",["Eq",attr("choice","Name"),attr("rec","Name")])),
+    owner("Unread",16,undefined)
+  );
+  const result=inspectColumnDependencies(schema,undefined,5000,"Items","Name").dropdownPredicate;
+  assert.deepEqual(result.references,[
+    {tableId:"Items",columnId:"Mismatch",role:"rec",textAstAgreement:"canonical_mismatch"},
+    {tableId:"Items",columnId:"Opaque",role:"rec",textAstAgreement:"opaque"}
+  ]);
+  assert.equal(result.incomplete,true);
+  assert.doesNotMatch(JSON.stringify(result),/PRIVATE|gristHelper|Unsupported/);
+});
+test("common dropdown reverse output is bounded and ignores known absent options",()=>{
+  const schema=dropdownSchema(...Array.from({length:101},(_,i)=>owner("Pick"+String(i).padStart(3,"0"),100+i,
+    predicate("choice.Name == $Name",["Eq",attr("choice","Name"),attr("rec","Name")]))),owner("Empty",300,""));
+  const result=inspectColumnDependencies(schema,undefined,5000,"Items","Name").dropdownPredicate;
+  assert.equal(result.references.length,100);
+  assert.equal(result.truncated,true);
+  assert.equal(result.incomplete,false);
+});

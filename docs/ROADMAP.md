@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize incoming column dependencies to common native dropdown predicate
-  operands using the existing redacted AST projection and stable rec/choice
-  resolution. Distinguish persisted references from text/AST disagreement;
-  no candidate-visibility claim or field-local inference.
+No selected unfinished work.
 
 ## Deferred work
 
