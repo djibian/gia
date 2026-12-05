@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Generalize incoming dropdown operand observation to independently configured
+  navigable widget fields, reusing common predicate evidence and existing UI
+  identity/metadata reads. Distinguish inheritance, ambiguous field ownership,
+  and incomplete local metadata; preserve the independent common domain.
 
 ## Deferred work
 
