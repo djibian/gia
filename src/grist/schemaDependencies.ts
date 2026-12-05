@@ -1,6 +1,7 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
 import { extractReferences } from "./formulaInspector.js";
+import { visitCommonStyleFormulas } from "./styleRules.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
 import { columnWidgetOptions, projectColumnDropdownCondition, resolveDropdownFieldIdentity } from "./publicMetadata.js";
 
@@ -75,61 +76,97 @@ function incomingDropdownOperands(tables: ReturnType<typeof readVisibleSchema>,
   return result;
 }
 
-type FormulaUsage = ColumnIdentity & {
-  formulaKind: "calculated" | "trigger";
-} & ({role:"same_table"} | {role:"one_hop";viaColumnId:string});
+type LexicalRole = {role:"same_table"} | {role:"one_hop";viaColumnId:string};
+type FormulaUsage = ColumnIdentity & {formulaKind:"calculated"|"trigger"} & LexicalRole;
+type StyleUsage = ColumnIdentity & {ruleIndex:number} & LexicalRole;
 
-/** Lexical hints only. Reuse the forward tokenizer without typo suggestions or
- * evaluating arbitrary Python. Budget counts UTF-16 code units, not bytes. */
-function incomingFormulaReferences(tables: ReturnType<typeof readVisibleSchema>,
-  tableId: string, columnId: string) {
-  const result = {...domain<FormulaUsage>(),basis:"advisory_lexical" as const,
+function lexicalDomain<T>() {
+  return {...domain<T & LexicalRole>(),basis:"advisory_lexical" as const,
     completeNativeDependencies:false as const};
-  const ordinary = tables.filter(table=>table.fields.summarySourceTable === 0);
-  if (tables.some(table=>table.fields.summarySourceTable !== 0 &&
-      !nativeRef(table.fields.summarySourceTable))) result.incomplete = true;
-  const ids = new Map(ordinary.filter(table=>publicId.test(table.id)).map(table=>[
+}
+
+/** Shared bounded lexical matching; no typo suggestions or Python evaluation.
+ * Budget counts UTF-16 code units, independently per advisory domain. */
+function lexicalScanner<T extends {tableId:string}>(result:Domain<T & LexicalRole>,
+  tables:ReturnType<typeof readVisibleSchema>,tableId:string,columnId:string) {
+  const ordinary=tables.filter(table=>table.fields.summarySourceTable===0);
+  if(tables.some(table=>table.fields.summarySourceTable!==0 &&
+    !nativeRef(table.fields.summarySourceTable))) result.incomplete=true;
+  const ids=new Map(ordinary.filter(table=>publicId.test(table.id)).map(table=>[
     table.id,new Map(table.columns.filter(column=>publicId.test(column.id)).map(column=>[column.id,column.fields]))
   ]));
-  let remaining = 1_000_000;
-  for (const table of ordinary) for (const column of [...table.columns].sort((a,b)=>a.id.localeCompare(b.id))) {
-    const {formula,isFormula} = column.fields;
-    if (typeof formula !== "string" || typeof isFormula !== "boolean") {
-      result.incomplete = true; continue;
+  let remaining=1_000_000;
+  return (owner:T,formula:string):boolean=>{
+    if(formula.length>4096) {result.incomplete=true;result.truncated=true;return true;}
+    if(formula.includes("\0")) {result.incomplete=true;return true;}
+    if(!formula.trim()) return true;
+    if(formula.length>remaining) {result.incomplete=true;result.truncated=true;return false;}
+    remaining-=formula.length;
+    const extracted=extractReferences(formula);
+    if(extracted.truncated||extracted.dereferencesTruncated) {
+      result.incomplete=true;result.truncated=true;
     }
-    if (formula.length === 0) continue;
-    if (formula.length > 4096) {
-      result.incomplete = true; result.truncated = true; continue;
+    const ownerColumns=ids.get(owner.tableId);
+    for(const reference of extracted.references) {
+      if(!ownerColumns?.has(reference)) {result.incomplete=true;continue;}
+      if(owner.tableId===tableId&&reference===columnId) append(result,{...owner,role:"same_table"});
     }
-    if (formula.includes("\0") || !publicId.test(table.id) || !publicId.test(column.id)) {
-      result.incomplete = true; continue;
+    for(const {sourceReference,member} of extracted.dereferences) {
+      const type=ownerColumns?.get(sourceReference)?.type;
+      if(typeof type!=="string"||!type) {result.incomplete=true;continue;}
+      const target=/^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
+      if(!target||member==="id") continue;
+      if(!ids.get(target)?.has(member)) {result.incomplete=true;continue;}
+      if(target===tableId&&member===columnId) append(result,{...owner,role:"one_hop",viaColumnId:sourceReference});
     }
-    if (!formula.trim()) continue;
-    if (formula.length > remaining) {
-      result.incomplete = true; result.truncated = true; return result;
+    return true;
+  };
+}
+
+function incomingFormulaReferences(tables:ReturnType<typeof readVisibleSchema>,tableId:string,columnId:string) {
+  const result=lexicalDomain<FormulaUsage>();
+  const scan=lexicalScanner<ColumnIdentity & {formulaKind:"calculated"|"trigger"}>(result,tables,tableId,columnId);
+  for(const table of tables.filter(table=>table.fields.summarySourceTable===0))
+    for(const column of [...table.columns].sort((a,b)=>a.id.localeCompare(b.id))) {
+      const {formula,isFormula}=column.fields;
+      if(typeof formula!=="string"||typeof isFormula!=="boolean") {result.incomplete=true;continue;}
+      if(!formula.length) continue;
+      if(formula.length>4096) {result.incomplete=true;result.truncated=true;continue;}
+      if(!publicId.test(table.id)||!publicId.test(column.id)) {result.incomplete=true;continue;}
+      if(!scan({tableId:table.id,columnId:column.id,formulaKind:isFormula?"calculated":"trigger"},formula)) return result;
     }
-    remaining -= formula.length;
-    const extracted = extractReferences(formula);
-    if (extracted.truncated || extracted.dereferencesTruncated) {
-      result.incomplete = true; result.truncated = true;
-    }
-    const ownerColumns = ids.get(table.id);
-    const owner = {tableId:table.id,columnId:column.id,
-      formulaKind:isFormula ? "calculated" as const : "trigger" as const};
-    for (const reference of extracted.references) {
-      if (!ownerColumns?.has(reference)) { result.incomplete = true; continue; }
-      if (table.id === tableId && reference === columnId)
-        append(result,{...owner,role:"same_table"});
-    }
-    for (const {sourceReference,member} of extracted.dereferences) {
-      const type = ownerColumns?.get(sourceReference)?.type;
-      if (typeof type !== "string" || !type) { result.incomplete = true; continue; }
-      const target = /^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
-      if (!target || member === "id") continue;
-      if (!ids.get(target)?.has(member)) { result.incomplete = true; continue; }
-      if (target === tableId && member === columnId)
-        append(result,{...owner,role:"one_hop",viaColumnId:sourceReference});
-    }
+  return result;
+}
+
+function incomingCommonStyleReferences(tables:ReturnType<typeof readVisibleSchema>,nativeColumns:unknown,
+  limit:number,tableId:string,columnId:string) {
+  const result=lexicalDomain<StyleUsage>();
+  const scan=lexicalScanner<ColumnIdentity & {ruleIndex:number}>(result,tables,tableId,columnId);
+  const owners=tables.filter(table=>table.fields.summarySourceTable===0).flatMap(table=>
+    [...table.columns].sort((a,b)=>a.id.localeCompare(b.id)).flatMap(column=>{
+      if(!publicId.test(table.id)||!publicId.test(column.id)) {
+        result.incomplete=true;return [];
+      }
+      return [{tableId:table.id,columnId:column.id,tableRef:table.fields.tableRef as number,
+        columnRef:column.fields.colRef as number}];
+    }));
+  let exhausted=false;
+  const rows=(nativeColumns as {records?:unknown}|null)?.records;
+  if(Array.isArray(rows)&&rows.length>=Math.min(limit,5000)) result.truncated=true;
+  try {
+    const incomplete=visitCommonStyleFormulas(nativeColumns,limit,owners,(owner,observation)=>{
+      if(!observation.persistedStyleVerified) result.incomplete=true;
+      if(observation.truncated) result.truncated=true;
+      if(exhausted) return;
+      for(const [ruleIndex,rule] of observation.rules.entries()) {
+        if(typeof rule.conditionFormula!=="string") {result.incomplete=true;continue;}
+        if(!scan({...owner,ruleIndex},rule.conditionFormula)) {exhausted=true;break;}
+      }
+    });
+    if(incomplete) result.incomplete=true;
+  } catch {
+    // An unavailable or ambiguous native helper inventory cannot prove absence.
+    result.incomplete=true;
   }
   return result;
 }
@@ -222,6 +259,7 @@ export function inspectColumnDependencies(
     referenceDisplay:display, reciprocalReference:reciprocal,
     triggerRecalculation:recalculation, summaryGrouping:grouping,
     dropdownPredicate:incomingDropdownOperands(sorted,tableId,columnId),
-    formulaLexical:incomingFormulaReferences(sorted,tableId,columnId)
+    formulaLexical:incomingFormulaReferences(sorted,tableId,columnId),
+    columnStyleLexical:incomingCommonStyleReferences(sorted,nativeColumns,limit,tableId,columnId)
   };
 }

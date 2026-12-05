@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize incoming advisory formula references to common native column
-  conditional styles. Reuse the lexical matcher and verified helper observation
-  with the existing bounded native column inventory; expose public owners and
-  observed rule positions, not private helper identities or formulas.
+No selected unfinished work.
 
 ## Deferred work
 

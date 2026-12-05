@@ -204,3 +204,38 @@ test("per-formula scan cap alone marks truncation and retains independent lexica
     references:[{tableId:"Items",columnId:"Valid",formulaKind:"calculated",role:"same_table"}],
     incomplete:true,truncated:true});
 });
+
+
+test("common column style lexical evidence reuses verified helper slots and public schema",()=>{
+  const schema={tables:[
+    table("Items",1,[col("Name",10),col("Parent",11,{type:"Ref:Parents"}),col("Styled",12)]),
+    table("Parents",2,[col("Name",20)])
+  ]};
+  const rows=schema.tables.flatMap(t=>t.columns.map(c=>({id:c.fields.colRef,fields:{
+    parentId:t.fields.tableRef,colId:c.id,type:c.fields.type,isFormula:false,formula:"",
+    rules:c.id==="Styled"?["L",101,102,103]:null,
+    widgetOptions:c.id==="Styled"?JSON.stringify({rulesOptions:[{fillColor:"#123456"},{unsupported:"PRIVATE"},{fontBold:true}]}):""
+  }})));
+  const helpers=[
+    {id:101,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Name != ''"}},
+    {id:102,fields:{parentId:1,colId:"gristHelper_ConditionalRule2",type:"Any",isFormula:true,formula:"$Parent.Name != ''"}},
+    {id:103,fields:{parentId:2,colId:"gristHelper_ConditionalRule3",type:"Any",isFormula:true,formula:"$Name"}}
+  ];
+  const native={records:[...rows,...helpers]};
+  const read=(tableId:string,columnId:string,input:unknown=native,limit=5000)=>
+    inspectColumnDependencies(schema,input,limit,tableId,columnId).columnStyleLexical;
+  assert.deepEqual(read("Items","Name"),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[{tableId:"Items",columnId:"Styled",ruleIndex:0,role:"same_table"}],incomplete:true,truncated:false});
+  assert.deepEqual(read("Parents","Name").references,[
+    {tableId:"Items",columnId:"Styled",ruleIndex:1,role:"one_hop",viaColumnId:"Parent"}
+  ]);
+  assert.doesNotMatch(JSON.stringify(read("Parents","Name")),/gristHelper|PRIVATE|\$Parent|fillColor/);
+  const saturated=read("Items","Name",native,native.records.length);
+  assert.equal(saturated.incomplete,true);assert.equal(saturated.truncated,true);
+  const duplicate={records:[...native.records,{...rows[2]!,id:999}]};
+  assert.deepEqual(read("Items","Name",duplicate).references,[]);
+  assert.equal(read("Items","Name",duplicate).incomplete,true);
+  const missing=inspectColumnDependencies(schema,undefined,5000,"Items","Name");
+  assert.equal(missing.columnStyleLexical.incomplete,true);
+  assert.equal(missing.formulaLexical.completeNativeDependencies,false);
+});

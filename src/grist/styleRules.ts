@@ -405,7 +405,8 @@ const FONT_STYLE_KEYS = new Set(["fontBold", "fontItalic", "fontUnderline", "fon
 
 /** A read projection is intentionally independent of the writable subset.
  * Unknown helper identities, option keys and values never cross the boundary. */
-function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unknown) {
+function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unknown,
+  helperByRef?: ReadonlyMap<number, StyleOwner["columns"][number]>) {
   requireStyleOwnerMetadata(owner);
   const rawRules = owner.fields.rules;
   const refs = rawRules === null || rawRules === undefined ? [] :
@@ -420,7 +421,7 @@ function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unk
   let complete = paired && refs.length <= MAX_INSPECTED_STYLE_RULES;
   const seen = new Set<unknown>();
   const rules = refs.slice(0, MAX_INSPECTED_STYLE_RULES).map((ref, index) => {
-    const helper = owner.columns.find(row => row.id === ref);
+    const helper = helperByRef ? helperByRef.get(ref as number) : owner.columns.find(row => row.id === ref);
     const formula = helper?.fields.formula;
     const validFormula = typeof ref === "number" && Number.isSafeInteger(ref) && ref > 0 &&
       helper?.fields.parentId === owner.tableRef && typeof helper.fields.colId === "string" &&
@@ -451,6 +452,40 @@ function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unk
   return {rules, persistedStyleVerified: complete,
     ...(!complete ? {status: "incomplete" as const, ruleCount: refs.length} : {}),
     ...(refs.length > MAX_INSPECTED_STYLE_RULES ? {truncated: true as const} : {})};
+}
+
+/** Internal batched common-owner observation. Strict native inventory is shared
+ * with the individual style inspector; the callback receives only verified
+ * formula slots (possibly beside opaque styles), never native helper identities. */
+export function visitCommonStyleFormulas(
+  nativeColumns: unknown, limit: number,
+  owners: Iterable<{tableId:string;columnId:string;tableRef:number;columnRef:number}>,
+  visit: (owner:{tableId:string;columnId:string}, observation:ReturnType<typeof observeStyleOwner>) => void
+): boolean {
+  const columns = nativeRows(nativeColumns,"Column",Math.min(limit,5000));
+  const byRef = new Map(columns.map(row=>[row.id,row]));
+  const counts = new Map<string,number>();
+  for (const row of columns) {
+    const {parentId,colId}=row.fields;
+    if (typeof parentId !== "number" || typeof colId !== "string") continue;
+    const key=JSON.stringify([parentId,colId]);
+    counts.set(key,(counts.get(key)??0)+1);
+  }
+  let incomplete=false;
+  for (const {tableId,columnId,tableRef,columnRef} of owners) {
+    const row=byRef.get(columnRef);
+    if (!row || row.fields.parentId!==tableRef || row.fields.colId!==columnId ||
+        counts.get(JSON.stringify([tableRef,columnId]))!==1) {
+      incomplete=true; continue;
+    }
+    const owner:StyleOwner={ref:row.id,fields:row.fields,optionsKey:"widgetOptions",
+      tableRef,helperName:CELL_HELPER,columns};
+    if (!Object.hasOwn(owner.fields,"rules") || !Object.hasOwn(owner.fields,"widgetOptions")) {
+      incomplete=true; continue;
+    }
+    visit({tableId,columnId},observeStyleOwner(owner,undefined,byRef));
+  }
+  return incomplete;
 }
 
 export function inspectNativeStyleRules(

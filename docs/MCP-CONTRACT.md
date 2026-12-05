@@ -837,7 +837,7 @@ Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
 persisted observed references, not effective rendering, filtering, custom-code
 dependencies or mutation effects, are claimed. No raw native refs, filter values,
 titles, or private configuration are returned. The strict mutation snapshot
-remains unchanged. Field-local display, effective formula reads, styles,
+remains unchanged. Field-local display, effective formula reads, raw-row and field-local styles,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 
@@ -880,6 +880,20 @@ references. Skipped malformed/protected formulas, unresolved lexical identities
 and exhausted scan/token budgets mark the domain incomplete; scan/token or
 output caps mark it truncated. Even an empty result without those flags never
 proves absence of a native dependency or safe mutation.
+
+The independent `columnStyleLexical` domain reuses this advisory matcher and
+the existing native style-helper verification for common visible ordinary
+column owners. Each reference contains public owner table/column IDs, the
+observed zero-based `ruleIndex` and the same lexical role (including
+`viaColumnId` for one hop). A rule position is observation-local, not a
+durable mutation selector. A verified helper formula can supply a lexical
+hint even when the paired style is opaque. Missing, ambiguous or saturated
+native column metadata, invalid helpers or unsupported style slots mark
+the domain incomplete. The same 20 inspected rule slots per owner, formula
+and independent aggregate scan limits and 100-output cap apply; no private
+helper identity, formula, style or literal is returned. Raw-row and separate
+field-local styles remain outside this domain. No rendering, native dependency
+completeness or mutation effect is claimed.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
