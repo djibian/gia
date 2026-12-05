@@ -77,7 +77,7 @@ type ColumnWidgetOptions =
   | { status: "parsed"; parsed: JsonRecord };
 
 /** Parse once for independent, bounded Form, dropdown and style diagnostics. */
-function columnWidgetOptions(value: unknown): ColumnWidgetOptions {
+export function columnWidgetOptions(value: unknown): ColumnWidgetOptions {
   if (value === undefined || value === "") return { status: "absent" };
   if (typeof value !== "string" || value.length > 16_384) return { status: "incomplete" };
   try {
@@ -223,6 +223,58 @@ export function projectPublicWidget(widget: GristPageWidget) {
   };
 }
 
+/** Shared bounded projection: forward diagnostics and reverse operand inspection. */
+export function projectColumnDropdownCondition(
+  options: ColumnWidgetOptions, type: unknown,
+  resolveDropdownField?: (base: unknown, field: string) => string | undefined
+) {
+  const dropdownCondition = columnDropdownConditionState(options);
+  if (dropdownCondition) {
+    const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
+    let nativePredicate: unknown;
+    let textAstAgreement: ReturnType<typeof dropdownTextAstAgreement> | "malformed" | undefined;
+    const references = new Map<string, { role: "rec" | "choice"; tableId: string; columnId: string }>();
+    if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
+        typeof type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(type)) {
+      try {
+        const parsed: unknown = JSON.parse(raw.parsed);
+        textAstAgreement = typeof raw.text === "string" && Array.isArray(parsed)
+          ? dropdownTextAstAgreement(raw.text, parsed) : "malformed";
+        nativePredicate = projectNativePredicateTree(parsed,
+          name => name === "rec" || name === "choice",
+          (base, field) => {
+            const tableId = resolveDropdownField?.(base, field);
+            if (tableId === undefined) return false;
+            const role = isNativePredicateName(base, "rec") ? "rec" : "choice";
+            references.set(JSON.stringify([role, tableId, field]), { role, tableId, columnId: field });
+            return true;
+          });
+      } catch { nativePredicate = ["Unknown"]; textAstAgreement = "malformed"; }
+    }
+    return { status: dropdownCondition,
+      ...(textAstAgreement !== undefined ? { textAstAgreement } : {}),
+      ...(nativePredicate !== undefined ? { nativePredicate } : {}),
+      ...(references.size > 0 ? { nativeDependencies: {
+        basis: "persisted_ast" as const, references: [...references.values()]
+      } } : {}) };
+  }
+  return undefined;
+}
+
+/** Resolve direct native rec/choice operands against already observed stable IDs. */
+export function resolveDropdownFieldIdentity(
+  columns: ReadonlyMap<string, ReadonlySet<string>>, owner: string,
+  type: unknown, base: unknown, field: string
+): string | undefined {
+  const target = typeof type === "string" &&
+    /^(?:Ref|RefList):([A-Za-z][A-Za-z0-9_]*)$/.exec(type)?.[1];
+  if (!target || !columns.has(target)) return undefined;
+  const context = isNativePredicateName(base, "rec") ? owner :
+    isNativePredicateName(base, "choice") ? target : undefined;
+  return context !== undefined && (field === "id" ||
+    columns.get(context)?.has(field) === true) ? context : undefined;
+}
+
 function publicColumn(
   entry: unknown,
   visibleColumnId?: string,
@@ -245,36 +297,8 @@ function publicColumn(
   const options = columnWidgetOptions(fields.widgetOptions);
   const formColumnOptions = columnFormOptionsState(options);
   if (formColumnOptions) projected.formColumnOptions = formColumnOptions;
-  const dropdownCondition = columnDropdownConditionState(options);
-  if (dropdownCondition) {
-    const raw = options.status === "parsed" ? record(options.parsed.dropdownCondition) : null;
-    let nativePredicate: unknown;
-    let textAstAgreement: ReturnType<typeof dropdownTextAstAgreement> | "malformed" | undefined;
-    const references = new Map<string, { role: "rec" | "choice"; tableId: string; columnId: string }>();
-    if (dropdownCondition === "protected" && typeof raw?.parsed === "string" &&
-        typeof fields.type === "string" && /^(?:Ref|RefList):[A-Za-z][A-Za-z0-9_]*$/.test(fields.type)) {
-      try {
-        const parsed: unknown = JSON.parse(raw.parsed);
-        textAstAgreement = typeof raw.text === "string" && Array.isArray(parsed)
-          ? dropdownTextAstAgreement(raw.text, parsed) : "malformed";
-        nativePredicate = projectNativePredicateTree(parsed,
-          name => name === "rec" || name === "choice",
-          (base, field) => {
-            const tableId = resolveDropdownField?.(base, field);
-            if (tableId === undefined) return false;
-            const role = isNativePredicateName(base, "rec") ? "rec" : "choice";
-            references.set(JSON.stringify([role, tableId, field]), { role, tableId, columnId: field });
-            return true;
-          });
-      } catch { nativePredicate = ["Unknown"]; textAstAgreement = "malformed"; }
-    }
-    projected.dropdownCondition = { status: dropdownCondition,
-      ...(textAstAgreement !== undefined ? { textAstAgreement } : {}),
-      ...(nativePredicate !== undefined ? { nativePredicate } : {}),
-      ...(references.size > 0 ? { nativeDependencies: {
-        basis: "persisted_ast", references: [...references.values()]
-      } } : {}) };
-  }
+  const dropdownCondition = projectColumnDropdownCondition(options, fields.type, resolveDropdownField);
+  if (dropdownCondition) projected.dropdownCondition = dropdownCondition;
   const conditionalStyleRules = conditionalStyleRuleState(fields.rules);
   if (conditionalStyleRules) projected.conditionalStyleRules = { status: conditionalStyleRules };
   const conditionalStyleOptions = columnConditionalStyleOptionsState(options);
@@ -390,13 +414,7 @@ export function projectPublicTables(value: unknown): unknown {
               : undefined;
           }, (rawColumn, base, field) => {
             const type = record(record(rawColumn)?.fields)?.type;
-            const target = typeof type === "string" &&
-              /^(?:Ref|RefList):([A-Za-z][A-Za-z0-9_]*)$/.exec(type)?.[1];
-            if (!target || !columnIdsByTable.has(target)) return undefined;
-            const context = isNativePredicateName(base, "rec") ? id :
-              isNativePredicateName(base, "choice") ? target : undefined;
-            return context !== undefined && (field === "id" ||
-              columnIdsByTable.get(context)?.has(field) === true) ? context : undefined;
+            return resolveDropdownFieldIdentity(columnIdsByTable, id, type, base, field);
           })
         : undefined;
 

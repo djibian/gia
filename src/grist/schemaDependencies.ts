@@ -1,6 +1,7 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
+import { columnWidgetOptions, projectColumnDropdownCondition, resolveDropdownFieldIdentity } from "./publicMetadata.js";
 
 const MAX_RESULTS = 100;
 type ColumnIdentity = { tableId: string; columnId: string };
@@ -12,6 +13,50 @@ export function append<T>(result: Domain<T>, value: T): void {
 }
 function nativeRef(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+}
+
+// Literal redaction is intentional; any other unknown/redacted node prevents
+// a complete negative operand observation.
+function incompletePredicate(node: unknown): boolean {
+  if (!Array.isArray(node)) return true;
+  if (node[0] === "Const" || node[0] === "Name") return false;
+  if (node[0] === "Unknown" || node[0] === "Redacted") return true;
+  if (node[0] === "Attr") return incompletePredicate(node[1]) || typeof node[2] !== "string";
+  return node.slice(1).some(incompletePredicate);
+}
+
+type DropdownUsage = ColumnIdentity & {
+  role: "rec" | "choice";
+  textAstAgreement: "canonical_match" | "canonical_mismatch" | "opaque" | "malformed";
+};
+
+/** Common persisted Ref/RefList predicates only; local field options are outside scope. */
+function incomingDropdownOperands(tables: ReturnType<typeof readVisibleSchema>,
+  tableId: string, columnId: string) {
+  const result = {...domain<DropdownUsage>(), basis:"persisted_ast" as const};
+  const ids = new Map(tables.filter(table=>publicId.test(table.id)).map(table=>
+    [table.id,new Set(table.columns.filter(column=>publicId.test(column.id)).map(column=>column.id))]));
+  for (const table of tables) for (const column of [...table.columns].sort((a,b)=>a.id.localeCompare(b.id))) {
+    const {type,widgetOptions} = column.fields;
+    if (typeof type !== "string" || !type) { result.incomplete = true; continue; }
+    if (!/^(?:Ref|RefList):/.test(type)) continue;
+    if (widgetOptions === undefined) { result.incomplete = true; continue; }
+    const observed = projectColumnDropdownCondition(columnWidgetOptions(widgetOptions),type,
+      (base,field)=>resolveDropdownFieldIdentity(ids,table.id,type,base,field));
+    if (!observed) continue;
+    if (!publicId.test(table.id) || !publicId.test(column.id)) {
+      result.incomplete = true; continue;
+    }
+    const agreement = observed.textAstAgreement;
+    if (observed.status === "incomplete" || agreement !== "canonical_match" ||
+        incompletePredicate(observed.nativePredicate)) result.incomplete = true;
+    if (!agreement) continue;
+    for (const ref of observed.nativeDependencies?.references ?? []) {
+      if (ref.tableId === tableId && ref.columnId === columnId)
+        append(result,{tableId:table.id,columnId:column.id,role:ref.role,textAstAgreement:agreement});
+    }
+  }
+  return result;
 }
 
 /** Incoming persisted references, not a dependency engine or deletion prediction.
@@ -100,6 +145,7 @@ export function inspectColumnDependencies(
     scope:"observed_native_direct_references" as const, atomicSnapshot:false,
     completeDependencyGraph:false, mutationImpactQualified:false,
     referenceDisplay:display, reciprocalReference:reciprocal,
-    triggerRecalculation:recalculation, summaryGrouping:grouping
+    triggerRecalculation:recalculation, summaryGrouping:grouping,
+    dropdownPredicate:incomingDropdownOperands(sorted,tableId,columnId)
   };
 }

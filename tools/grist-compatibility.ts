@@ -3617,6 +3617,20 @@ async function run(): Promise<void> {
       assert(diagnostic?.textAstAgreement === "canonical_match", "native_reference_text_ast_agreement_mismatch");
     }
 
+    for (const [tableId,role,expected] of [
+      ["Mentors","choice",["ActiveMentor","StatusMentor"]],
+      ["Placements","rec",["StatusMentor"]]
+    ] as const) {
+      const incoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:emptyDocumentId,tableId,columnId:"Status"
+      }),"native_incoming_dropdown_operands") as {dropdownPredicate:{basis:string;references:unknown[]}};
+      assert(incoming.dropdownPredicate.basis==="persisted_ast","native_incoming_dropdown_basis_wrong");
+      for(const columnId of expected) assert(incoming.dropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:"Placements",columnId,role,textAstAgreement:"canonical_match"
+      })),"native_incoming_dropdown_operand_wrong");
+      assert(!JSON.stringify(incoming.dropdownPredicate).includes("validé"),"native_incoming_dropdown_literal_leaked");
+    }
+
     const configuredPage = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "create_page", documentId: emptyDocumentId, tableId: "Placements", name: "Applications"
     }), "configured_form_page");
