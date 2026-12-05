@@ -3635,77 +3635,95 @@ async function run(): Promise<void> {
       action: "create_page", documentId: emptyDocumentId, tableId: "Placements", name: "Applications"
     }), "configured_form_page");
     const configuredPageId = positiveResultId((configuredPage.page as { id: number }).id, "configured_form_page_id");
-    // A native independent field predicate must be observed separately from
-    // inherited common column options, with no literal or raw metadata exposure.
+    // The full configuration fixture may saturate the compatibility read
+    // limit. A missing field under that bound must not prove absence.
+    const configuredFieldPath=`${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`;
+    const configuredFieldInventory=await gristApi(gristBaseUrl,apiKey,configuredFieldPath) as {records:unknown[]};
+    if(configuredFieldInventory.records.length>=COMPAT_TOOL_LIMITS.maxReadRecords) {
+      const bounded=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:emptyDocumentId,tableId:"Mentors",columnId:"Status"
+      }),"native_local_dropdown_bounded") as {fieldDropdownPredicate:{incomplete:boolean}};
+      assert(bounded.fieldDropdownPredicate.incomplete,"native_local_dropdown_saturation_unreported");
+    }
+
+    // Native local dropdown evidence: a compact disposable witness avoids
+    // exhausting the compatibility bridge's deliberately small metadata bound.
     {
-      const grid=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
-        action:"add_widget",documentId:emptyDocumentId,pageId:configuredPageId,tableId:"Placements",type:"record"
-      }),"native_local_dropdown_grid") as {widget:{id:number}};
-      const column=nativeColumns.columns.find(c=>c.id==="ActiveMentor");
+      const doc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Local Dropdown"
+      }),"native_local_dropdown_doc"),"create_document");
+      await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"ensure_tables",documentId:doc,tables:[
+          {id:"Mentors",columns:[{id:"Status",fields:{type:"Text",isFormula:false}}]},
+          {id:"Placements",columns:[{id:"Status",fields:{type:"Text",isFormula:false}},
+            {id:"ActiveMentor",fields:{type:"Ref:Mentors",isFormula:false}}]}
+        ]
+      });
+      const commonText='choice.Status == "validé"';
+      const localText="choice.Status == $Status";
+      const docPath=`/api/docs/${encodeURIComponent(doc)}`;
+      const columnSnapshot=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/Placements/columns`) as typeof nativeColumns;
+      const column=columnSnapshot.columns.find(c=>c.id==="ActiveMentor");
       assert(column,"native_local_dropdown_column_missing");
-      const fields=await gristApi(gristBaseUrl,apiKey,
-        `${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`) as {
+      const apply=(actions:unknown[])=>gristApi(gristBaseUrl,apiKey,`${docPath}/apply`,{
+        method:"POST",body:JSON.stringify(actions)
+      });
+      // Supply text only so that the retained AST is produced by Grist itself.
+      await apply([["UpdateRecord","_grist_Tables_column",column.fields.colRef,{
+        widgetOptions:JSON.stringify({dropdownCondition:{text:commonText}})
+      }]]);
+      const page=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"create_page",documentId:doc,tableId:"Placements",name:"Local dropdown"
+      }),"native_local_dropdown_page") as {page:{id:number}};
+      const grid=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+        action:"add_widget",documentId:doc,pageId:page.page.id,tableId:"Placements",type:"record"
+      }),"native_local_dropdown_grid") as {widget:{id:number}};
+      const readFields=()=>gristApi(gristBaseUrl,apiKey,
+        `${docPath}/tables/_grist_Views_section_field/records?hidden=true`) as Promise<{
           records:Array<{id:number;fields:Record<string,unknown>}>
-        };
+        }>;
+      const fields=await readFields();
+      assert(fields.records.length<COMPAT_TOOL_LIMITS.maxReadRecords,"native_local_dropdown_fixture_exceeds_read_bound");
       const field=fields.records.find(row=>row.fields.parentId===grid.widget.id&&row.fields.colRef===column.fields.colRef);
       assert(field,"native_local_dropdown_field_missing");
-      const localOptions=JSON.stringify({dropdownCondition:{text:'choice.Status == "actif"',
-        parsed:JSON.stringify(["Eq",["Attr",["Name","choice"],"Status"],["Const","actif"]])}});
-      const read=async()=>resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
-        action:"column_dependencies",documentId:emptyDocumentId,tableId:"Mentors",columnId:"Status"
+      const read=async(tableId="Mentors")=>resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:doc,tableId,columnId:"Status"
       }),"native_local_dropdown_dependencies") as {dropdownPredicate:{references:unknown[]};
-        fieldDropdownPredicate:{basis:string;references:unknown[]}};
-      const setOptions=(widgetOptions:unknown)=>gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/apply`,{
-        method:"POST",body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions}]])
-      });
-      const expected={pageId:configuredPageId,widgetId:grid.widget.id,tableId:"Placements",
-        columnId:"ActiveMentor",role:"choice",textAstAgreement:"canonical_match"};
+        fieldDropdownPredicate:{basis:string;references:unknown[];incomplete:boolean;truncated:boolean}};
+      const setOptions=(widgetOptions:unknown)=>apply([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions}]]);
+      const owner={pageId:page.page.id,widgetId:grid.widget.id,tableId:"Placements",columnId:"ActiveMentor"};
+      const expected={...owner,role:"choice",textAstAgreement:"canonical_match"};
       await setOptions("");
       const inherited=await read();
-      assert(!inherited.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,expected)),
-        "native_inherited_dropdown_duplicated");
-      await setOptions(localOptions);
+      assert(inherited.fieldDropdownPredicate.references.length===0,"native_inherited_dropdown_duplicated");
+      assert(inherited.dropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:"Placements",columnId:"ActiveMentor",role:"choice",textAstAgreement:"canonical_match"
+      })),"native_common_dropdown_operand_missing");
+      await setOptions(JSON.stringify({dropdownCondition:{text:localText}}));
+      const persisted=(await readFields()).records.find(row=>row.id===field.id);
+      let textMatches=false,astMatches=false;
+      try {
+        const predicate=JSON.parse(String(persisted?.fields.widgetOptions)).dropdownCondition;
+        textMatches=predicate.text===localText;
+        astMatches=typeof predicate.parsed==="string"&&isDeepStrictEqual(JSON.parse(predicate.parsed),
+          ["Eq",["Attr",["Name","choice"],"Status"],["Attr",["Name","rec"],"Status"]]);
+      } catch { /* bounded boolean diagnostic, no raw metadata */ }
+      assert(textMatches&&astMatches,"native_local_dropdown_parser_readback_wrong");
       const local=await read();
-      const nativeFieldSnapshot=await gristApi(gristBaseUrl,apiKey,
-        `${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`) as typeof fields;
-      const persisted=nativeFieldSnapshot.records.find(row=>row.id===field.id);
-      const rawOptions=persisted?.fields.widgetOptions;
-      let persistedPredicate: Record<string,unknown>|undefined;
-      try {
-        if(typeof rawOptions==="string") persistedPredicate=JSON.parse(rawOptions).dropdownCondition;
-      } catch { /* diagnostic reports unreadable options without printing native values */ }
-      let astMatches=false;
-      try {
-        astMatches=typeof persistedPredicate?.parsed==="string"&&
-          isDeepStrictEqual(JSON.parse(persistedPredicate.parsed),JSON.parse(JSON.parse(localOptions).dropdownCondition.parsed));
-      } catch { /* malformed AST */ }
-      const localDomain=local.fieldDropdownPredicate as typeof local.fieldDropdownPredicate & {incomplete?:boolean;truncated?:boolean};
-      if(!localDomain.references.some(ref=>isDeepStrictEqual(ref,expected))) {
-        const ownerMatches=localDomain.references.filter(ref=>{
-          const candidate=ref as Record<string,unknown>;
-          return candidate.widgetId===grid.widget.id&&candidate.columnId==="ActiveMentor";
-        });
-        console.log("native_local_dropdown_diagnostic",JSON.stringify({
-          fieldPresent:!!persisted,parentMatches:persisted?.fields.parentId===grid.widget.id,
-          columnMatches:persisted?.fields.colRef===column.fields.colRef,
-          optionsType:typeof rawOptions,optionsMatch:rawOptions===localOptions,
-          textMatches:persistedPredicate?.text===JSON.parse(localOptions).dropdownCondition.text,
-          parsedType:typeof persistedPredicate?.parsed,astMatches,
-          basis:localDomain.basis==="persisted_ast",incomplete:localDomain.incomplete===true,
-          truncated:localDomain.truncated===true,referenceCount:localDomain.references.length,
-          ownerMatches:ownerMatches.length,
-          pageMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).pageId===configuredPageId),
-          tableMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).tableId==="Placements"),
-          roleMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).role==="choice"),
-          canonicalMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).textAstAgreement==="canonical_match")
-        }));
-      }
-      assert(localDomain.basis==="persisted_ast"&&
-        localDomain.references.some(ref=>isDeepStrictEqual(ref,expected)),
+      const recordLocal=await read("Placements");
+      assert(local.fieldDropdownPredicate.basis==="persisted_ast"&&
+        local.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,expected)),
         "native_local_dropdown_operand_wrong");
+      assert(recordLocal.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,{
+        ...owner,role:"rec",textAstAgreement:"canonical_match"
+      })),"native_local_dropdown_record_operand_wrong");
       assert(isDeepStrictEqual(local.dropdownPredicate,inherited.dropdownPredicate)&&
-        !JSON.stringify(local.fieldDropdownPredicate).includes("actif"),"native_local_dropdown_leaked_or_changed_common");
-      await setOptions(field.fields.widgetOptions);
+        !JSON.stringify(local.fieldDropdownPredicate).includes(localText)&&
+        !JSON.stringify(local.fieldDropdownPredicate).includes("validé"),"native_local_dropdown_leaked_or_changed_common");
+      await setOptions("");
+      const restored=await read();
+      assert(restored.fieldDropdownPredicate.references.length===0&&
+        isDeepStrictEqual(restored.dropdownPredicate,inherited.dropdownPredicate),"native_local_dropdown_restore_wrong");
     }
     const newConfiguredForm = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "add_widget", documentId: emptyDocumentId, pageId: configuredPageId, tableId: "Placements", type: "form"
