@@ -3666,8 +3666,42 @@ async function run(): Promise<void> {
         "native_inherited_dropdown_duplicated");
       await setOptions(localOptions);
       const local=await read();
-      assert(local.fieldDropdownPredicate.basis==="persisted_ast"&&
-        local.fieldDropdownPredicate.references.some(ref=>isDeepStrictEqual(ref,expected)),
+      const nativeFieldSnapshot=await gristApi(gristBaseUrl,apiKey,
+        `${configuredDocPath}/tables/_grist_Views_section_field/records?hidden=true`) as typeof fields;
+      const persisted=nativeFieldSnapshot.records.find(row=>row.id===field.id);
+      const rawOptions=persisted?.fields.widgetOptions;
+      let persistedPredicate: Record<string,unknown>|undefined;
+      try {
+        if(typeof rawOptions==="string") persistedPredicate=JSON.parse(rawOptions).dropdownCondition;
+      } catch { /* diagnostic reports unreadable options without printing native values */ }
+      let astMatches=false;
+      try {
+        astMatches=typeof persistedPredicate?.parsed==="string"&&
+          isDeepStrictEqual(JSON.parse(persistedPredicate.parsed),JSON.parse(JSON.parse(localOptions).dropdownCondition.parsed));
+      } catch { /* malformed AST */ }
+      const localDomain=local.fieldDropdownPredicate as typeof local.fieldDropdownPredicate & {incomplete?:boolean;truncated?:boolean};
+      if(!localDomain.references.some(ref=>isDeepStrictEqual(ref,expected))) {
+        const ownerMatches=localDomain.references.filter(ref=>{
+          const candidate=ref as Record<string,unknown>;
+          return candidate.widgetId===grid.widget.id&&candidate.columnId==="ActiveMentor";
+        });
+        console.log("native_local_dropdown_diagnostic",JSON.stringify({
+          fieldPresent:!!persisted,parentMatches:persisted?.fields.parentId===grid.widget.id,
+          columnMatches:persisted?.fields.colRef===column.fields.colRef,
+          optionsType:typeof rawOptions,optionsMatch:rawOptions===localOptions,
+          textMatches:persistedPredicate?.text===JSON.parse(localOptions).dropdownCondition.text,
+          parsedType:typeof persistedPredicate?.parsed,astMatches,
+          basis:localDomain.basis==="persisted_ast",incomplete:localDomain.incomplete===true,
+          truncated:localDomain.truncated===true,referenceCount:localDomain.references.length,
+          ownerMatches:ownerMatches.length,
+          pageMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).pageId===configuredPageId),
+          tableMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).tableId==="Placements"),
+          roleMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).role==="choice"),
+          canonicalMatches:ownerMatches.some(ref=>(ref as Record<string,unknown>).textAstAgreement==="canonical_match")
+        }));
+      }
+      assert(localDomain.basis==="persisted_ast"&&
+        localDomain.references.some(ref=>isDeepStrictEqual(ref,expected)),
         "native_local_dropdown_operand_wrong");
       assert(isDeepStrictEqual(local.dropdownPredicate,inherited.dropdownPredicate)&&
         !JSON.stringify(local.fieldDropdownPredicate).includes("actif"),"native_local_dropdown_leaked_or_changed_common");
