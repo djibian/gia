@@ -92,6 +92,10 @@ export function inspectUiColumnDependencies(
   rowUsages(fields,"parentId",result.widgetField);
   rowUsages(filters,"viewSectionRef",result.widgetFilter);
 
+  // A field with no assignable parent could belong to any chart. A
+  // complete-looking ordered subset cannot establish its actual roles.
+  const chartFieldsComplete = !fields.incomplete &&
+    fields.rows.every(row => positive(row.fields.parentId));
   for (const widget of widgets) {
     const owner = identity(widget);
     const section = bySection.get(widget.id);
@@ -136,8 +140,8 @@ export function inspectUiColumnDependencies(
     // Chart roles need a complete ordered field inventory. This limitation
     // does not invalidate independent persisted field identities above.
     if (widget.type === "chart") {
-      const observed = fields.incomplete ? undefined :
-        normalizeChartConfig(widget,visible,{records:fields.rows});
+      const observed = chartFieldsComplete ?
+        normalizeChartConfig(widget,visible,{records:fields.rows}) : undefined;
       if (!observed || !("chartConfig" in observed)) result.chartRole.incomplete = true;
       else {
         const config = observed.chartConfig;

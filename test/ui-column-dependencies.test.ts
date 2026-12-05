@@ -138,3 +138,18 @@ test("UI dependency output remains bounded without truncating unrelated domains"
   assert.equal(result.widgetField.truncated,true);
   assert.deepEqual(result.widgetFilter,{references:[],incomplete:false,truncated:false});
 });
+
+
+test("unassignable field parent cannot qualify roles from a complete-looking chart subset",()=>{
+  const broken=structuredClone(metadata);
+  broken.fields.records.push(field(7,103,10,{parentId:null,parentPos:0}));
+  const result=inspect("Items","Label",broken);
+  assert.deepEqual(result.chartRole,{references:[],incomplete:true,truncated:false});
+  assert.deepEqual(result.widgetField,{references:[widget(103)],incomplete:true,truncated:false});
+  assert.deepEqual(result.calendarRole,{references:[{...widget(104),role:"title"}],incomplete:true,truncated:false});
+  const shared=inspect("Items","Shared",broken);
+  const baseline=inspect("Items","Shared");
+  assert.deepEqual(shared.widgetFilter,baseline.widgetFilter);
+  assert.deepEqual(shared.widgetSort,baseline.widgetSort);
+  assert.deepEqual(shared.widgetSelectBy,baseline.widgetSelectBy);
+});
