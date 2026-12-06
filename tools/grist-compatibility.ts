@@ -4315,6 +4315,15 @@ async function run(): Promise<void> {
       JSON.parse(nativeStyleOptions).rulesOptions?.[0]?.fillColor === "#112233" &&
       JSON.parse(nativeStyleOptions).rulesOptions?.[0]?.fontBold === true,
       "native_conditional_style_options_missing");
+    const styleIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Qty"
+    }),"native_incoming_common_style") as {columnStyleLexical:{basis:string;references:unknown[];completeNativeDependencies:boolean}};
+    assert(styleIncoming.columnStyleLexical.basis==="advisory_lexical"&&
+      styleIncoming.columnStyleLexical.completeNativeDependencies===false&&
+      styleIncoming.columnStyleLexical.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:TABLE_ID,columnId:"Name",ruleIndex:0,role:"same_table"
+      }))&&!JSON.stringify(styleIncoming.columnStyleLexical).includes("$Qty"),
+      "native_incoming_common_style_wrong");
     const styleRepeated = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "style_rules", documentId, tableId: TABLE_ID, columnId: "Name",
       conditionFormula: "$Qty > 10", style: { fillColor: "#112233" }
