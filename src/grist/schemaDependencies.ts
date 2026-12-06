@@ -1,7 +1,7 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
 import { extractReferences } from "./formulaInspector.js";
-import { visitCommonStyleFormulas } from "./styleRules.js";
+import { visitCommonStyleFormulas, visitRawRowStyleFormulas } from "./styleRules.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";
 import { columnWidgetOptions, projectColumnDropdownCondition, resolveDropdownFieldIdentity } from "./publicMetadata.js";
 
@@ -138,10 +138,26 @@ function incomingFormulaReferences(tables:ReturnType<typeof readVisibleSchema>,t
   return result;
 }
 
+function styleLexicalObserver<T extends {tableId:string}>(result:Domain<T & {ruleIndex:number} & LexicalRole>,
+  tables:ReturnType<typeof readVisibleSchema>,tableId:string,columnId:string) {
+  const scan=lexicalScanner<T & {ruleIndex:number}>(result,tables,tableId,columnId);
+  let exhausted=false;
+  return (owner:T,observation:{persistedStyleVerified:boolean;truncated?:true;rules:{conditionFormula?:string}[]},
+    formulaLimitReached:boolean)=>{
+    if(!observation.persistedStyleVerified) result.incomplete=true;
+    if(observation.truncated||formulaLimitReached) result.truncated=true;
+    if(exhausted) return;
+    for(const [ruleIndex,rule] of observation.rules.entries()) {
+      if(typeof rule.conditionFormula!=="string") {result.incomplete=true;continue;}
+      if(!scan({...owner,ruleIndex},rule.conditionFormula)) {exhausted=true;break;}
+    }
+  };
+}
+
 function incomingCommonStyleReferences(tables:ReturnType<typeof readVisibleSchema>,nativeColumns:unknown,
   limit:number,tableId:string,columnId:string) {
   const result=lexicalDomain<StyleUsage>();
-  const scan=lexicalScanner<ColumnIdentity & {ruleIndex:number}>(result,tables,tableId,columnId);
+  const visit=styleLexicalObserver<ColumnIdentity>(result,tables,tableId,columnId);
   const owners=tables.filter(table=>table.fields.summarySourceTable===0).flatMap(table=>
     [...table.columns].sort((a,b)=>a.id.localeCompare(b.id)).flatMap(column=>{
       if(!publicId.test(table.id)||!publicId.test(column.id)) {
@@ -150,24 +166,36 @@ function incomingCommonStyleReferences(tables:ReturnType<typeof readVisibleSchem
       return [{tableId:table.id,columnId:column.id,tableRef:table.fields.tableRef as number,
         columnRef:column.fields.colRef as number}];
     }));
-  let exhausted=false;
   const rows=(nativeColumns as {records?:unknown}|null)?.records;
   if(Array.isArray(rows)&&rows.length>=Math.min(limit,5000)) result.truncated=true;
   try {
-    const incomplete=visitCommonStyleFormulas(nativeColumns,limit,owners,(owner,observation,formulaLimitReached)=>{
-      if(!observation.persistedStyleVerified) result.incomplete=true;
-      if(observation.truncated||formulaLimitReached) result.truncated=true;
-      if(exhausted) return;
-      for(const [ruleIndex,rule] of observation.rules.entries()) {
-        if(typeof rule.conditionFormula!=="string") {result.incomplete=true;continue;}
-        if(!scan({...owner,ruleIndex},rule.conditionFormula)) {exhausted=true;break;}
-      }
-    });
+    const incomplete=visitCommonStyleFormulas(nativeColumns,limit,owners,visit);
     if(incomplete) result.incomplete=true;
   } catch {
     // An unavailable or ambiguous native helper inventory cannot prove absence.
     result.incomplete=true;
   }
+  return result;
+}
+
+/** Independent raw-row observation: no dependency on navigable UI construction. */
+export function inspectRawRowStyleDependencies(visible:unknown,nativeTables:unknown,nativeColumns:unknown,
+  nativeSections:unknown,limit:number,tableId:string,columnId:string) {
+  const result=lexicalDomain<{tableId:string;ruleIndex:number}>();
+  const tables=readVisibleSchema(visible).sort((a,b)=>a.id.localeCompare(b.id));
+  const visit=styleLexicalObserver<{tableId:string}>(result,tables,tableId,columnId);
+  const owners=tables.filter(table=>table.fields.summarySourceTable===0).flatMap(table=>{
+    if(!publicId.test(table.id)) {result.incomplete=true;return [];}
+    return [{tableId:table.id,tableRef:table.fields.tableRef as number}];
+  });
+  for(const response of [nativeTables,nativeColumns,nativeSections]) {
+    const rows=(response as {records?:unknown}|null)?.records;
+    if(Array.isArray(rows)&&rows.length>=Math.min(limit,5000)) result.truncated=true;
+  }
+  try {
+    if(visitRawRowStyleFormulas(nativeTables,nativeColumns,nativeSections,limit,owners,visit))
+      result.incomplete=true;
+  } catch {result.incomplete=true;}
   return result;
 }
 

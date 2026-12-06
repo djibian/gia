@@ -102,7 +102,7 @@ import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
 import { readFormFieldOptions, resolveFormFieldOptions, type FormFieldOptionsInput } from "./formFieldOptions.js";
 import { DocumentContextService } from "./documentContext.js";
-import { inspectColumnDependencies } from "./schemaDependencies.js";
+import { inspectColumnDependencies, inspectRawRowStyleDependencies } from "./schemaDependencies.js";
 import { emptyUiColumnDependencies, inspectUiColumnDependencies } from "./uiColumnDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, type DocumentUiContext, type GristPageWidget } from "./documentUi.js";
 import {
@@ -570,18 +570,20 @@ export class AuthorizedGristService {
       const schema = inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId);
       const uiLimit = Math.min(limit, 5000);
       let ui = emptyUiColumnDependencies(true);
+      const [pages,views,sections,fields,filters,nativeTables] = await Promise.all([
+        "_grist_Pages", "_grist_Views", "_grist_Views_section",
+        "_grist_Views_section_field", "_grist_Filters", "_grist_Tables"
+      ].map(table => this.inner.queryRecords(id,table,{limit:uiLimit,hidden:true})
+        .catch(() => undefined)));
+      const rawRowStyleLexical=inspectRawRowStyleDependencies(visible,nativeTables,nativeColumns,
+        sections,uiLimit,tableId,columnId);
       try {
-        const [pages,views,sections,fields,filters] = await Promise.all([
-          "_grist_Pages", "_grist_Views", "_grist_Views_section",
-          "_grist_Views_section_field", "_grist_Filters"
-        ].map(table => this.inner.queryRecords(id,table,{limit:uiLimit,hidden:true})
-          .catch(() => undefined)));
         ui = inspectUiColumnDependencies(this.documentUi,id,visible,
           {pages,views,sections,fields,filters},uiLimit,tableId,columnId);
       } catch {
         // An unavailable UI observation cannot erase verified schema evidence.
       }
-      return {documentId:id,tableId,columnId,...schema,...ui};
+      return {documentId:id,tableId,columnId,...schema,...ui,rawRowStyleLexical};
     });
   }
 

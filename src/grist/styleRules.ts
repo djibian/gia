@@ -456,14 +456,25 @@ function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unk
     ...(refs.length > MAX_INSPECTED_STYLE_RULES ? {truncated: true as const} : {})};
 }
 
+type StyleFormulaVisitor<T> = (owner:T, observation:ReturnType<typeof observeStyleOwner>,
+  formulaLimitReached:boolean)=>void;
+
+/** Same observation for all verified native owner kinds, with indexed helpers. */
+function visitStyleOwner<T>(identity:T,owner:StyleOwner,
+  byRef:ReadonlyMap<number,StyleOwner["columns"][number]>,visit:StyleFormulaVisitor<T>):boolean {
+  if(!Object.hasOwn(owner.fields,"rules")||!Object.hasOwn(owner.fields,owner.optionsKey)) return false;
+  let formulaLimitReached=false;
+  const observation=observeStyleOwner(owner,undefined,byRef,()=>{formulaLimitReached=true;});
+  visit(identity,observation,formulaLimitReached);
+  return true;
+}
+
 /** Internal batched common-owner observation. Strict native inventory is shared
- * with the individual style inspector; the callback receives only verified
- * formula slots (possibly beside opaque styles), never native helper identities. */
+ * with the individual style inspector. Private helper identities stay internal. */
 export function visitCommonStyleFormulas(
   nativeColumns: unknown, limit: number,
   owners: Iterable<{tableId:string;columnId:string;tableRef:number;columnRef:number}>,
-  visit: (owner:{tableId:string;columnId:string}, observation:ReturnType<typeof observeStyleOwner>,
-    formulaLimitReached:boolean) => void
+  visit:StyleFormulaVisitor<{tableId:string;columnId:string}>
 ): boolean {
   const columns = nativeRows(nativeColumns,"Column",Math.min(limit,5000));
   const byRef = new Map(columns.map(row=>[row.id,row]));
@@ -483,12 +494,40 @@ export function visitCommonStyleFormulas(
     }
     const owner:StyleOwner={ref:row.id,fields:row.fields,optionsKey:"widgetOptions",
       tableRef,helperName:CELL_HELPER,columns};
-    if (!Object.hasOwn(owner.fields,"rules") || !Object.hasOwn(owner.fields,"widgetOptions")) {
-      incomplete=true; continue;
-    }
-    let formulaLimitReached=false;
-    const observation=observeStyleOwner(owner,undefined,byRef,()=>{formulaLimitReached=true;});
-    visit({tableId,columnId},observation,formulaLimitReached);
+    if(!visitStyleOwner({tableId,columnId},owner,byRef,visit)) incomplete=true;
+  }
+  return incomplete;
+}
+
+/** Raw-row identity comes only from native table/raw-section provenance,
+ * not visible grid names, page membership or arbitrary section rule pointers. */
+export function visitRawRowStyleFormulas(nativeTables:unknown,nativeColumns:unknown,
+  nativeSections:unknown,limit:number,
+  owners:Iterable<{tableId:string;tableRef:number}>,visit:StyleFormulaVisitor<{tableId:string}>):boolean {
+  const bound=Math.min(limit,5000);
+  const tables=nativeRows(nativeTables,"Table",bound);
+  const sections=nativeRows(nativeSections,"Section",bound);
+  const columns=nativeRows(nativeColumns,"Column",bound);
+  const tableByRef=new Map(tables.map(row=>[row.id,row]));
+  const sectionByRef=new Map(sections.map(row=>[row.id,row]));
+  const byRef=new Map(columns.map(row=>[row.id,row]));
+  const tableCounts=new Map<unknown,number>(),rawCounts=new Map<unknown,number>();
+  for(const row of tables) {
+    const {tableId,rawViewSectionRef}=row.fields;
+    tableCounts.set(tableId,(tableCounts.get(tableId)??0)+1);
+    rawCounts.set(rawViewSectionRef,(rawCounts.get(rawViewSectionRef)??0)+1);
+  }
+  let incomplete=false;
+  for(const {tableId,tableRef} of owners) {
+    const table=tableByRef.get(tableRef);
+    const raw=table?.fields.rawViewSectionRef;
+    const section=typeof raw==="number"&&Number.isSafeInteger(raw)&&raw>0?sectionByRef.get(raw):undefined;
+    if(!table||table.fields.tableId!==tableId||tableCounts.get(tableId)!==1||
+      rawCounts.get(raw)!==1||!section||section.fields.tableRef!==tableRef||
+      section.fields.parentId!==0) {incomplete=true;continue;}
+    const owner:StyleOwner={ref:section.id,fields:section.fields,optionsKey:"options",
+      tableRef,helperName:ROW_HELPER,columns};
+    if(!visitStyleOwner({tableId},owner,byRef,visit)) incomplete=true;
   }
   return incomplete;
 }
