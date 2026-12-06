@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize verified native schema deletion to ordered explicit column targets.
+Reuse bounded censored metadata identity observation; distinguish verified
+prefix, acknowledged but unverified batch, uncertain native dispatch and
+unattempted suffix without changing the existing sequential execution or
+credential boundary. Qualify disposable native editor and ACL-censored controls.
 
 ## Deferred work
 
