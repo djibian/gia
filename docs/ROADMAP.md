@@ -4,11 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize bounded fresh stable-identity preflight from explicit column rename to
-ordinary native table and column PATCH. Reuse the identity inventory and target
-resolution; preserve canonical native IDs, acknowledgement/readback distinction,
-request shape and current authority. No atomic CAS or dependent-effect claim.
-The specialized reference-display mutation plan remains a separate boundary.
+No selected unfinished work.
 
 ## Deferred work
 

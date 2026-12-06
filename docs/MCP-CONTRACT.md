@@ -1772,8 +1772,15 @@ requested `targetTableIds`/`targetColumnIds` and add `updatedTables`/`updatedCol
 mapping each target to its re-read native stable ID. Grist may canonicalize table
 names or rename a column with its label. Gia correlates private metadata identities
 before and after PATCH, refuses ambiguous pre-state, and reports an applied,
-unverified, non-retryable outcome if resulting IDs cannot be resolved. No raw
-metadata refs are writable inputs or returned in these mappings.
+unverified, non-retryable outcome if resulting IDs cannot be resolved. The
+ordinary table and column PATCH paths (without a specialized reference-display
+plan) share explicit column rename's bounded identity preflight: resolve unique
+positive safe-integer native refs, reject inventories over 5000 identities and
+compare two matching identity snapshots before dispatch, independent of order.
+Resulting ID correlation also refuses malformed or oversized inventories.
+This checks observed identities, not all requested field values, native cascades,
+effective authorization or atomic compare-and-swap. No raw metadata refs are
+writable inputs or returned in these mappings.
 ACL targets use one table and either all ordinary columns or 1–50 unique column
 IDs, with 1–20 ordered rules. Table permissions are read/update/create/delete;
 column permissions are read/update. Writable record/user comparisons accept only

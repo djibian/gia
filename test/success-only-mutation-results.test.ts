@@ -159,10 +159,10 @@ test("PATCH results correlate resulting native IDs by private identity, independ
   let tableReads = 0;
   let columnReads = 0;
   const { grist } = service({
-    listTables: async () => (++tableReads === 1
+    listTables: async () => (++tableReads <= 2
       ? { tables: [{ id: "People", fields: { tableRef: 1 } }, { id: "Places", fields: { tableRef: 2 } }] }
       : { tables: [{ id: "Native_Other", fields: { tableRef: 2 } }, { id: "Native_Actual2", fields: { tableRef: 1, secret: "do-not-expose" } }] }),
-    listColumns: async () => (++columnReads === 1
+    listColumns: async () => (++columnReads <= 2
       ? { columns: [{ id: "Name", fields: { colRef: 11 } }, { id: "Age", fields: { colRef: 12 } }] }
       : { columns: [{ id: "Age", fields: { colRef: 12 } }, { id: "Full_name2", fields: { colRef: 11, secret: "do-not-expose" } }] })
   });
@@ -210,7 +210,7 @@ test("acknowledged schema PATCH retains applied no-retry knowledge when its iden
     ] }]) {
       let reads = 0;
       const read = async () => {
-        if (++reads === 1) return { [collection]: [{ id: "Target", fields: { [refField]: 1 } }] };
+        if (++reads <= 2) return { [collection]: [{ id: "Target", fields: { [refField]: 1 } }] };
         if (after === undefined) throw new Error("secret upstream body");
         return after;
       };
@@ -228,7 +228,67 @@ test("acknowledged schema PATCH retains applied no-retry knowledge when its iden
           return true;
         });
       assert.equal(observed.length, 1);
-      assert.equal(reads, 2);
+      assert.equal(reads, 3);
+    }
+  }
+});
+
+test("ordinary schema PATCH refuses stale or over-budget identity snapshots before dispatch", async () => {
+  for (const collection of ["tables", "columns"] as const) {
+    const refField = collection === "tables" ? "tableRef" : "colRef";
+    const row = (id: string, ref: number) => ({ id, fields: { [refField]: ref } });
+    const first = { [collection]: [row("Target", 1), row("Neighbor", 2)] };
+    for (const scenario of ["target_replaced", "neighbor_renamed", "ambiguous", "unsafe_ref", "oversize", "oversize_second"] as const) {
+      let reads = 0;
+      const oversized = () => ({ [collection]: Array.from({length:5001}, (_,i) => row("C"+i,i+1)) });
+      const read = async () => {
+        reads++;
+        if (scenario === "oversize") return oversized();
+        if (scenario === "unsafe_ref") return { [collection]: [row("Target", Number.MAX_SAFE_INTEGER+1)] };
+        if (reads === 1) return first;
+        if (scenario === "oversize_second") return oversized();
+        if (scenario === "target_replaced") return { [collection]: [row("Target", 3), row("Neighbor", 2)] };
+        if (scenario === "neighbor_renamed") return { [collection]: [row("Target", 1), row("Other", 2)] };
+        return { [collection]: [row("Target", 1), row("Other", 1)] };
+      };
+      const {grist,observed} = service({listTables:read,listColumns:read});
+      await assert.rejects(() => collection === "tables"
+        ? grist.updateTables("doc", [{id:"Target",fields:{}}])
+        : grist.updateColumns("doc","People",[{id:"Target",fields:{}}]), /metadata|changed/);
+      assert.deepEqual(observed,[]);
+      assert.equal(reads,scenario==="unsafe_ref"||scenario==="oversize"?1:2);
+    }
+  }
+});
+
+test("ordinary schema PATCH accepts reordered equivalent fresh identities and verifies a bounded readback", async () => {
+  for (const collection of ["tables", "columns"] as const) {
+    const refField = collection === "tables" ? "tableRef" : "colRef";
+    const row = (id:string,ref:number) => ({id,fields:{[refField]:ref}});
+    for (const oversize of [false,true]) {
+      let reads=0;
+      const read=async()=>{
+        reads++;
+        if(reads===1)return {[collection]:[row("Target",1),row("Neighbor",2)]};
+        if(reads===2)return {[collection]:[row("Neighbor",2),row("Target",1)]};
+        return {[collection]:oversize
+          ? Array.from({length:5001},(_,i)=>row("C"+i,i+1))
+          : [row("Neighbor",2),row("Canonical",1)]};
+      };
+      const {grist,observed}=service({listTables:read,listColumns:read});
+      const result=collection==="tables"
+        ? grist.updateTables("doc",[{id:"Target",fields:{tableId:"Requested"}}])
+        : grist.updateColumns("doc","People",[{id:"Target",fields:{label:"Requested"}}]);
+      if(oversize)await assert.rejects(result,error=>{
+        assert(error instanceof SchemaWriteVerificationError);
+        assert.equal(error.effectState,"APPLIED");
+        return true;
+      });
+      else assert.deepEqual(await result,collection==="tables"
+        ? {targetTableIds:["Target"],updatedTables:[{targetTableId:"Target",tableId:"Canonical"}],updated:true}
+        : {tableId:"People",targetColumnIds:["Target"],updatedColumns:[{targetColumnId:"Target",columnId:"Canonical"}],updated:true});
+      assert.equal(reads,3);
+      assert.equal(observed.length,1);
     }
   }
 });
