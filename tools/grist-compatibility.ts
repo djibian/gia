@@ -3229,8 +3229,8 @@ async function run(): Promise<void> {
       renameAfter.columns.find(c=>c.id==="RenamedBase")?.fields.colRef===baseRef&&
       renameAfter.columns.find(c=>c.id==="Echo")?.fields.formula==="$RenamedBase",
       "native_verified_rename_wrong");
-    const restored=await rename("RenamedBase","Base");
-    assert(restored.persistedIdentityVerified===true&&
+    const restoredRename=await rename("RenamedBase","Base");
+    assert(restoredRename.persistedIdentityVerified===true&&
       (await renameRead()).columns.find(c=>c.id==="Echo")?.fields.formula==="$Base",
       "native_verified_rename_restore_wrong");
 
