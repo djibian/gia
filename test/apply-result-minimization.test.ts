@@ -8,7 +8,10 @@ import { GristService, SchemaWriteVerificationError } from "../src/grist/service
 function harness() {
   const observed: unknown[] = [];
   let reads = 0;
+  let tableReads = 0;
   const client = {
+    queryRecords: async () => ({ records: ++tableReads <= 2
+      ? [{ id: 8, fields: { tableId: "OldTable" } }] : [] }),
     listColumns: async () => ({
       columns: [
         { id: ++reads <= 2 ? "FullName" : "Name_2", fields: { colRef: 4 } },
@@ -102,11 +105,11 @@ test("rename_column fails with no-retry verification semantics when native resul
   }]);
 });
 
-test("delete_table returns a semantic acknowledgement without Grist action internals", async () => {
+test("delete_table returns verified identity absence without Grist action internals", async () => {
   const { grist, observed } = harness();
 
   const result = await grist.deleteTable("doc-1", "OldTable");
-  assert.deepEqual(result, { tableId: "OldTable", deleted: true });
+  assert.deepEqual(result, { tableId: "OldTable", deleted: true, persistedIdentityVerified: true });
   assert.equal(JSON.stringify(result).includes("actionNum"), false);
   assert.equal(JSON.stringify(result).includes("retValues"), false);
   assert.equal(JSON.stringify(result).includes("stored"), false);

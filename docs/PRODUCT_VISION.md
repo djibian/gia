@@ -89,7 +89,10 @@ conditional-style references through the
 existing lexical tokenizer and verified style-helper observation. Independent incomplete domains do not hide
 known references or relax mutation requirements. Explicit native column rename
 reuses stable schema identity reconciliation, fresh preflight and acknowledged
-write evidence without predicting dependent mutation effects.
+write evidence without predicting dependent mutation effects. Explicit native
+table deletion verifies original identity absence through bounded native
+metadata that distinguishes ACL-censored names from absent records, without
+claiming preservation of native cascades.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded

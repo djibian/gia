@@ -777,8 +777,46 @@ export class GristService {
   async deleteTable(documentIdOrUrl: string, tableId: string): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
+    // The public tables projection omits names censored by native ACLs. Read
+    // bounded raw table metadata instead: censored names are blank, but the
+    // original record identities remain present. Never expose them to the client.
+    const limit = Math.min(this.options.maxReadRecords || 5001, 5001);
+    const read = async () => {
+      const records = jsonRecord(await this.client.queryRecords(
+        documentId, "_grist_Tables", { limit, hidden: true }
+      ))?.records;
+      if (!Array.isArray(records) || records.length >= limit)
+        throw new Error("Native table identity metadata is unavailable or exceeds the verification bound.");
+      const byRef = new Map<number, string>();
+      const names = new Set<string>();
+      for (const raw of records) {
+        const row = jsonRecord(raw);
+        const ref = row?.id;
+        const name = jsonRecord(row?.fields)?.tableId;
+        if (typeof ref !== "number" || !Number.isSafeInteger(ref) || ref < 1 ||
+            byRef.has(ref) || typeof name !== "string" ||
+            (name !== "" && (!name.trim() || names.has(name)))) {
+          throw new Error("Native table identity metadata is incomplete or ambiguous.");
+        }
+        byRef.set(ref, name);
+        if (name !== "") names.add(name);
+      }
+      return byRef;
+    };
+    const before = await read();
+    const target = [...before].find(([, name]) => name === tableId);
+    if (!target || !isDeepStrictEqual(before, await read()))
+      throw new Error("Native table identity is unavailable or changed before deletion; reconcile first.");
     await this.client.applyUserActions(documentId, [["RemoveTable", tableId]]);
-    return { tableId, deleted: true };
+    try {
+      const after = await read();
+      if (after.has(target[0]) || [...after.values()].includes(tableId))
+        throw new Error("Native table identity still present.");
+    } catch {
+      throw new SchemaWriteVerificationError("delete_table", "APPLIED",
+        "The acknowledged native table deletion identity could not be verified.");
+    }
+    return { tableId, deleted: true, persistedIdentityVerified: true };
   }
 
   async listColumns(
