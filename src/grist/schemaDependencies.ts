@@ -154,9 +154,9 @@ function incomingCommonStyleReferences(tables:ReturnType<typeof readVisibleSchem
   const rows=(nativeColumns as {records?:unknown}|null)?.records;
   if(Array.isArray(rows)&&rows.length>=Math.min(limit,5000)) result.truncated=true;
   try {
-    const incomplete=visitCommonStyleFormulas(nativeColumns,limit,owners,(owner,observation)=>{
+    const incomplete=visitCommonStyleFormulas(nativeColumns,limit,owners,(owner,observation,formulaLimitReached)=>{
       if(!observation.persistedStyleVerified) result.incomplete=true;
-      if(observation.truncated) result.truncated=true;
+      if(observation.truncated||formulaLimitReached) result.truncated=true;
       if(exhausted) return;
       for(const [ruleIndex,rule] of observation.rules.entries()) {
         if(typeof rule.conditionFormula!=="string") {result.incomplete=true;continue;}

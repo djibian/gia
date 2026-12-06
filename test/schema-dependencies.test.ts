@@ -239,3 +239,23 @@ test("common column style lexical evidence reuses verified helper slots and publ
   assert.equal(missing.columnStyleLexical.incomplete,true);
   assert.equal(missing.formulaLexical.completeNativeDependencies,false);
 });
+
+
+test("common style lexical formula size cap marks truncation without hiding independent slots",()=>{
+  const schema={tables:[table("Items",1,[col("Name",10),col("Styled",11)])]};
+  const owner=(refs:number[])=>({id:11,fields:{parentId:1,colId:"Styled",
+    rules:["L",...refs],widgetOptions:JSON.stringify({rulesOptions:refs.map(()=>({fontBold:true}))})}});
+  const helper=(id:number,formula:string,parentId=1)=>({id,fields:{parentId,
+    colId:"gristHelper_ConditionalRule"+id,type:"Any",isFormula:true,formula}});
+  const read=(refs:number[],...helpers:ReturnType<typeof helper>[])=>inspectColumnDependencies(schema,{
+    records:[{id:10,fields:{parentId:1,colId:"Name",rules:null,widgetOptions:""}},owner(refs),...helpers]
+  },5000,"Items","Name").columnStyleLexical;
+  const oversized=helper(100,"$Name"+" ".repeat(4096));
+  assert.deepEqual(read([100],oversized),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[],incomplete:true,truncated:true});
+  assert.deepEqual(read([100,101],oversized,helper(101,"$Name")),{basis:"advisory_lexical",
+    completeNativeDependencies:false,references:[{tableId:"Items",columnId:"Styled",ruleIndex:1,
+      role:"same_table"}],incomplete:true,truncated:true});
+  assert.deepEqual(read([100],helper(100,"$Name"+" ".repeat(4096),2)),{
+    basis:"advisory_lexical",completeNativeDependencies:false,references:[],incomplete:true,truncated:false});
+});

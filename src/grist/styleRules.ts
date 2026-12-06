@@ -406,7 +406,8 @@ const FONT_STYLE_KEYS = new Set(["fontBold", "fontItalic", "fontUnderline", "fon
 /** A read projection is intentionally independent of the writable subset.
  * Unknown helper identities, option keys and values never cross the boundary. */
 function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unknown,
-  helperByRef?: ReadonlyMap<number, StyleOwner["columns"][number]>) {
+  helperByRef?: ReadonlyMap<number, StyleOwner["columns"][number]>,
+  onFormulaLimit?: () => void) {
   requireStyleOwnerMetadata(owner);
   const rawRules = owner.fields.rules;
   const refs = rawRules === null || rawRules === undefined ? [] :
@@ -423,11 +424,12 @@ function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unk
   const rules = refs.slice(0, MAX_INSPECTED_STYLE_RULES).map((ref, index) => {
     const helper = helperByRef ? helperByRef.get(ref as number) : owner.columns.find(row => row.id === ref);
     const formula = helper?.fields.formula;
-    const validFormula = typeof ref === "number" && Number.isSafeInteger(ref) && ref > 0 &&
+    const validHelper = typeof ref === "number" && Number.isSafeInteger(ref) && ref > 0 &&
       helper?.fields.parentId === owner.tableRef && typeof helper.fields.colId === "string" &&
       owner.helperName.test(helper.fields.colId) && helper.fields.type === "Any" &&
-      helper.fields.isFormula === true && typeof formula === "string" &&
-      !!formula.trim() && formula.length <= MAX_FORMULA && !formula.includes("\0");
+      helper.fields.isFormula === true && typeof formula === "string";
+    if (validHelper && formula.length > MAX_FORMULA) onFormulaLimit?.();
+    const validFormula = validHelper && !!formula.trim() && formula.length <= MAX_FORMULA && !formula.includes("\0");
     const rawStyle = object(styles?.[index]);
     const style: JsonRecord = {};
     if (rawStyle) {
@@ -460,7 +462,8 @@ function observeStyleOwner(owner: StyleOwner, analyze?: (formula: string) => unk
 export function visitCommonStyleFormulas(
   nativeColumns: unknown, limit: number,
   owners: Iterable<{tableId:string;columnId:string;tableRef:number;columnRef:number}>,
-  visit: (owner:{tableId:string;columnId:string}, observation:ReturnType<typeof observeStyleOwner>) => void
+  visit: (owner:{tableId:string;columnId:string}, observation:ReturnType<typeof observeStyleOwner>,
+    formulaLimitReached:boolean) => void
 ): boolean {
   const columns = nativeRows(nativeColumns,"Column",Math.min(limit,5000));
   const byRef = new Map(columns.map(row=>[row.id,row]));
@@ -483,7 +486,9 @@ export function visitCommonStyleFormulas(
     if (!Object.hasOwn(owner.fields,"rules") || !Object.hasOwn(owner.fields,"widgetOptions")) {
       incomplete=true; continue;
     }
-    visit({tableId,columnId},observeStyleOwner(owner,undefined,byRef));
+    let formulaLimitReached=false;
+    const observation=observeStyleOwner(owner,undefined,byRef,()=>{formulaLimitReached=true;});
+    visit({tableId,columnId},observation,formulaLimitReached);
   }
   return incomplete;
 }
