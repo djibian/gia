@@ -1733,6 +1733,20 @@ preserved pre-existing neighboring IDs. Success adds
 `persistedIdentityVerified:true`. Acknowledged but unverifiable results are
 APPLIED with no verified postcondition; no blind replay. This checks identity,
 not dependent formulas, ACL rewriting, rendering or atomic compare-and-swap.
+Explicit `delete_table` reads bounded native table metadata under the same
+credential before dispatch and again after acknowledgement. Unlike the public
+table list, native metadata retains the private record identity of a censored
+table with a blank name. Gia requires a unique visible target and two matching
+preflight snapshots, and refuses unreadable, malformed, ambiguous or saturated
+metadata before dispatch. The read bound is the configured read limit capped at
+5001 (at most 5000 complete identities, or fewer under a lower configured cap).
+Success adds `persistedIdentityVerified:true` only when both the original
+native record identity and public table ID are absent in the complete
+post-read. An acknowledged but unverifiable deletion is APPLIED without
+verified postcondition; no blind replay. No new Owner requirement or model-facing
+metadata access is introduced. Native summary and UI cascades are possible;
+this verifies only target identity absence, not preservation of dependents,
+effective authorization, or atomic compare-and-swap.
 Table/column PATCH results retain the
 requested `targetTableIds`/`targetColumnIds` and add `updatedTables`/`updatedColumns`
 mapping each target to its re-read native stable ID. Grist may canonicalize table

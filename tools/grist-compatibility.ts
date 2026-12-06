@@ -1210,9 +1210,11 @@ async function run(): Promise<void> {
     await callTool(bridgeBaseUrl, "grist_add_records", {
       documentId, tableId: "Compat_Identity_Probe", records: [{ fields: { Native_label: "resolved" } }]
     });
-    await callTool(bridgeBaseUrl, "grist_change_structure", {
+    const deletedIdentity = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "delete_table", documentId, tableId: "Compat_Identity_Probe"
-    });
+    }),"native_delete_table_identity");
+    assert(deletedIdentity.deleted===true&&deletedIdentity.persistedIdentityVerified===true,
+      "native_delete_table_identity_not_verified");
 
     const createdPage = resultJson(
       await callTool(bridgeBaseUrl, "grist_add_ui", {
@@ -5634,6 +5636,59 @@ async function run(): Promise<void> {
       }
     };
     await probeSchemaWrite("ClientBeforeSchemaGuard", true);
+    // Qualify the same bounded metadata observation with a real restricted
+    // editor and an independently hidden neighbor; no Owner write substitution.
+    const deletionTable = "Compat_DeleteSource", deletionHidden = "Compat_DeleteHidden";
+    await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
+      method:"POST",body:JSON.stringify([
+        ["AddTable",deletionTable,[{id:"Name",type:"Text"}]],
+        ["AddTable",deletionHidden,[{id:"Name",type:"Text"}]],
+        ["AddRecord","_grist_ACLResources",-1,{tableId:deletionHidden,colIds:"*"}],
+        ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER",permissionsText:"-R"}]
+      ])
+    });
+    const deletionSummary = resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"add_widget",documentId,pageId,tableId:deletionTable,type:"record",groupByColumnIds:["Name"]
+    }),"native_delete_summary_fixture") as {summary:{summaryTableId:string}};
+    const deletionMetadata = async (key:string) => (await gristApi(gristBaseUrl,key,
+      `${docPath}/tables/_grist_Tables/records?hidden=true&limit=5000`) as MetaRecords).records;
+    const deletionBefore = await deletionMetadata(apiKey);
+    const deletionTarget = deletionBefore.find(r=>r.fields.tableId===deletionTable);
+    const deletionControl = deletionBefore.find(r=>r.fields.tableId===deletionHidden);
+    const deletionSummaryRow = deletionBefore.find(r=>r.fields.tableId===deletionSummary.summary.summaryTableId);
+    assert(deletionTarget&&deletionControl&&deletionSummaryRow,"native_delete_metadata_fixture");
+    const restrictedMetadata = await deletionMetadata(schemaEditorKey);
+    assert(restrictedMetadata.some(r=>r.id===deletionControl.id&&r.fields.tableId==="")&&
+      restrictedMetadata.some(r=>r.id===deletionTarget.id&&r.fields.tableId===deletionTable),
+      "native_delete_censored_identity_not_retained");
+    const deletionPort = await freePort(), deletionBase = `http://127.0.0.1:${deletionPort}`;
+    const deletionBridge = startBridge({
+      ...bridgeEnvironment({gristBaseUrl,apiKey:schemaEditorKey,documentId,workspaceId,port:deletionPort}),
+      MCP_CAPABILITIES:"doc:read,doc.schema:write",GRIST_MAX_READ_RECORDS:"5000"
+    });
+    try {
+      await waitForUrl(`${deletionBase}/healthz`);
+      const result = resultJson(await callTool(deletionBase,"grist_change_structure",{
+        action:"delete_table",documentId,tableId:deletionTable
+      }),"native_delete_restricted_editor");
+      assert(isDeepStrictEqual(result,{tableId:deletionTable,deleted:true,persistedIdentityVerified:true}),
+        "native_delete_restricted_result");
+      const deletionAfter = await deletionMetadata(apiKey);
+      assert(!deletionAfter.some(r=>r.id===deletionTarget.id||r.id===deletionSummaryRow.id)&&
+        !deletionAfter.some(r=>r.fields.tableId===deletionTable)&&
+        deletionAfter.some(r=>isDeepStrictEqual(r,deletionControl)),
+        "native_delete_target_summary_or_control_mismatch");
+    } finally { await stopBridge(deletionBridge); }
+    const deletionResource = (await readRetargetResources()).find(r=>r.fields.tableId===deletionHidden);
+    assert(deletionResource,"native_delete_hidden_acl_missing");
+    await gristApi(gristBaseUrl,apiKey,`${docPath}/apply`,{
+      method:"POST",body:JSON.stringify([
+        ...(await readNativeAcl()).filter(r=>r.fields.resource===deletionResource.id)
+          .map(r=>["RemoveRecord","_grist_ACLRules",r.id]),
+        ["RemoveRecord","_grist_ACLResources",deletionResource.id],
+        ["RemoveTable",deletionHidden]
+      ])
+    });
     const priorRules = await readNativeAcl();
     const guardResult = await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "ensure_owner_schema_guard", documentId, confirmSchemaRestriction: true

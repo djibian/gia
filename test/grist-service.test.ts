@@ -431,15 +431,19 @@ test("delete requires unique positive IDs and batches them", async () => {
 });
 
 test("renameColumn and deleteTable emit only fixed targeted Grist actions", async () => {
-  let reads=0;
+  let reads=0, tableReads=0;
   const { grist, observed } = service(1000,100,2,10,{
-    listColumns:async()=>({columns:[{id:++reads<=2?"FullName":"Name",fields:{colRef:4}}]})
+    listColumns:async()=>({columns:[{id:++reads<=2?"FullName":"Name",fields:{colRef:4}}]}),
+    queryRecords:async()=>({records:++tableReads<=2
+      ? [{id:8,fields:{tableId:"OldTable"}}] : []})
   });
 
   assert.deepEqual(await grist.renameColumn("doc", "People", "FullName", "Name"),
     {tableId:"People",oldColumnId:"FullName",newColumnId:"Name",renamed:true,persistedIdentityVerified:true});
   assert.equal(reads,3);
-  await grist.deleteTable("doc", "OldTable");
+  assert.deepEqual(await grist.deleteTable("doc", "OldTable"),
+    {tableId:"OldTable",deleted:true,persistedIdentityVerified:true});
+  assert.equal(tableReads,3);
 
   assert.deepEqual(observed, [
     {
@@ -866,6 +870,63 @@ test("native rename correlates stable identity, preserves neighbors and distingu
         return true;
       });
       assert.equal(writes,1);
+    }
+  }
+});
+
+
+test("native table deletion verifies absence of both identities without treating censored metadata as absent",async()=>{
+  for (const scenario of ["success","stale","missing","pre_saturated","censored","renamed","replacement",
+    "malformed","duplicate","post_saturated","postread","write_http"] as const) {
+    let reads=0,writes=0;
+    const row=(id:number,tableId:string)=>({id,fields:{tableId}});
+    const neighbor=row(7,""), summary=row(9,"Old_summary_Name");
+    const full=[row(4,"Old"),neighbor,summary];
+    const {grist}=service(5,100,2,20,{
+      queryRecords:async(doc:string,table:string,options:unknown)=>{
+        assert.equal(doc,"doc");assert.equal(table,"_grist_Tables");
+        assert.deepEqual(options,{limit:5,hidden:true});
+        reads++;
+        if (!writes) {
+          if (scenario==="missing") return {records:[neighbor,summary]};
+          if (scenario==="pre_saturated") return {records:[...full,row(11,"One"),row(12,"Two")]};
+          if (scenario==="stale"&&reads===2) return {records:[row(5,"Old"),neighbor,summary]};
+          return {records:full};
+        }
+        if (scenario==="postread") throw new GristApiError("Read failed",503,"PRIVATE_DIAGNOSTIC");
+        if (scenario==="censored") return {records:[row(4,""),neighbor]};
+        if (scenario==="renamed") return {records:[row(4,"Other"),neighbor]};
+        if (scenario==="replacement") return {records:[row(10,"Old"),neighbor]};
+        if (scenario==="malformed") return {records:[{id:7,fields:{}}]};
+        if (scenario==="duplicate") return {records:[neighbor,neighbor]};
+        if (scenario==="post_saturated") return {records:[neighbor,row(11,"One"),row(12,"Two"),row(13,"Three"),row(14,"Four")]};
+        return {records:[neighbor]}; // native cascade may also remove the summary
+      },
+      applyUserActions:async(doc:string,actions:unknown)=>{
+        assert.equal(doc,"doc");assert.deepEqual(actions,[["RemoveTable","Old"]]);writes++;
+        if (scenario==="write_http") throw new GristApiError("Write failed",503,"PRIVATE_DIAGNOSTIC","UNCERTAIN");
+        return {actionNum:1,stored:["PRIVATE_DIAGNOSTIC"]};
+      }
+    });
+    const operation=grist.deleteTable("doc","Old");
+    if (scenario==="success") {
+      assert.deepEqual(await operation,{tableId:"Old",deleted:true,persistedIdentityVerified:true});
+      assert.equal(reads,3);assert.equal(writes,1);
+    } else if (scenario==="missing"||scenario==="stale"||scenario==="pre_saturated") {
+      await assert.rejects(operation);assert.equal(writes,0);
+    } else {
+      await assert.rejects(operation,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.effectState,scenario==="write_http"?"UNCERTAIN":"APPLIED");
+        if (scenario==="write_http") assert.equal(body.status,503);
+        else {
+          assert.equal(body.operation,"delete_table");assert.equal(body.postconditionVerified,false);
+          assert.equal(body.retryWholeOperation,false);assert.equal(body.status,undefined);
+        }
+        assert.doesNotMatch(JSON.stringify(body),/PRIVATE_DIAGNOSTIC/);
+        return true;
+      });
+      assert.equal(writes,1);assert.equal(reads,scenario==="write_http"?2:3);
     }
   }
 });
