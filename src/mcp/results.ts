@@ -77,6 +77,7 @@ export function errorResult(error: unknown) {
       effectState: error.effectState,
       ...(error.status !== undefined ? { status: error.status } : {}),
       ...(error.confirmedResults !== undefined ? { confirmedEffects: error.confirmedResults } : {}),
+      ...(error.batchProgress ?? {}),
       postconditionVerified: false,
       retryWholeOperation: false
     };
