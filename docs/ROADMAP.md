@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Qualify explicit native table deletion through a fresh, bounded metadata identity
+snapshot that retains censored native references internally. Verify target ID and
+reference absence after acknowledgement; refuse ambiguous/incomplete evidence,
+preserve the existing permission boundary and report acknowledged unverified
+effects without replay. Qualify native summary cascades and restricted editor
+metadata on disposable Grist. Do not infer dependent-state preservation or CAS.
 
 ## Deferred work
 
