@@ -994,10 +994,12 @@ async function run(): Promise<void> {
     // Keep the existing document-wide bounded Form inspection below unchanged:
     // this test-only column would otherwise push its native metadata past the
     // fixed read limit and correctly yield status:incomplete.
-    await callTool(bridgeBaseUrl,"grist_change_structure",{
+    const deletedWritableChoice=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
       action:"delete_columns",documentId,tableId:creationTableId,
       columnIds:["Compat_WritableChoice"]
-    });
+    }),"native_delete_writable_choice");
+    assert(deletedWritableChoice.deleted===true&&deletedWritableChoice.persistedIdentityVerified===true,
+      "native_delete_writable_choice_not_verified");
 
     await callToolExpectError(bridgeBaseUrl,"grist_add_structure",{
       action:"ensure_columns",documentId,tableId:creationTableId,
@@ -5641,7 +5643,8 @@ async function run(): Promise<void> {
     const deletionTable = "Compat_DeleteSource", deletionHidden = "Compat_DeleteHidden";
     await gristApi(gristBaseUrl, apiKey, `${docPath}/apply`, {
       method:"POST",body:JSON.stringify([
-        ["AddTable",deletionTable,[{id:"Name",type:"Text"}]],
+        ["AddTable",deletionTable,[{id:"Name",type:"Text"},
+          {id:"RemoveA",type:"Text"},{id:"RemoveB",type:"Text"}]],
         ["AddTable",deletionHidden,[{id:"Name",type:"Text"}]],
         ["AddRecord","_grist_ACLResources",-1,{tableId:deletionHidden,colIds:"*"}],
         ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER",permissionsText:"-R"}]
@@ -5668,6 +5671,29 @@ async function run(): Promise<void> {
     });
     try {
       await waitForUrl(`${deletionBase}/healthz`);
+      const readDeletionColumns = async (key:string) => (await gristApi(gristBaseUrl,key,
+        `${docPath}/tables/_grist_Tables_column/records?hidden=true&limit=5000`) as MetaRecords).records;
+      const beforeColumns = await readDeletionColumns(apiKey);
+      const targetColumns = beforeColumns.filter(r=>r.fields.parentId===deletionTarget.id&&
+        (r.fields.colId==="RemoveA"||r.fields.colId==="RemoveB"));
+      const hiddenColumn = beforeColumns.find(r=>r.fields.parentId===deletionControl.id&&r.fields.colId==="Name");
+      const preservedName = beforeColumns.find(r=>r.fields.parentId===deletionTarget.id&&r.fields.colId==="Name");
+      assert(targetColumns.length===2&&hiddenColumn&&preservedName,"native_delete_columns_fixture");
+      const restrictedColumns = await readDeletionColumns(schemaEditorKey);
+      assert(restrictedColumns.some(r=>r.id===hiddenColumn.id&&r.fields.parentId===0&&r.fields.colId==="")&&
+        targetColumns.every(target=>restrictedColumns.some(r=>r.id===target.id&&
+          r.fields.parentId===deletionTarget.id&&r.fields.colId===target.fields.colId)),
+        "native_delete_columns_censored_ref_not_retained");
+      const columnsResult = resultJson(await callTool(deletionBase,"grist_change_structure",{
+        action:"delete_columns",documentId,tableId:deletionTable,columnIds:["RemoveA","RemoveB"]
+      }),"native_delete_columns_restricted_editor");
+      assert(isDeepStrictEqual(columnsResult,{tableId:deletionTable,columnIds:["RemoveA","RemoveB"],
+        deleted:true,persistedIdentityVerified:true}),"native_delete_columns_restricted_result");
+      const afterColumns = await readDeletionColumns(apiKey);
+      assert(targetColumns.every(target=>!afterColumns.some(r=>r.id===target.id||
+        (r.fields.parentId===deletionTarget.id&&r.fields.colId===target.fields.colId)))&&
+        afterColumns.some(r=>isDeepStrictEqual(r,hiddenColumn))&&
+        afterColumns.some(r=>isDeepStrictEqual(r,preservedName)),"native_delete_columns_control_or_target_mismatch");
       const result = resultJson(await callTool(deletionBase,"grist_change_structure",{
         action:"delete_table",documentId,tableId:deletionTable
       }),"native_delete_restricted_editor");

@@ -501,8 +501,17 @@ test("createTables counts tables and nested columns against one schema guardrail
 });
 
 test("deleteColumns requires explicit unique column IDs", async () => {
-  const { grist, observed } = service();
-  await grist.deleteColumns("doc", "People", ["OldA", "OldB"]);
+  const remaining = new Set(["OldA","OldB"]);
+  const { grist, observed } = service(1000,100,2,10,{
+    queryRecords:async(_doc:string,table:string)=>({records:table==="_grist_Tables"
+      ? [{id:1,fields:{tableId:"People"}}]
+      : [...remaining].map(name=>({id:name==="OldA"?2:3,fields:{colId:name,parentId:1}}))}),
+    deleteColumn:async(_doc:string,_table:string,columnId:string)=>{
+      observed.push({columnId});remaining.delete(columnId);return null;
+    }
+  });
+  assert.deepEqual(await grist.deleteColumns("doc", "People", ["OldA", "OldB"]),
+    {tableId:"People",columnIds:["OldA","OldB"],deleted:true,persistedIdentityVerified:true});
   assert.deepEqual(
     observed.map((entry: any) => entry.columnId),
     ["OldA", "OldB"]
@@ -927,6 +936,87 @@ test("native table deletion verifies absence of both identities without treating
         return true;
       });
       assert.equal(writes,1);assert.equal(reads,scenario==="write_http"?2:3);
+    }
+  }
+});
+
+
+test("sequential column deletion preserves verified prefix, acknowledged batch and unattempted suffix",async()=>{
+  for (const scenario of ["success","missing","stale","censored_first","censored_second",
+    "rename","replacement","parent_changed","read_failure","uncertain","preflight_after_first",
+    "cascade","saturated","malformed","duplicate"] as const) {
+    const ids=["A","B","C"];
+    const row=(id:number,colId:string,parentId=1)=>({id,fields:{colId,parentId}});
+    const columns=[row(10,"A"),row(11,"B"),row(12,"C"),row(13,""),row(14,"Other",2)];
+    columns[3]=row(13,"",0);
+    let remaining=[...columns], snapshots=0;
+    const writes:string[]=[];
+    const {grist}=service(8,100,2,20,{
+      queryRecords:async(doc:string,table:string,options:unknown)=>{
+        assert.equal(doc,"doc");assert.deepEqual(options,{limit:8,hidden:true});
+        if(table==="_grist_Tables")return {records:[
+          {id:scenario==="parent_changed"&&writes.length?3:1,fields:{tableId:"People"}},
+          {id:2,fields:{tableId:"Other"}}
+        ]};
+        assert.equal(table,"_grist_Tables_column");snapshots++;
+        if(scenario==="missing")return {records:remaining.filter(r=>r.id!==12)};
+        if(scenario==="stale"&&snapshots===2)return {records:remaining.map(r=>r.id===10?row(20,"A"):r)};
+        if(scenario==="preflight_after_first"&&snapshots===4)
+          return {records:remaining.map(r=>r.id===11?row(20,"B"):r)};
+        if(scenario==="read_failure"&&writes.length===2)
+          throw new GristApiError("Read failed",503,"PRIVATE_DIAGNOSTIC");
+        if(scenario==="saturated"&&writes.length)
+          return {records:[...remaining,row(21,"X"),row(22,"Y"),row(23,"Z"),row(24,"W")]};
+        if(scenario==="malformed"&&writes.length)
+          return {records:[{id:13,fields:{colId:"",parentId:1}}]};
+        if(scenario==="duplicate"&&writes.length)return {records:[...remaining,remaining[0]]};
+        return {records:remaining};
+      },
+      deleteColumn:async(doc:string,table:string,id:string)=>{
+        assert.equal(doc,"doc");assert.equal(table,"People");writes.push(id);
+        const ref=10+ids.indexOf(id);
+        if(scenario==="uncertain"&&id==="B")
+          throw new GristApiError("Write failed",503,"PRIVATE_DIAGNOSTIC","UNCERTAIN");
+        if((scenario==="censored_first"&&id==="A")||(scenario==="censored_second"&&id==="B"))
+          remaining=remaining.map(r=>r.id===ref?row(ref,"",0):r);
+        else if(scenario==="rename"&&id==="A")remaining=remaining.map(r=>r.id===ref?row(ref,"Renamed"):r);
+        else if(scenario==="replacement"&&id==="A")remaining=remaining.map(r=>r.id===ref?row(99,"A"):r);
+        else remaining=remaining.filter(r=>r.id!==ref&&!(scenario==="cascade"&&id==="A"&&r.id===11));
+        return null;
+      }
+    });
+    const operation=grist.deleteColumns("doc","People",ids);
+    if(scenario==="success"){
+      assert.deepEqual(await operation,{tableId:"People",columnIds:ids,deleted:true,persistedIdentityVerified:true});
+      assert.deepEqual(writes,ids);assert.equal(snapshots,7);
+    }else if(scenario==="missing"||scenario==="stale"){
+      await assert.rejects(operation);assert.deepEqual(writes,[]);
+    }else{
+      await assert.rejects(operation,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        const afterFirst=["censored_second","read_failure","uncertain","preflight_after_first","cascade"].includes(scenario);
+        const beforeDispatch=scenario==="preflight_after_first"||scenario==="cascade";
+        const prefix=afterFirst?1:0;
+        assert.equal(body.operation,"deleteColumns");
+        assert.equal(body.completedItems,prefix);assert.equal(body.completedBatches,prefix);
+        assert.deepEqual(body.confirmedEffects,prefix?[{columnIds:["A"]}]:[]);
+        assert.equal(body.remainingItems,2-prefix);assert.equal(body.remainingBatches,2-prefix);
+        assert.equal(body.retryWholeOperation,false);
+        if(scenario==="uncertain"){
+          assert.equal(body.effectState,"UNCERTAIN");assert.equal(body.uncertainBatch,2);
+          assert.equal(body.status,503);
+        }else if(beforeDispatch){
+          assert.equal(body.effectState,"PARTIALLY_APPLIED");assert.equal(body.failedBatch,2);
+        }else{
+          assert.equal(body.code,"write_verification_failed");assert.equal(body.effectState,"APPLIED");
+          assert.equal(body.acknowledgedBatch,prefix+1);assert.equal(body.acknowledgedItems,1);
+          assert.equal(body.postconditionVerified,false);assert.equal(body.status,undefined);
+          assert.equal(body.failedBatch,undefined);assert.equal(body.uncertainBatch,undefined);
+        }
+        assert.doesNotMatch(JSON.stringify(body),/PRIVATE_DIAGNOSTIC/);
+        return true;
+      });
+      assert.deepEqual(writes,["censored_second","read_failure","uncertain"].includes(scenario)?["A","B"]:["A"]);
     }
   }
 });
