@@ -4,9 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize stable native identity reconciliation and acknowledged write
-  evidence to explicit column renames. Verify fresh pre-state and persisted
-  resulting identity, without predicting dependent formula or ACL effects.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -1726,7 +1726,14 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   mappings, never URL/plugin identity or arbitrary widget-owned options.
 
 Schema inputs accept only supported table/column metadata. Relation display uses only semantic `visibleColumnId`; native `visibleCol`, `displayCol` and helper references are never writable model inputs. Rename results report
-the actual native resulting column ID. Table/column PATCH results retain the
+the actual native resulting column ID. Explicit column rename verifies the
+existing source identity and a fresh bounded identity snapshot before dispatch,
+then correlates the acknowledged ID with the same native column reference and
+preserved pre-existing neighboring IDs. Success adds
+`persistedIdentityVerified:true`. Acknowledged but unverifiable results are
+APPLIED with no verified postcondition; no blind replay. This checks identity,
+not dependent formulas, ACL rewriting, rendering or atomic compare-and-swap.
+Table/column PATCH results retain the
 requested `targetTableIds`/`targetColumnIds` and add `updatedTables`/`updatedColumns`
 mapping each target to its re-read native stable ID. Grist may canonicalize table
 names or rename a column with its label. Gia correlates private metadata identities

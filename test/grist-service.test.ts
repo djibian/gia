@@ -431,9 +431,14 @@ test("delete requires unique positive IDs and batches them", async () => {
 });
 
 test("renameColumn and deleteTable emit only fixed targeted Grist actions", async () => {
-  const { grist, observed } = service();
+  let reads=0;
+  const { grist, observed } = service(1000,100,2,10,{
+    listColumns:async()=>({columns:[{id:++reads<=2?"FullName":"Name",fields:{colRef:4}}]})
+  });
 
-  await grist.renameColumn("doc", "People", "FullName", "Name");
+  assert.deepEqual(await grist.renameColumn("doc", "People", "FullName", "Name"),
+    {tableId:"People",oldColumnId:"FullName",newColumnId:"Name",renamed:true,persistedIdentityVerified:true});
+  assert.equal(reads,3);
   await grist.deleteTable("doc", "OldTable");
 
   assert.deepEqual(observed, [
@@ -823,5 +828,44 @@ test("configured-column creation retains exact acknowledged IDs without misclass
       return true;
     });
     assert.equal(writes,1);assert.equal(reads,scenario==="write_http"||scenario==="wrong_ack"?2:3);
+  }
+});
+
+
+test("native rename correlates stable identity, preserves neighbors and distinguishes acknowledged readback failure",async()=>{
+  for(const scenario of ["canonical","stale","missing","wrong_ref","neighbor","wrong_ack","postread","write_http"] as const) {
+    let reads=0,writes=0;
+    const cols=(id:string,ref=4,neighbor=5)=>({columns:[{id,fields:{colRef:ref}},{id:"Existing",fields:{colRef:neighbor}}]});
+    const {grist}=service(1000,100,2,20,{
+      listColumns:async()=>{
+        reads++;
+        if(scenario==="missing")return cols("Different");
+        if(!writes)return cols("Old",scenario==="stale"&&reads===2?9:4);
+        if(scenario==="postread")throw new GristApiError("Read failed",503,"PRIVATE_DIAGNOSTIC");
+        return cols("Canonical",scenario==="wrong_ref"?9:4,scenario==="neighbor"?8:5);
+      },
+      applyUserActions:async()=>{
+        writes++;
+        if(scenario==="write_http")throw new GristApiError("Write failed",503,"PRIVATE_DIAGNOSTIC","UNCERTAIN");
+        return {retValues:[scenario==="wrong_ack"?"Other":"Canonical"]};
+      }
+    });
+    const request=grist.renameColumn("doc","Items","Old","Requested");
+    if(scenario==="canonical"){
+      assert.deepEqual(await request,{tableId:"Items",oldColumnId:"Old",newColumnId:"Canonical",renamed:true,persistedIdentityVerified:true});
+      assert.equal(reads,3);assert.equal(writes,1);
+    }else if(scenario==="stale"||scenario==="missing"){
+      await assert.rejects(request);assert.equal(writes,0);
+    }else {
+      await assert.rejects(request,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.effectState,scenario==="write_http"?"UNCERTAIN":"APPLIED");
+        if(scenario==="write_http")assert.equal(body.status,503);
+        else {assert.equal(body.operation,"rename_column");assert.equal(body.status,undefined);}
+        assert.doesNotMatch(JSON.stringify(body),/PRIVATE_DIAGNOSTIC/);
+        return true;
+      });
+      assert.equal(writes,1);
+    }
   }
 });
