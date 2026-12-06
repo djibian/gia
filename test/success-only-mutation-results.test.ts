@@ -9,7 +9,17 @@ import { errorResult } from "../src/mcp/results.js";
 function service(overrides: Record<string, unknown> = {}) {
   const observed: Array<{ action: string; payload: unknown }> = [];
   let nextRecordId = 100;
+  const deletableColumns = new Map([[21, "OldA"], [22, "OldB"]]);
   const client = {
+    queryRecords: async (_documentId: string, tableId: string) => {
+      if (tableId === "_grist_Tables") return {
+        records: [{ id: 1, fields: { tableId: "People" } }]
+      };
+      assert.equal(tableId, "_grist_Tables_column");
+      return { records: [...deletableColumns].map(([id, colId]) => ({
+        id, fields: { parentId: 1, colId }
+      })) };
+    },
     listTables: async () => ({ tables: ["People", "Places", "Again"].map((id, index) => ({ id, fields: { tableRef: index + 1 } })) }),
     listColumns: async () => ({ columns: ["Name", "Age", "Again"].map((id, index) => ({ id, fields: { colRef: index + 11 } })) }),
     updateTables: async (_documentId: string, tables: unknown) => {
@@ -22,6 +32,9 @@ function service(overrides: Record<string, unknown> = {}) {
     },
     deleteColumn: async (_documentId: string, _tableId: string, columnId: string) => {
       observed.push({ action: "deleteColumn", payload: columnId });
+      const ref = [...deletableColumns].find(([, id]) => id === columnId)?.[0];
+      assert.notEqual(ref, undefined);
+      deletableColumns.delete(ref!);
       return { engineActionNum: 43, internal: "do-not-expose" };
     },
     updateRecords: async (_documentId: string, _tableId: string, records: unknown[]) => {
@@ -88,7 +101,8 @@ test("success-only record and schema mutations return bounded semantic acknowled
     {
       tableId: "People",
       columnIds: ["OldA", "OldB"],
-      deleted: true
+      deleted: true,
+      persistedIdentityVerified: true
     }
   );
 
@@ -114,6 +128,10 @@ test("success-only record and schema mutations return bounded semantic acknowled
     }
   );
 
+  assert.deepEqual(
+    observed.filter((entry) => entry.action === "deleteColumn").map((entry) => entry.payload),
+    ["OldA", "OldB"]
+  );
   assert.deepEqual(
     observed.filter((entry) => entry.action === "updateRecords").map((entry) => entry.payload),
     [
