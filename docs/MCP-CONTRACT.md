@@ -837,7 +837,7 @@ Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
 persisted observed references, not effective rendering, filtering, custom-code
 dependencies or mutation effects, are claimed. No raw native refs, filter values,
 titles, or private configuration are returned. The strict mutation snapshot
-remains unchanged. Field-local display, effective formula reads, raw-row and field-local styles,
+remains unchanged. Field-local display, effective formula reads, field-local styles,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 
@@ -891,9 +891,16 @@ hint even when the paired style is opaque. Missing, ambiguous or saturated
 native column metadata, invalid helpers or unsupported style slots mark
 the domain incomplete. The same 20 inspected rule slots per owner, formula
 and independent aggregate scan limits and 100-output cap apply; no private
-helper identity, formula, style or literal is returned. Raw-row and separate
-field-local styles remain outside this domain. No rendering, native dependency
-completeness or mutation effect is claimed.
+helper identity, formula, style or literal is returned. The independent
+`rawRowStyleLexical` domain uses the same advisory matcher, helper validation
+and bounds for ordinary raw-row owners. Native table identity and its unique
+`rawViewSectionRef` must resolve to the matching raw section (parent zero),
+never a navigable widget. The public owner is the table, with zero-based
+`ruleIndex` and lexical role; no raw section or helper ID is emitted.
+Unavailable, ambiguous or saturated table, column or section inventories
+mark this domain incomplete independently of common styles and navigable UI.
+Separate field-local styles remain outside these domains. No rendering,
+native dependency completeness or mutation effect is claimed.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.

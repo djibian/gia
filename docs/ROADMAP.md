@@ -4,9 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize advisory incoming style references to native raw-row owners using
-  verified table/raw-section provenance and the shared lexical/helper projection.
-  Keep raw-row evidence independent of navigable widgets and other domains.
+No selected unfinished work.
 
 ## Deferred work
 

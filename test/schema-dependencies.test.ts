@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectColumnDependencies } from "../src/grist/schemaDependencies.js";
+import { inspectColumnDependencies, inspectRawRowStyleDependencies } from "../src/grist/schemaDependencies.js";
 
 const col=(id:string,colRef:number,fields:Record<string,unknown>={})=>({id,fields:{
   colRef,type:"Text",isFormula:false,formula:"",visibleCol:0,reverseCol:0,summarySourceCol:0,...fields}});
@@ -258,4 +258,43 @@ test("common style lexical formula size cap marks truncation without hiding inde
       role:"same_table"}],incomplete:true,truncated:true});
   assert.deepEqual(read([100],helper(100,"$Name"+" ".repeat(4096),2)),{
     basis:"advisory_lexical",completeNativeDependencies:false,references:[],incomplete:true,truncated:false});
+});
+
+
+test("raw row style lexical observation uses unique native raw owner and row helper provenance",()=>{
+  const visible={tables:[
+    table("Items",1,[col("Name",10),col("Parent",11,{type:"Ref:Parents"})]),
+    table("Parents",2,[col("Name",20)])
+  ]};
+  const tables={records:[
+    {id:1,fields:{tableId:"Items",rawViewSectionRef:51}},
+    {id:2,fields:{tableId:"Parents",rawViewSectionRef:52}}
+  ]};
+  const columns={records:[
+    {id:101,fields:{parentId:1,colId:"gristHelper_RowConditionalRule",type:"Any",isFormula:true,formula:"$Name != ''"}},
+    {id:102,fields:{parentId:1,colId:"gristHelper_RowConditionalRule2",type:"Any",isFormula:true,formula:"$Parent.Name != ''"}},
+    {id:103,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Name"}},
+    {id:104,fields:{parentId:2,colId:"gristHelper_RowConditionalRule3",type:"Any",isFormula:true,formula:"$Name"}}
+  ]};
+  const sections={records:[
+    {id:51,fields:{tableRef:1,parentId:0,rules:["L",101,102,103,104],options:JSON.stringify({rulesOptions:[{fontBold:true},{unknown:"PRIVATE"},{fontBold:true},{fontBold:true}]})}},
+    {id:52,fields:{tableRef:2,parentId:0,rules:null,options:""}},
+    {id:53,fields:{tableRef:1,parentId:9,rules:["L",101],options:JSON.stringify({rulesOptions:[{fontBold:true}]})}}
+  ]};
+  const read=(tableId:string,tableRows:unknown=tables,sectionRows:unknown=sections,limit=5000)=>
+    inspectRawRowStyleDependencies(visible,tableRows,columns,sectionRows,limit,tableId,"Name");
+  assert.deepEqual(read("Items"),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[{tableId:"Items",ruleIndex:0,role:"same_table"}],incomplete:true,truncated:false});
+  assert.deepEqual(read("Parents").references,[{tableId:"Items",ruleIndex:1,role:"one_hop",viaColumnId:"Parent"}]);
+  assert.doesNotMatch(JSON.stringify(read("Parents")),/PRIVATE|gristHelper|\$Parent|fontBold/);
+  const wrong={records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:53}},tables.records[1]!]};
+  assert.deepEqual(read("Items",wrong).references,[]);
+  assert.equal(read("Items",wrong).incomplete,true);
+  const duplicate={records:[...tables.records,{id:3,fields:{tableId:"Other",rawViewSectionRef:51}}]};
+  assert.deepEqual(read("Items",duplicate).references,[]);
+  assert.equal(read("Items",duplicate).incomplete,true);
+  const missing=inspectRawRowStyleDependencies(visible,undefined,columns,sections,5000,"Items","Name");
+  assert.equal(missing.incomplete,true);
+  assert.equal(read("Items",tables,sections,4).truncated,true);
+  assert.equal(read("Items",tables,sections,4).incomplete,true);
 });

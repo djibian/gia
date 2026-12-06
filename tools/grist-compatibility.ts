@@ -4661,6 +4661,15 @@ async function run(): Promise<void> {
     };
     assert(rowAdded.changed && rowAdded.persistedStyleVerified &&
       rowAdded.styleRuleCount === 1, "native_row_style_create_unverified");
+    const rawIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Qty"
+    }),"native_incoming_raw_style") as {rawRowStyleLexical:{basis:string;references:unknown[];completeNativeDependencies:boolean}};
+    assert(rawIncoming.rawRowStyleLexical.basis==="advisory_lexical"&&
+      rawIncoming.rawRowStyleLexical.completeNativeDependencies===false&&
+      rawIncoming.rawRowStyleLexical.references.some(ref=>isDeepStrictEqual(ref,{
+        tableId:TABLE_ID,ruleIndex:0,role:"same_table"
+      }))&&!JSON.stringify(rawIncoming.rawRowStyleLexical).includes("$Qty"),
+      "native_incoming_raw_style_wrong");
     const [rowTables,rowSections,rowColumns] = await Promise.all(
       ["_grist_Tables","_grist_Views_section","_grist_Tables_column"].map(
         async table => await gristApi(gristBaseUrl, apiKey,
