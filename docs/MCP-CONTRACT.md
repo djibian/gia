@@ -1747,6 +1747,26 @@ verified postcondition; no blind replay. No new Owner requirement or model-facin
 metadata access is introduced. Native summary and UI cascades are possible;
 this verifies only target identity absence, not preservation of dependents,
 effective authorization, or atomic compare-and-swap.
+Explicit `delete_columns` uses the same bounded internal identity reader for
+both native table and column metadata, retaining censored column record IDs
+with blank names and zero parents. Both reads obey the same independent cap.
+Before any dispatch it resolves the visible parent table and all requested
+column IDs uniquely. Each sequential native DELETE requires a fresh matching
+snapshot and the original target identity; after acknowledgement it verifies
+the same parent identity and absence of the requested column's original ref
+and table-local name, including prior verified targets. Success adds
+`persistedIdentityVerified:true`. A pre-dispatch failure after earlier batches
+preserves the verified prefix in the existing partial-write result; its failed
+batch was not dispatched. Native dispatch uncertainty retains the existing
+uncertain-write result. If acknowledgement is followed by failed verification,
+`write_verification_failed` with `effectState:"APPLIED"` describes that
+acknowledged batch, not the entire request; `completedBatches`,
+`completedItems` and `confirmedEffects` describe the previously verified
+prefix, `acknowledgedBatch` (one-based) and `acknowledgedItems` identify
+the acknowledged but unverified batch, and `remainingBatches` /
+`remainingItems` count the unattempted suffix. No blind replay or private
+refs. These observations do not establish preservation of dependent state,
+atomicity, or effective authorization.
 Table/column PATCH results retain the
 requested `targetTableIds`/`targetColumnIds` and add `updatedTables`/`updatedColumns`
 mapping each target to its re-read native stable ID. Grist may canonicalize table

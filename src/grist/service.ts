@@ -89,7 +89,12 @@ export class SchemaWriteVerificationError extends Error {
     public readonly effectState: "APPLIED" | "UNCERTAIN",
     message: string,
     nativeFailure?: unknown,
-    public readonly confirmedResults?: readonly {columns: readonly {id:string}[]}[]
+    public readonly confirmedResults?: readonly {columns: readonly {id:string}[]}[],
+    public readonly batchProgress?: {
+      completedBatches: number; completedItems: number; confirmedEffects: unknown[];
+      acknowledgedBatch: number; acknowledgedItems: number;
+      remainingBatches: number; remainingItems: number;
+    }
   ) {
     super(
       `${message} The schema write may already have succeeded; do not retry the whole operation blindly.`
@@ -774,43 +779,49 @@ export class GristService {
     };
   }
 
+  /** Native censored rows retain their private record IDs even when public names
+   * and column parent IDs are blanked. A saturated read cannot prove absence. */
+  private async readDeletionIdentities(documentId: string, kind: "tables" | "columns") {
+    const limit = Math.min(this.options.maxReadRecords || 5001, 5001);
+    const records = jsonRecord(await this.client.queryRecords(
+      documentId, kind === "tables" ? "_grist_Tables" : "_grist_Tables_column",
+      { limit, hidden: true }
+    ))?.records;
+    if (!Array.isArray(records) || records.length >= limit)
+      throw new Error("Native schema identity metadata is unavailable or exceeds the verification bound.");
+    const byRef = new Map<number, {name: string; parentRef: number}>();
+    const names = new Set<string>();
+    for (const raw of records) {
+      const row = jsonRecord(raw);
+      const ref = row?.id;
+      const fields = jsonRecord(row?.fields);
+      const name = fields?.[kind === "tables" ? "tableId" : "colId"];
+      const parentRef = kind === "tables" ? 0 : fields?.parentId;
+      if (typeof ref !== "number" || !Number.isSafeInteger(ref) || ref < 1 ||
+          byRef.has(ref) || typeof name !== "string" ||
+          typeof parentRef !== "number" || !Number.isSafeInteger(parentRef) || parentRef < 0 ||
+          (kind === "columns" && (name === "") !== (parentRef === 0)) ||
+          (name !== "" && (!name.trim() || names.has(`${parentRef}:${name}`)))) {
+        throw new Error("Native schema identity metadata is incomplete or ambiguous.");
+      }
+      byRef.set(ref, {name, parentRef});
+      if (name !== "") names.add(`${parentRef}:${name}`);
+    }
+    return byRef;
+  }
+
   async deleteTable(documentIdOrUrl: string, tableId: string): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
-    // The public tables projection omits names censored by native ACLs. Read
-    // bounded raw table metadata instead: censored names are blank, but the
-    // original record identities remain present. Never expose them to the client.
-    const limit = Math.min(this.options.maxReadRecords || 5001, 5001);
-    const read = async () => {
-      const records = jsonRecord(await this.client.queryRecords(
-        documentId, "_grist_Tables", { limit, hidden: true }
-      ))?.records;
-      if (!Array.isArray(records) || records.length >= limit)
-        throw new Error("Native table identity metadata is unavailable or exceeds the verification bound.");
-      const byRef = new Map<number, string>();
-      const names = new Set<string>();
-      for (const raw of records) {
-        const row = jsonRecord(raw);
-        const ref = row?.id;
-        const name = jsonRecord(row?.fields)?.tableId;
-        if (typeof ref !== "number" || !Number.isSafeInteger(ref) || ref < 1 ||
-            byRef.has(ref) || typeof name !== "string" ||
-            (name !== "" && (!name.trim() || names.has(name)))) {
-          throw new Error("Native table identity metadata is incomplete or ambiguous.");
-        }
-        byRef.set(ref, name);
-        if (name !== "") names.add(name);
-      }
-      return byRef;
-    };
+    const read = () => this.readDeletionIdentities(documentId, "tables");
     const before = await read();
-    const target = [...before].find(([, name]) => name === tableId);
+    const target = [...before].find(([, identity]) => identity.name === tableId);
     if (!target || !isDeepStrictEqual(before, await read()))
       throw new Error("Native table identity is unavailable or changed before deletion; reconcile first.");
     await this.client.applyUserActions(documentId, [["RemoveTable", tableId]]);
     try {
       const after = await read();
-      if (after.has(target[0]) || [...after.values()].includes(tableId))
+      if (after.has(target[0]) || [...after.values()].some(identity => identity.name === tableId))
         throw new Error("Native table identity still present.");
     } catch {
       throw new SchemaWriteVerificationError("delete_table", "APPLIED",
@@ -1167,15 +1178,52 @@ export class GristService {
     this.assertUniqueStrings(columnIds, "Column IDs");
     for (const columnId of columnIds) this.assertIdentifier(columnId, "Column ID");
 
+    const read = async () => ({
+      tables: await this.readDeletionIdentities(documentId, "tables"),
+      columns: await this.readDeletionIdentities(documentId, "columns")
+    });
+    let before = await read();
+    const tableRef = [...before.tables].find(([, value]) => value.name === tableId)?.[0];
+    if (tableRef === undefined) throw new Error("Native table identity is unavailable.");
+    const targetRefs = new Map<string, number>();
+    for (const id of columnIds) {
+      const ref = [...before.columns].find(([, value]) =>
+        value.parentRef === tableRef && value.name === id)?.[0];
+      if (ref === undefined) throw new Error("Native column identity is unavailable.");
+      targetRefs.set(id, ref);
+    }
+    const verified: string[] = [];
     await this.executeBatches(
       "deleteColumns",
       columnIds.map((columnId) => [columnId]),
       async (batch) => {
-        await this.client.deleteColumn(documentId, tableId, batch[0]!);
-        return { columnIds: [batch[0]!] };
+        const id = batch[0]!;
+        const ref = targetRefs.get(id)!;
+        const identity = before.columns.get(ref);
+        if (before.tables.get(tableRef)?.name !== tableId ||
+            identity?.parentRef !== tableRef || identity.name !== id ||
+            !isDeepStrictEqual(before, await read())) {
+          throw new Error("Native schema identities changed before column deletion; reconcile first.");
+        }
+        await this.client.deleteColumn(documentId, tableId, id);
+        try {
+          const after = await read();
+          if (after.tables.get(tableRef)?.name !== tableId ||
+              [...verified, id].some(columnId => after.columns.has(targetRefs.get(columnId)!) ||
+                [...after.columns.values()].some(value => value.parentRef === tableRef &&
+                  value.name === columnId))) {
+            throw new Error("Native column deletion identity mismatch.");
+          }
+          before = after;
+          verified.push(id);
+        } catch {
+          throw new SchemaWriteVerificationError("deleteColumns", "APPLIED",
+            "The acknowledged native column deletion identity could not be verified.");
+        }
+        return { columnIds: [id] };
       }
     );
-    return { tableId, columnIds, deleted: true };
+    return { tableId, columnIds, deleted: true, persistedIdentityVerified: true };
   }
 
   async queryRecords(
@@ -1270,6 +1318,16 @@ export class GristService {
       } catch (error) {
         const remainingBatches = batches.length - index - 1;
         const remainingItems = countRemainingItems(batches, index);
+        if (error instanceof SchemaWriteVerificationError && error.effectState === "APPLIED") {
+          // A native acknowledgement followed by failed verification is neither
+          // an uncertain dispatch nor an unattempted/failed native batch.
+          throw new SchemaWriteVerificationError(operation, "APPLIED",
+            "The acknowledged native batch could not be verified.", undefined, undefined, {
+              completedBatches: index, completedItems, confirmedEffects: [...results],
+              acknowledgedBatch: index + 1, acknowledgedItems: batch.length,
+              remainingBatches, remainingItems
+            });
+        }
         if (isUncertainGristEffect(error)) {
           throw new UncertainWriteError(
             operation,

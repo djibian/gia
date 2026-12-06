@@ -92,7 +92,9 @@ reuses stable schema identity reconciliation, fresh preflight and acknowledged
 write evidence without predicting dependent mutation effects. Explicit native
 table deletion verifies original identity absence through bounded native
 metadata that distinguishes ACL-censored names from absent records, without
-claiming preservation of native cascades.
+claiming preservation of native cascades. Sequential explicit column deletion
+reuses that internal identity observation and preserves verified-prefix,
+acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded
