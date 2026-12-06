@@ -225,6 +225,25 @@ test("local conditional style lexical evidence shares field ownership and exclud
   const malformed={...input,fields:{records:[...fields.records,field(1,106,10)]}};
   assert.deepEqual(inspect("Items","Label",malformed).fieldStyleLexical.references,[]);
   assert.equal(inspect("Items","Label",malformed).fieldStyleLexical.incomplete,true);
+  // A distinct record envelope with an unresolved endpoint can compete
+  // with an otherwise valid field; duplicate-ID rejection alone is insufficient.
+  for(const endpoint of [{parentId:null},{colRef:null},{parentId:undefined},{colRef:undefined}]) {
+    const unresolved={...input,fields:{records:[...fields.records,field(5,101,10,endpoint)]}};
+    const observed=inspect("Items","Label",unresolved);
+    assert.deepEqual(observed.fieldStyleLexical.references,[]);
+    assert.equal(observed.fieldStyleLexical.incomplete,true);
+    assert.equal(observed.fieldStyleLexical.truncated,false);
+    const baseline=inspect("Items","Label",input);
+    assert.deepEqual(observed.widgetFilter,baseline.widgetFilter);
+    assert.deepEqual(observed.widgetSort,baseline.widgetSort);
+    assert.deepEqual(observed.widgetSelectBy,baseline.widgetSelectBy);
+    assert.deepEqual(inspect("Parents","Name",unresolved).fieldStyleLexical.references,[]);
+  }
+  // An unrelated, fully identified but invalid field tuple cannot compete
+  // for the verified owner. Keep its lexical evidence, including opaque style neighbors.
+  const unrelated={...input,fields:{records:[...fields.records,field(5,102,10,{widgetOptions:"{}",rules:null})]}};
+  assert.deepEqual(inspect("Items","Label",unrelated).fieldStyleLexical.references,read("Items","Label").references);
+  assert.equal(inspect("Items","Label",unrelated).fieldStyleLexical.incomplete,true);
   const missing=inspect("Items","Label",{...input,nativeColumns:undefined});
   assert.equal(missing.fieldStyleLexical.incomplete,true);
   assert.deepEqual(missing.widgetFilter,inspect("Items","Label",input).widgetFilter);

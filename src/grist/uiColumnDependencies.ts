@@ -105,9 +105,13 @@ export function inspectUiColumnDependencies(
   const localFields = new Map<string,{owner:FieldIdentity;type:unknown;options:unknown;
     tableRef:number;columnRef:number;row:typeof fields.rows[number]}>();
   const seenFields = new Set<string>();
+  let unassignableFieldIdentity=false;
   for (const row of fields.rows) {
     const parent = row.fields.parentId, ref = row.fields.colRef;
     if (positive(parent) && bySection.get(parent)?.parentId === 0) continue;
+    // A censored/missing endpoint may alias any otherwise verified local
+    // owner. Distinct positive native endpoints cannot alias another pair.
+    if(!positive(parent)||!positive(ref)) unassignableFieldIdentity=true;
     const widget = positive(parent) ? byWidget.get(parent) : undefined;
     const owner = identity(widget);
     const column = positive(ref) ? columns.get(ref) : undefined;
@@ -142,7 +146,7 @@ export function inspectUiColumnDependencies(
     const rows=(input as {records?:unknown}|null)?.records;
     if(Array.isArray(rows)&&rows.length>=limit) styles.truncated=true;
   }
-  if(fields.incomplete||pages.incomplete||views.incomplete||sections.incomplete||
+  if(unassignableFieldIdentity||fields.incomplete||pages.incomplete||views.incomplete||sections.incomplete||
       context[NATIVE_UI_IDENTITIES]?.incomplete===true) styles.incomplete=true;
   else {
     try {

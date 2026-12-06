@@ -906,10 +906,13 @@ establishes owner table/column, page and widget IDs plus the zero-based rule
 index and lexical role. Inherited common styles (empty or null field options)
 are not duplicated; unexpected local rule pointers on inherited fields mark
 the domain incomplete. Unknown sources, competing field owners or missing,
-ambiguous or saturated metadata are incomplete. An incomplete native UI
-identity/field inventory is not used to establish local style owners; other
-domains remain independent. No rendering, native dependency completeness
-or mutation effect is claimed.
+ambiguous or saturated metadata are incomplete. An unavailable, malformed
+or saturated native UI identity/field inventory, or a field with an unresolved
+parent/column endpoint that could compete for an owner, suppresses local style
+references. Fully identified competing pairs are excluded without discarding
+unrelated verified owners. A protected style or helper alone does not erase
+other verified formula slots. Other domains remain independent. No rendering,
+native dependency completeness or mutation effect is claimed.
 
 For ordinary column calculations, use
 `grist_inspect(action="column_formula", documentId, tableId, columnId, includeDependencies?, recordIds?)`.
