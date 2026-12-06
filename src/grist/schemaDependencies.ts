@@ -80,7 +80,7 @@ type LexicalRole = {role:"same_table"} | {role:"one_hop";viaColumnId:string};
 type FormulaUsage = ColumnIdentity & {formulaKind:"calculated"|"trigger"} & LexicalRole;
 type StyleUsage = ColumnIdentity & {ruleIndex:number} & LexicalRole;
 
-function lexicalDomain<T>() {
+export function lexicalDomain<T>() {
   return {...domain<T & LexicalRole>(),basis:"advisory_lexical" as const,
     completeNativeDependencies:false as const};
 }
@@ -138,7 +138,7 @@ function incomingFormulaReferences(tables:ReturnType<typeof readVisibleSchema>,t
   return result;
 }
 
-function styleLexicalObserver<T extends {tableId:string}>(result:Domain<T & {ruleIndex:number} & LexicalRole>,
+export function styleLexicalObserver<T extends {tableId:string}>(result:Domain<T & {ruleIndex:number} & LexicalRole>,
   tables:ReturnType<typeof readVisibleSchema>,tableId:string,columnId:string) {
   const scan=lexicalScanner<T & {ruleIndex:number}>(result,tables,tableId,columnId);
   let exhausted=false;

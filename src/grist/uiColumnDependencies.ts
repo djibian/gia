@@ -1,15 +1,17 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./referenceRelation.js";
-import { domain, append, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands } from "./schemaDependencies.js";
+import { domain, append, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands, lexicalDomain, styleLexicalObserver } from "./schemaDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, records as readUiMetadataRecords, type GristPageWidget } from "./documentUi.js";
 import { normalizeChartConfig } from "./chartConfig.js";
 import { readCalendarColumnRoles } from "./calendarConfig.js";
+import { visitFieldStyleFormulas } from "./styleRules.js";
 
 type WidgetIdentity = {pageId: number; widgetId: number; tableId: string};
 type LinkUsage = WidgetIdentity & {endpoint: "source" | "target"; sourceWidgetId?: number};
 type ChartUsage = WidgetIdentity & {role: "x" | "series" | "split" | "label"};
 type CalendarUsage = WidgetIdentity & {role: "title" | "startDate" | "endDate" | "allDay" | "type"};
-type UiMetadata = {pages: unknown; views: unknown; sections: unknown; fields: unknown; filters: unknown};
+type UiMetadata = {pages: unknown; views: unknown; sections: unknown; fields: unknown; filters: unknown; nativeColumns?:unknown};
+type FieldIdentity=WidgetIdentity & {columnId:string};
 
 export function emptyUiColumnDependencies(incomplete = false) {
   const result = {
@@ -20,7 +22,8 @@ export function emptyUiColumnDependencies(incomplete = false) {
     chartRole: domain<ChartUsage>(),
     calendarRole: domain<CalendarUsage>(),
     customWidgetMapping: domain<WidgetIdentity>(),
-    fieldDropdownPredicate: dropdownOperandDomain<WidgetIdentity & {columnId:string}>()
+    fieldDropdownPredicate: dropdownOperandDomain<FieldIdentity>(),
+    fieldStyleLexical: lexicalDomain<FieldIdentity & {ruleIndex:number}>()
   };
   if (incomplete) for (const value of Object.values(result)) value.incomplete = true;
   return result;
@@ -99,31 +102,57 @@ export function inspectUiColumnDependencies(
   const local = result.fieldDropdownPredicate;
   if (fields.incomplete) local.incomplete = true;
   const ids = publicSchemaColumnIds(tables);
-  const localFields = new Map<string,{owner:WidgetIdentity & {columnId:string};type:unknown;options:unknown}>();
+  const localFields = new Map<string,{owner:FieldIdentity;type:unknown;options:unknown;
+    tableRef:number;columnRef:number;row:typeof fields.rows[number]}>();
   const seenFields = new Set<string>();
+  let unassignableFieldIdentity=false;
   for (const row of fields.rows) {
     const parent = row.fields.parentId, ref = row.fields.colRef;
     if (positive(parent) && bySection.get(parent)?.parentId === 0) continue;
+    // A censored/missing endpoint may alias any otherwise verified local
+    // owner. Distinct positive native endpoints cannot alias another pair.
+    if(!positive(parent)||!positive(ref)) unassignableFieldIdentity=true;
     const widget = positive(parent) ? byWidget.get(parent) : undefined;
     const owner = identity(widget);
     const column = positive(ref) ? columns.get(ref) : undefined;
     if (!owner || !widget || !column || column.tableRef !== widget.tableRef ||
         !publicId.test(column.columnId)) {
-      local.incomplete = true; continue;
+      local.incomplete = true; result.fieldStyleLexical.incomplete=true; continue;
     }
     const key = owner.widgetId+":"+ref;
     if (seenFields.has(key)) {
-      local.incomplete = true; localFields.delete(key); continue;
+      local.incomplete = true; result.fieldStyleLexical.incomplete=true; localFields.delete(key); continue;
     }
     seenFields.add(key);
-    if (row.fields.widgetOptions === "") continue; // native inheritance
     localFields.set(key,{owner:{...owner,columnId:column.columnId},
-      type:column.type,options:row.fields.widgetOptions});
+      type:column.type,options:row.fields.widgetOptions,tableRef:column.tableRef,
+      columnRef:ref as number,row});
   }
-  for (const field of [...localFields.values()].sort((a,b)=>
+  const orderedFields=[...localFields.values()].sort((a,b)=>
     a.owner.pageId-b.owner.pageId || a.owner.widgetId-b.owner.widgetId ||
-    a.owner.columnId.localeCompare(b.owner.columnId))) {
+    a.owner.columnId.localeCompare(b.owner.columnId));
+  for (const field of orderedFields) {
+    if(field.options==="") continue; // native inheritance
     appendDropdownOperands(local,ids,field.owner,field.type,field.options,tableId,columnId);
+  }
+
+  // Local style rules share the verified field identity inventory, but need
+  // strict native helper metadata. Never trust a field subset when an omitted
+  // row could compete for its identity. Other UI domains remain independent.
+  const styles=result.fieldStyleLexical;
+  const visit=styleLexicalObserver<FieldIdentity>(styles,tables,tableId,columnId);
+  const ordinary=new Set(tables.filter(t=>t.fields.summarySourceTable===0).map(t=>t.id));
+  for(const input of [metadata.pages,metadata.views,metadata.sections,metadata.fields,metadata.nativeColumns]) {
+    const rows=(input as {records?:unknown}|null)?.records;
+    if(Array.isArray(rows)&&rows.length>=limit) styles.truncated=true;
+  }
+  if(unassignableFieldIdentity||fields.incomplete||pages.incomplete||views.incomplete||sections.incomplete||
+      context[NATIVE_UI_IDENTITIES]?.incomplete===true) styles.incomplete=true;
+  else {
+    try {
+      if(visitFieldStyleFormulas(metadata.nativeColumns,limit,
+        orderedFields.filter(field=>ordinary.has(field.owner.tableId)),visit)) styles.incomplete=true;
+    } catch {styles.incomplete=true;}
   }
 
   // A field with no assignable parent could belong to any chart. A

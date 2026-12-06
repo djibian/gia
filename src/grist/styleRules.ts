@@ -469,13 +469,8 @@ function visitStyleOwner<T>(identity:T,owner:StyleOwner,
   return true;
 }
 
-/** Internal batched common-owner observation. Strict native inventory is shared
- * with the individual style inspector. Private helper identities stay internal. */
-export function visitCommonStyleFormulas(
-  nativeColumns: unknown, limit: number,
-  owners: Iterable<{tableId:string;columnId:string;tableRef:number;columnRef:number}>,
-  visit:StyleFormulaVisitor<{tableId:string;columnId:string}>
-): boolean {
+/** Verify public column identity against the same strict helper inventory. */
+function styleColumnInventory(nativeColumns:unknown,limit:number) {
   const columns = nativeRows(nativeColumns,"Column",Math.min(limit,5000));
   const byRef = new Map(columns.map(row=>[row.id,row]));
   const counts = new Map<string,number>();
@@ -485,16 +480,57 @@ export function visitCommonStyleFormulas(
     const key=JSON.stringify([parentId,colId]);
     counts.set(key,(counts.get(key)??0)+1);
   }
-  let incomplete=false;
-  for (const {tableId,columnId,tableRef,columnRef} of owners) {
+  const resolve=(tableRef:number,columnRef:number,columnId:string)=>{
     const row=byRef.get(columnRef);
-    if (!row || row.fields.parentId!==tableRef || row.fields.colId!==columnId ||
-        counts.get(JSON.stringify([tableRef,columnId]))!==1) {
-      incomplete=true; continue;
-    }
+    return row&&row.fields.parentId===tableRef&&row.fields.colId===columnId&&
+      counts.get(JSON.stringify([tableRef,columnId]))===1?row:undefined;
+  };
+  return {columns,byRef,resolve};
+}
+
+/** Internal batched common-owner observation. Private helper identities stay internal. */
+export function visitCommonStyleFormulas(
+  nativeColumns:unknown,limit:number,
+  owners:Iterable<{tableId:string;columnId:string;tableRef:number;columnRef:number}>,
+  visit:StyleFormulaVisitor<{tableId:string;columnId:string}>
+):boolean {
+  const {columns,byRef,resolve}=styleColumnInventory(nativeColumns,limit);
+  let incomplete=false;
+  for(const {tableId,columnId,tableRef,columnRef} of owners) {
+    const row=resolve(tableRef,columnRef,columnId);
+    if(!row) {incomplete=true;continue;}
     const owner:StyleOwner={ref:row.id,fields:row.fields,optionsKey:"widgetOptions",
       tableRef,helperName:CELL_HELPER,columns};
     if(!visitStyleOwner({tableId,columnId},owner,byRef,visit)) incomplete=true;
+  }
+  return incomplete;
+}
+
+/** The caller supplies unambiguous navigable field owners from the native UI
+ * inventory. Recheck the stable column against the strict helper inventory.
+ * Inherited common settings are not independent local definitions. */
+export function visitFieldStyleFormulas<T extends {tableId:string;columnId:string;widgetId:number}>(
+  nativeColumns:unknown,limit:number,
+  owners:Iterable<{owner:T;tableRef:number;columnRef:number;row:{id:number;fields:JsonRecord}}>,
+  visit:StyleFormulaVisitor<T>):boolean {
+  const {columns,byRef,resolve}=styleColumnInventory(nativeColumns,limit);
+  let incomplete=false;
+  for(const {owner,tableRef,columnRef,row} of owners) {
+    if(!resolve(tableRef,columnRef,owner.columnId)||row.fields.parentId!==owner.widgetId||
+        row.fields.colRef!==columnRef) {incomplete=true;continue;}
+    const source=fieldPresentationSource(row.fields.widgetOptions);
+    if(source==="column") {
+      // Unexpected independent helper pointers in inherited settings are not
+      // evidence of an active local rule; flag rather than attribute them.
+      const rules=row.fields.rules;
+      if(rules!==null&&!(Array.isArray(rules)&&rules.length===1&&rules[0]==="L"))
+        incomplete=true;
+      continue;
+    }
+    if(source!=="field") {incomplete=true;continue;}
+    const local:StyleOwner={ref:row.id,fields:row.fields,optionsKey:"widgetOptions",
+      tableRef,helperName:CELL_HELPER,columns};
+    if(!visitStyleOwner(owner,local,byRef,visit)) incomplete=true;
   }
   return incomplete;
 }

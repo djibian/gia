@@ -837,7 +837,7 @@ Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
 persisted observed references, not effective rendering, filtering, custom-code
 dependencies or mutation effects, are claimed. No raw native refs, filter values,
 titles, or private configuration are returned. The strict mutation snapshot
-remains unchanged. Field-local display, effective formula reads, field-local styles,
+remains unchanged. Field-local display, effective formula reads,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 
@@ -899,7 +899,19 @@ never a navigable widget. The public owner is the table, with zero-based
 `ruleIndex` and lexical role; no raw section or helper ID is emitted.
 Unavailable, ambiguous or saturated table, column or section inventories
 mark this domain incomplete independently of common styles and navigable UI.
-Separate field-local styles remain outside these domains. No rendering,
+The independent `fieldStyleLexical` domain covers separate styles of
+navigable ordinary widget fields. The same verified public field ownership
+used for local dropdown inspection and strict native column/helper inventory
+establishes owner table/column, page and widget IDs plus the zero-based rule
+index and lexical role. Inherited common styles (empty or null field options)
+are not duplicated; unexpected local rule pointers on inherited fields mark
+the domain incomplete. Unknown sources, competing field owners or missing,
+ambiguous or saturated metadata are incomplete. An unavailable, malformed
+or saturated native UI identity/field inventory, or a field with an unresolved
+parent/column endpoint that could compete for an owner, suppresses local style
+references. Fully identified competing pairs are excluded without discarding
+unrelated verified owners. A protected style or helper alone does not erase
+other verified formula slots. Other domains remain independent. No rendering,
 native dependency completeness or mutation effect is claimed.
 
 For ordinary column calculations, use
