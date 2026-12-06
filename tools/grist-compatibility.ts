@@ -3211,6 +3211,29 @@ async function run(): Promise<void> {
         tableId:"CompatFormula",columnId:"Echo",formulaKind:"calculated",role:"same_table"
       })),"native_incoming_formula_lexical_wrong");
 
+    // Compose the observed incoming lexical hint with a native rename, then
+    // verify the resulting identity and native rewritten formula independently.
+    const renameRead=async()=>gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(emptyDocumentId)}/tables/CompatFormula/columns?hidden=true`) as Promise<{
+        columns:Array<{id:string;fields:{colRef:number;formula:string}}>
+      }>;
+    const renameBefore=await renameRead();
+    const baseRef=renameBefore.columns.find(c=>c.id==="Base")?.fields.colRef;
+    assert(typeof baseRef==="number","native_rename_base_ref_missing");
+    const rename=async(oldColumnId:string,newColumnId:string)=>resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+      action:"rename_column",documentId:emptyDocumentId,tableId:"CompatFormula",oldColumnId,newColumnId
+    }),"native_verified_rename");
+    const renamed=await rename("Base","RenamedBase");
+    const renameAfter=await renameRead();
+    assert(renamed.persistedIdentityVerified===true&&renamed.newColumnId==="RenamedBase"&&
+      renameAfter.columns.find(c=>c.id==="RenamedBase")?.fields.colRef===baseRef&&
+      renameAfter.columns.find(c=>c.id==="Echo")?.fields.formula==="$RenamedBase",
+      "native_verified_rename_wrong");
+    const restoredRename=await rename("RenamedBase","Base");
+    assert(restoredRename.persistedIdentityVerified===true&&
+      (await renameRead()).columns.find(c=>c.id==="Echo")?.fields.formula==="$Base",
+      "native_verified_rename_restore_wrong");
+
     // Native errors are qualified through the ordinary formula observation, not a simulator.
     const echoFormula = {action:"replace_column_formula",documentId:emptyDocumentId,
       tableId:"CompatFormula",columnId:"Echo"};

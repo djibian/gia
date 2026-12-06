@@ -87,7 +87,9 @@ with explicit text/AST agreement, plus advisory incoming same-table and one-hop
 ordinary formula and common column, raw-row or independent widget-field
 conditional-style references through the
 existing lexical tokenizer and verified style-helper observation. Independent incomplete domains do not hide
-known references or relax mutation requirements.
+known references or relax mutation requirements. Explicit native column rename
+reuses stable schema identity reconciliation, fresh preflight and acknowledged
+write evidence without predicting dependent mutation effects.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded

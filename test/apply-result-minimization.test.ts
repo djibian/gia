@@ -3,11 +3,18 @@ import test from "node:test";
 
 import type { AccessPolicy } from "../src/grist/accessPolicy.js";
 import type { GristClient } from "../src/grist/client.js";
-import { GristService } from "../src/grist/service.js";
+import { GristService, SchemaWriteVerificationError } from "../src/grist/service.js";
 
 function harness() {
   const observed: unknown[] = [];
+  let reads = 0;
   const client = {
+    listColumns: async () => ({
+      columns: [
+        { id: ++reads <= 2 ? "FullName" : "Name_2", fields: { colRef: 4 } },
+        { id: "Name", fields: { colRef: 5 } }
+      ]
+    }),
     applyUserActions: async (documentId: string, actions: unknown) => {
       observed.push({ documentId, actions });
       return {
@@ -28,12 +35,13 @@ function harness() {
       writeBatchRecords: 20,
       maxSchemaItems: 100
     }),
-    observed
+    observed,
+    readCount: () => reads
   };
 }
 
 test("rename_column returns the native resulting stable identifier", async () => {
-  const { grist, observed } = harness();
+  const { grist, observed, readCount } = harness();
 
   assert.deepEqual(
     await grist.renameColumn("doc-1", "People", "FullName", "Name"),
@@ -41,9 +49,11 @@ test("rename_column returns the native resulting stable identifier", async () =>
       tableId: "People",
       oldColumnId: "FullName",
       newColumnId: "Name_2",
-      renamed: true
+      renamed: true,
+      persistedIdentityVerified: true
     }
   );
+  assert.equal(readCount(), 3);
   assert.deepEqual(observed, [
     {
       documentId: "doc-1",
@@ -54,7 +64,12 @@ test("rename_column returns the native resulting stable identifier", async () =>
 
 test("rename_column fails with no-retry verification semantics when native result identity is unusable", async () => {
   const observed: unknown[] = [];
+  let reads = 0;
   const client = {
+    listColumns: async () => {
+      reads++;
+      return { columns: [{ id: "FullName", fields: { colRef: 4 } }] };
+    },
     applyUserActions: async (documentId: string, actions: unknown) => {
       observed.push({ documentId, actions });
       return { actionNum: 1, retValues: [null] };
@@ -72,9 +87,19 @@ test("rename_column fails with no-retry verification semantics when native resul
 
   await assert.rejects(
     () => grist.renameColumn("doc-1", "People", "FullName", "Name"),
-    /may already have succeeded.*do not retry/i
+    (error: unknown) => {
+      assert(error instanceof SchemaWriteVerificationError);
+      assert.equal(error.effectState, "APPLIED");
+      assert.equal(error.operation, "rename_column");
+      assert.match(error.message, /may already have succeeded.*do not retry/i);
+      return true;
+    }
   );
-  assert.equal(observed.length, 1);
+  assert.equal(reads, 2);
+  assert.deepEqual(observed, [{
+    documentId: "doc-1",
+    actions: [["RenameColumn", "People", "FullName", "Name"]]
+  }]);
 });
 
 test("delete_table returns a semantic acknowledgement without Grist action internals", async () => {

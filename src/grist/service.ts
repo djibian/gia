@@ -1076,6 +1076,11 @@ export class GristService {
     if (oldColumnId === newColumnId) {
       throw new Error("New column ID must differ from the current column ID.");
     }
+    const read=async()=>schemaIdentities(await this.client.listColumns(documentId,tableId,{hidden:true}),"columns");
+    const before=await read();
+    const [targetRef]=targetSchemaRefs(before.byId,[oldColumnId]);
+    if(before.byId.size>5000||!isDeepStrictEqual(before,await read()))
+      throw new Error("Native column identities changed before rename or exceed the bound; reconcile first.");
     const response = await this.client.applyUserActions(documentId, [
       ["RenameColumn", tableId, oldColumnId, newColumnId]
     ]);
@@ -1093,11 +1098,23 @@ export class GristService {
         "Grist RenameColumn did not return the resulting stable column ID."
       );
     }
+    try {
+      const after=await read();
+      if(actualColumnId===oldColumnId||after.byRef.get(targetRef!)!==actualColumnId||
+          after.byId.has(oldColumnId)||after.byId.size>5000||
+          [...before.byRef].some(([ref,id])=>ref!==targetRef&&after.byRef.get(ref)!==id)) {
+        throw new Error("Native rename identity mismatch.");
+      }
+    } catch {
+      throw new SchemaWriteVerificationError("rename_column","APPLIED",
+        "The acknowledged native column rename identity could not be verified.");
+    }
     return {
       tableId,
       oldColumnId,
       newColumnId: actualColumnId,
-      renamed: true
+      renamed: true,
+      persistedIdentityVerified: true
     };
   }
 
