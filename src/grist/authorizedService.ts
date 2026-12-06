@@ -579,7 +579,7 @@ export class AuthorizedGristService {
         sections,uiLimit,tableId,columnId);
       try {
         ui = inspectUiColumnDependencies(this.documentUi,id,visible,
-          {pages,views,sections,fields,filters},uiLimit,tableId,columnId);
+          {pages,views,sections,fields,filters,nativeColumns},uiLimit,tableId,columnId);
       } catch {
         // An unavailable UI observation cannot erase verified schema evidence.
       }

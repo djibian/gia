@@ -194,3 +194,44 @@ test("local dropdown ambiguity or absent metadata does not hide independently ob
   assert.equal(missing.fieldDropdownPredicate.incomplete,true);
   assert.deepEqual(missing.widgetFilter,inspect("Items","Shared").widgetFilter);
 });
+
+
+test("local conditional style lexical evidence shares field ownership and excludes inherited/raw owners",()=>{
+  const nativeColumns={records:[
+    ...visible.tables.flatMap(t=>t.columns.map(c=>({id:c.fields.colRef,fields:{parentId:t.fields.tableRef,colId:c.id,type:c.fields.type}}))),
+    {id:201,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Label != 'PRIVATE_LITERAL'"}},
+    {id:202,fields:{parentId:1,colId:"gristHelper_ConditionalRule2",type:"Any",isFormula:true,formula:"$Shared.Name != ''"}},
+    {id:203,fields:{parentId:2,colId:"gristHelper_ConditionalRule3",type:"Any",isFormula:true,formula:"$Value"}},
+    {id:204,fields:{parentId:1,colId:"gristHelper_RowConditionalRule",type:"Any",isFormula:true,formula:"$Label"}}
+  ]};
+  const options=JSON.stringify({rulesOptions:[{fontBold:true},{unknown:"PRIVATE"},{fontBold:true},{fontBold:true}]});
+  const fields={records:[
+    field(1,101,10,{widgetOptions:options,rules:["L",201,202,203,204]}),
+    field(2,106,10,{widgetOptions:"",rules:null}),
+    field(3,107,10,{widgetOptions:options,rules:["L",201]}),
+    field(4,102,20,{widgetOptions:"{}",rules:null})
+  ]};
+  const input={...metadata,fields,nativeColumns};
+  const read=(tableId:string,columnId:string)=>inspect(tableId,columnId,input).fieldStyleLexical;
+  assert.deepEqual(read("Items","Label"),{basis:"advisory_lexical",completeNativeDependencies:false,
+    references:[{...widget(101),columnId:"Shared",ruleIndex:0,role:"same_table"}],incomplete:true,truncated:false});
+  assert.deepEqual(read("Parents","Name").references,[
+    {...widget(101),columnId:"Shared",ruleIndex:1,role:"one_hop",viaColumnId:"Shared"}
+  ]);
+  assert.doesNotMatch(JSON.stringify(read("Parents","Name")),/gristHelper|PRIVATE|\$Shared|fontBold|colRef/);
+  const duplicate={...input,fields:{records:[...fields.records,field(5,101,10,{widgetOptions:"",rules:null})]}};
+  assert.deepEqual(inspect("Items","Label",duplicate).fieldStyleLexical.references,[]);
+  assert.equal(inspect("Items","Label",duplicate).fieldStyleLexical.incomplete,true);
+  const malformed={...input,fields:{records:[...fields.records,field(1,106,10)]}};
+  assert.deepEqual(inspect("Items","Label",malformed).fieldStyleLexical.references,[]);
+  assert.equal(inspect("Items","Label",malformed).fieldStyleLexical.incomplete,true);
+  const missing=inspect("Items","Label",{...input,nativeColumns:undefined});
+  assert.equal(missing.fieldStyleLexical.incomplete,true);
+  assert.deepEqual(missing.widgetFilter,inspect("Items","Label",input).widgetFilter);
+  const inherited={...input,fields:{records:[field(1,101,10,{widgetOptions:null,rules:["L",201]})]}};
+  assert.deepEqual(inspect("Items","Label",inherited).fieldStyleLexical.references,[]);
+  assert.equal(inspect("Items","Label",inherited).fieldStyleLexical.incomplete,true);
+  const saturated=inspect("Items","Label",input,nativeColumns.records.length);
+  assert.equal(saturated.fieldStyleLexical.incomplete,true);
+  assert.equal(saturated.fieldStyleLexical.truncated,true);
+});

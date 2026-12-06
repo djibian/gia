@@ -4387,6 +4387,15 @@ async function run(): Promise<void> {
       fieldStyle.rules[0]?.conditionFormula === "$Qty < 1" &&
       isDeepStrictEqual(fieldStyle.rules[0]?.style,{fontItalic:true}),
       "native_field_style_inspection_not_verified");
+    const fieldStyleIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Qty"
+    }),"native_incoming_local_style") as {fieldStyleLexical:{basis:string;references:unknown[];completeNativeDependencies:boolean}};
+    assert(fieldStyleIncoming.fieldStyleLexical.basis==="advisory_lexical"&&
+      fieldStyleIncoming.fieldStyleLexical.completeNativeDependencies===false&&
+      fieldStyleIncoming.fieldStyleLexical.references.some(ref=>isDeepStrictEqual(ref,{
+        pageId,widgetId:formSection.id,tableId:TABLE_ID,columnId:"Name",ruleIndex:0,role:"same_table"
+      }))&&!JSON.stringify(fieldStyleIncoming.fieldStyleLexical).includes("$Qty"),
+      "native_incoming_local_style_wrong");
     const patchedFieldStyle = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
       action:"patch_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,
       patch:{kind:"update",conditionFormula:"$Qty < 1",style:{fontBold:true}}

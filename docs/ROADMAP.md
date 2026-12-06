@@ -4,9 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Generalize incoming advisory conditional-style references to independently
-  configured navigable ordinary widget fields. Reuse verified field identities,
-  native helper observation and lexical matching; exclude inherited rules.
+No selected unfinished work.
 
 ## Deferred work
 
