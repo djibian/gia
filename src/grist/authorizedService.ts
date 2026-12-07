@@ -2475,107 +2475,78 @@ export class AuthorizedGristService {
     documentIdOrUrl: string, tableId: string, keyColumnId: string,
     record: NewGristRecord
   ): Promise<unknown> {
-    assertPublicTableId(tableId);
-    const fields = record?.fields;
-    const key = fields?.[keyColumnId];
-    if (!keyColumnId.trim() || keyColumnId.startsWith("_grist_") ||
-        typeof key !== "string" || !key.trim() || key.length > 128 ||
-        !fields || Object.keys(fields).length > 32) {
-      throw new Error("A nonempty Text reconciliation key and at most 32 explicit fields are required.");
-    }
-    return this.execute("ensure_record", documentIdOrUrl, 1, async id => {
-      // Without native Owner visibility a filtered lookup could hide duplicate rows.
-      await this.inner.assertDocumentOwner(id);
-      if (this.inner.maxReadRecords < 2) {
-        throw new Error("Record reconciliation requires a read limit of at least two.");
-      }
-      const columns = await this.inner.listColumns(id, tableId);
-      assertTextKeyRecordColumns(columns, keyColumnId, fields);
-      const read = async () => readUniqueTextKeyRecord(
-        await this.inner.queryRecords(id, tableId, {
-          filter: { [keyColumnId]: [key] }, limit: 2, hidden: false,
-          cellFormat: "normal"
-        }), fields
-      );
-      const existing = await read();
-      if (existing !== undefined) {
-        return { documentId: id, tableId, recordId: existing, changed: false,
-          persistedRecordVerified: true };
-      }
-      if (!isDeepStrictEqual(columns, await this.inner.listColumns(id, tableId)) ||
-          await read() !== undefined) {
-        throw new Error("Native record or schema changed before creation; reconcile first.");
-      }
-      let acknowledged = false;
-      try {
-        const response = await this.inner.createRecords(id, tableId, [record]);
-        acknowledged = true;
-        const createdIds = acknowledgedRecordIds(response, 1);
-        const created = await read();
-        if (created === undefined || created !== createdIds[0]) {
-          throw new Error("The created row could not be verified in native Grist.");
-        }
-        return { documentId: id, tableId, recordId: created, changed: true,
-          persistedRecordVerified: true };
-      } catch (error) {
-        if (!acknowledged && !(error instanceof UncertainWriteError) && !isUncertainGristEffect(error))
-          throw error;
-        throw new UncertainWriteError("ensure_record", 0, 0, 1, 1, 0, 0, [],
-          acknowledged ? undefined : error instanceof UncertainWriteError ? error.cause : error);
-      }
-    });
+    return this.reconcileKeyedRecords("ensure_record", documentIdOrUrl, tableId, keyColumnId, [record]);
   }
-
 
   /** Reconcile a bounded homogeneous group of Owner-visible Text-keyed rows. */
   async ensureRecords(
     documentIdOrUrl: string, tableId: string, keyColumnId: string,
     records: NewGristRecord[]
   ): Promise<unknown> {
+    return this.reconcileKeyedRecords("ensure_records", documentIdOrUrl, tableId, keyColumnId, records);
+  }
+
+  private async reconcileKeyedRecords(
+    operation: "ensure_record" | "ensure_records", documentIdOrUrl: string,
+    tableId: string, keyColumnId: string, records: NewGristRecord[]
+  ): Promise<unknown> {
+    const single = operation === "ensure_record";
     assertPublicTableId(tableId);
     if (!keyColumnId.trim() || keyColumnId.startsWith("_grist_") ||
-        records.length < 2 || records.length > 16) {
-      throw new Error("Batch reconciliation requires 2–16 records and a public Text key.");
+        records.length < (single ? 1 : 2) || records.length > (single ? 1 : 16)) {
+      throw new Error(single
+        ? "A nonempty Text reconciliation key and at most 32 explicit fields are required."
+        : "Batch reconciliation requires 2–16 records and a public Text key.");
     }
     const keys = records.map(record => {
       const fields = record?.fields, key = fields?.[keyColumnId];
       if (!fields || !Object.hasOwn(fields, keyColumnId) ||
           typeof key !== "string" || !key.trim() || key.length > 128 ||
           Object.keys(fields).length < 1 || Object.keys(fields).length > 32) {
-        throw new Error("Each keyed record requires a nonempty Text key and at most 32 fields.");
+        throw new Error(single
+          ? "A nonempty Text reconciliation key and at most 32 explicit fields are required."
+          : "Each keyed record requires a nonempty Text key and at most 32 fields.");
       }
       return key;
     });
     if (new Set(keys).size !== keys.length) {
       throw new Error("Keyed batch contains duplicate requested Text keys.");
     }
-    return this.execute("ensure_records", documentIdOrUrl, records.length, async id => {
+    return this.execute(operation, documentIdOrUrl, records.length, async id => {
+      // Without native Owner visibility a filtered lookup could hide duplicate rows.
       await this.inner.assertDocumentOwner(id);
-      const limit = 2 * records.length + 1;
+      const limit = single ? 2 : 2 * records.length + 1;
       if (this.inner.maxReadRecords < limit) {
-        throw new Error("Keyed batch requires complete native read capacity.");
+        throw new Error(single ? "Record reconciliation requires a read limit of at least two."
+          : "Keyed batch requires complete native read capacity.");
       }
       const columns = await this.inner.listColumns(id, tableId);
       for (const record of records) {
         assertTextKeyRecordColumns(columns, keyColumnId, record.fields);
       }
-      const read = async () => readUniqueTextKeyRecords(
-        await this.inner.queryRecords(id, tableId, {
+      const read = async () => {
+        const response = await this.inner.queryRecords(id, tableId, {
           filter: { [keyColumnId]: keys }, limit, hidden: false, cellFormat: "normal"
-        }), keyColumnId, records, limit
-      );
+        });
+        return single ? [readUniqueTextKeyRecord(response, records[0]!.fields)]
+          : readUniqueTextKeyRecords(response, keyColumnId, records, limit);
+      };
       const before = await read();
       const missing = records.map((record, index) => ({record, index}))
         .filter(item => before[item.index] === undefined);
       const result = (ids: (number | undefined)[], changed: boolean) => ({
-        documentId: id, tableId, recordIds: ids, changed,
-        createdIndices: changed ? missing.map(item => item.index) : [],
-        persistedRecordsVerified: true
+        documentId: id, tableId,
+        ...(single ? { recordId: ids[0], persistedRecordVerified: true } : {
+          recordIds: ids, createdIndices: changed ? missing.map(item => item.index) : [],
+          persistedRecordsVerified: true
+        }),
+        changed
       });
       if (!missing.length) return result(before, false);
       if (!isDeepStrictEqual(columns, await this.inner.listColumns(id, tableId)) ||
           !isDeepStrictEqual(before, await read())) {
-        throw new Error("Native schema or keyed batch changed before creation; reconcile first.");
+        throw new Error(single ? "Native record or schema changed before creation; reconcile first."
+          : "Native schema or keyed batch changed before creation; reconcile first.");
       }
       let acknowledged = false;
       let createdIds: number[] | undefined;
@@ -2592,6 +2563,14 @@ export class AuthorizedGristService {
         }
         return result(after, true);
       } catch (error) {
+        // A single native creation has no completed prefix or remaining suffix.
+        // Retain its original error envelope and no extra recovery read.
+        if (single) {
+          if (!acknowledged && !(error instanceof UncertainWriteError) && !isUncertainGristEffect(error))
+            throw error;
+          throw new UncertainWriteError(operation, 0, 0, 1, 1, 0, 0, [],
+            acknowledged ? undefined : error instanceof UncertainWriteError ? error.cause : error);
+        }
         const innerBatch = !acknowledged &&
           (error instanceof PartialBatchError || error instanceof UncertainWriteError) ? error : undefined;
         // createRecords reports transport/HTTP write uncertainty explicitly.
@@ -2633,12 +2612,12 @@ export class AuthorizedGristService {
           }
         } catch { /* Ambiguous post-state remains uncertain, never assume no effect. */ }
         if (innerBatch instanceof PartialBatchError && confirmed.length === acknowledgedPrefix) {
-          throw new PartialBatchError("ensure_records", innerBatch.completedBatches,
+          throw new PartialBatchError(operation, innerBatch.completedBatches,
             confirmed.length, innerBatch.failedBatch, innerBatch.cause, confirmed,
             notAppliedItems, remainingBatches, remainingItems);
         }
         throw new UncertainWriteError(
-          "ensure_records", 0, confirmed.length, 1,
+          operation, 0, confirmed.length, 1,
           missing.length - confirmed.length - remainingItems - notAppliedItems,
           remainingBatches, remainingItems, confirmed,
           acknowledged ? undefined : innerBatch instanceof UncertainWriteError ? innerBatch.cause : error,

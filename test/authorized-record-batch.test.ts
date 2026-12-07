@@ -19,6 +19,7 @@ function harness(options: {
   partialWrite?: boolean;
   firstFailure?: "definite" | "predispatch" | "uncertain";
   definitePartial?: boolean;
+  preflightChange?: "schema" | "rows";
   maxReadRecords?: number;
   single?: boolean;
   requestedCount?: number;
@@ -30,6 +31,8 @@ function harness(options: {
   let reads = 0;
   let writes = 0;
   let ownerProofs = 0;
+  let schemaReads = 0;
+  const operations: string[] = [];
   const columns = { columns: [
     { id: "Name", fields: { type: "Text", isFormula: false } },
     { id: "Qty", fields: { type: "Int", isFormula: false } }
@@ -40,11 +43,18 @@ function harness(options: {
       ownerProofs++;
       if (options.ownerDenied) throw new Error("Owner required");
     },
-    listColumns: async () => columns,
+    listColumns: async () => {
+      schemaReads++;
+      return options.preflightChange==="schema" && schemaReads===2
+        ? {columns:[...columns.columns,{id:"Other",fields:{type:"Text",isFormula:false}}]}
+        : columns;
+    },
     queryRecords: async (_id: string, _table: string, query: {
       filter: { Name: string[] }; limit: number
     }) => {
       reads++;
+      if(options.preflightChange==="rows"&&reads===2)
+        rows.push({id:99,fields:{Name:"A",Qty:1}});
       assert.equal(query.limit, options.single ? 2 : 2*(options.requestedCount??2)+1);
       return { records: rows.filter(row =>
         query.filter.Name.includes(row.fields.Name)).map(row => ({
@@ -107,12 +117,12 @@ function harness(options: {
   } as Principal;
   const audit = {
     nextRequestId: () => "synthetic-request",
-    record: () => undefined
+    record: (event: {operation:string}) => {operations.push(event.operation);}
   } as unknown as AuditLogger;
   return {
     service: new AuthorizedGristService(service, auth, audit, principal,
       {} as GristUiActionsAdapter),
-    state: () => ({ rows, reads, writes, ownerProofs })
+    state: () => ({ rows, reads, writes, ownerProofs, schemaReads, operations })
   };
 }
 
@@ -318,4 +328,43 @@ test("definitely failed later batch is separate from acknowledged prefix and una
       return true;
     });
   }
+});
+
+
+test("shared keyed reconciliation retains action-specific authorization, read budgets and audit identities",async()=>{
+  for(const single of [true,false]){
+    const limit=single?2:5;
+    const run=(h:ReturnType<typeof harness>)=>single
+      ? h.service.ensureRecord("doc","Stages","Name",inputs[0]!)
+      : h.service.ensureRecords("doc","Stages","Name",inputs);
+    const h=harness({single,maxReadRecords:limit});
+    await run(h);
+    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[1,2,3,1]);
+    await run(h);
+    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[2,3,4,1]);
+    assert.deepEqual(h.state().operations,Array(2).fill(single?"ensure_record":"ensure_records"));
+    for(const options of [{ownerDenied:true},{grantDenied:true},{maxReadRecords:limit-1}]){
+      const denied=harness({single,...options});
+      await assert.rejects(run(denied));
+      assert.equal(denied.state().writes,0);
+      assert.equal(denied.state().reads,0);
+      assert.equal(denied.state().ownerProofs,options.grantDenied?0:1);
+    }
+    for(const preflightChange of ["schema","rows"] as const){
+      const changed=harness({single,preflightChange});
+      await assert.rejects(run(changed),/changed before creation/);
+      assert.equal(changed.state().writes,0);
+      assert.equal(changed.state().reads,preflightChange==="schema"?1:2);
+      assert.equal(changed.state().schemaReads,2);
+    }
+  }
+});
+
+test("shared keyed reconciliation retains separate public cardinality and rejects inherited keys",async()=>{
+  const h=harness({single:true});
+  await assert.rejects(h.service.ensureRecords("doc","Stages","Name",[inputs[0]!]),/2–16/);
+  const fields=Object.assign(Object.create({Name:"A"}),{Qty:1}) as RowSeed["fields"];
+  await assert.rejects(h.service.ensureRecord("doc","Stages","Name",{fields}),/Text reconciliation key/);
+  assert.equal(h.state().ownerProofs,0);
+  assert.equal(h.state().writes,0);
 });

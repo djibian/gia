@@ -4,9 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Share the Owner-gated keyed record reconciliation path across single and
-multiple seeds, retaining action-specific bounds, result projections and error
-evidence. Remove duplicated preflight and acknowledged identity verification.
+No selected unfinished work.
 
 ## Deferred work
 
