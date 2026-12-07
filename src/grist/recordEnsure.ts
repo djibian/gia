@@ -93,3 +93,33 @@ export function readUniqueTextKeyRecords(
     { records: byKey.get(row.fields[keyColumnId] as string) ?? [] }, row.fields
   ));
 }
+
+/** Decode Gia's normalized createRecords result in native dispatch order.
+ * An incomplete acknowledgement is not proof of any request-to-row mapping. */
+export function acknowledgedRecordIds(response: unknown, expectedCount: number): number[] {
+  const root = object(response);
+  const invalid = () => new Error("Native record creation acknowledgement is incomplete or ambiguous.");
+  if (!root || !Number.isSafeInteger(expectedCount) || expectedCount < 1 || expectedCount > 16)
+    throw invalid();
+  const grouped = Object.hasOwn(root, "batches") || Object.hasOwn(root, "results");
+  const groups = grouped ? root.results : [root];
+  if (!Array.isArray(groups) || groups.length < 1 || groups.length > expectedCount ||
+      (grouped && (root.batches !== groups.length || Object.hasOwn(root, "records") ||
+        Object.hasOwn(root, "resultNormalizationIncomplete")))) throw invalid();
+  const ids = new Set<number>();
+  for (const raw of groups) {
+    const group = object(raw);
+    const records = group?.records;
+    if (!group || Object.hasOwn(group, "resultNormalizationIncomplete") ||
+        !Array.isArray(records) || records.length < 1 || records.length > expectedCount - ids.size)
+      throw invalid();
+    for (const rawRecord of records) {
+      const id = object(rawRecord)?.id;
+      if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || ids.has(id))
+        throw invalid();
+      ids.add(id);
+    }
+  }
+  if (ids.size !== expectedCount) throw invalid();
+  return [...ids];
+}

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -112,6 +112,7 @@ import {
   projectPublicTables
 } from "./publicMetadata.js";
 import {
+  PartialBatchError,
   SchemaWriteVerificationError,
   UncertainWriteError,
   type DocumentMetadataUpdateInput,
@@ -2506,9 +2507,9 @@ export class AuthorizedGristService {
         throw new Error("Native record or schema changed before creation; reconcile first.");
       }
       try {
-        await this.inner.createRecords(id, tableId, [record]);
+        const acknowledged = acknowledgedRecordIds(await this.inner.createRecords(id, tableId, [record]), 1);
         const created = await read();
-        if (created === undefined) {
+        if (created === undefined || created !== acknowledged[0]) {
           throw new Error("The created row could not be verified in native Grist.");
         }
         return { documentId: id, tableId, recordId: created, changed: true,
@@ -2570,24 +2571,50 @@ export class AuthorizedGristService {
           !isDeepStrictEqual(before, await read())) {
         throw new Error("Native schema or keyed batch changed before creation; reconcile first.");
       }
+      let acknowledged = false;
+      let createdIds: number[] | undefined;
       try {
-        await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        const response = await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        acknowledged = true;
+        createdIds = acknowledgedRecordIds(response, missing.length);
         const after = await read();
         if (after.some((recordId, index) =>
           recordId === undefined ||
-          (before[index] !== undefined && before[index] !== recordId))) {
+          (before[index] !== undefined && before[index] !== recordId)) ||
+          missing.some(({index}, position) => after[index] !== createdIds![position])) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
         return result(after, true);
       } catch (error) {
         let confirmed: { requestIndex: number; recordId: number }[] = [];
+        // A failed inner batched creation may carry an acknowledged prefix.
+        // Never reinterpret a contradictory prefix or unattempted suffix as
+        // a confirmed creation just because a concurrent row matches a key.
+        let acknowledgedPrefix = acknowledged ? missing.length : 0;
+        let observableItems = missing.length;
+        if (!acknowledged && (error instanceof PartialBatchError || error instanceof UncertainWriteError)) {
+          acknowledgedPrefix = error.completedItems;
+          observableItems = acknowledgedPrefix + (error instanceof UncertainWriteError ? error.uncertainItems : 0);
+          if (acknowledgedPrefix > 0) {
+            try {
+              createdIds = acknowledgedRecordIds({
+                batches: error.completedBatches, results: error.confirmedResults
+              }, acknowledgedPrefix);
+            } catch { /* No trustworthy mapping for the acknowledged prefix. */ }
+          }
+        }
         try {
           const after = await read();
           if (after.every((recordId, index) =>
             before[index] === undefined || before[index] === recordId)) {
-            confirmed = missing.flatMap(({index}) => {
+            confirmed = missing.flatMap(({index}, position) => {
               const recordId = after[index];
-              return recordId === undefined ? [] : [{requestIndex:index,recordId}];
+              // With a received acknowledgement, a row is confirmed only when
+              // its request-to-ID mapping agrees. Without a response, retain
+              // the existing evidence of matching native rows for recovery.
+              return recordId === undefined || position >= observableItems ||
+                (position < acknowledgedPrefix && createdIds?.[position] !== recordId)
+                ? [] : [{requestIndex:index,recordId}];
             });
           }
         } catch { /* Ambiguous post-state remains uncertain, never assume no effect. */ }

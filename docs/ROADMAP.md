@@ -4,11 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Bind keyed record reconciliation to native creation acknowledgements. Share
-ordered created-row identity normalization across single and multiple Text-key
-seeds; refuse contradictory or incomplete acknowledgement/readback without
-claiming a verified creation. Preserve existing replay and partial-effect
-observations, credential and read bounds. Qualify native persisted IDs.
+No selected unfinished work.
 
 ## Deferred work
 

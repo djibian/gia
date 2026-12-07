@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords
+  acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords
 } from "../src/grist/recordEnsure.js";
 
 const schema = { columns: [
@@ -44,4 +44,19 @@ test("bounded native batch maps distinct Text keys and rejects conflicts and tru
   assert.throws(() => readUniqueTextKeyRecords({records:[{id:15,fields:{Name:"X",Qty:2}}]},
     "Name",expected,5),/unknown/);
   assert.throws(() => readUniqueTextKeyRecords({records:rows.records},"Name",expected,2),/truncated/);
+});
+
+test("creation acknowledgement maps ordered native IDs across Gia batches and refuses ambiguous evidence", () => {
+  const first = {records:[{id:13},{id:4}]};
+  const second = {records:[{id:8}]};
+  assert.deepEqual(acknowledgedRecordIds(first,2),[13,4]);
+  assert.deepEqual(acknowledgedRecordIds({batches:2,results:[first,second]},3),[13,4,8]);
+  for (const bad of [
+    null, {}, {records:[{id:13}]}, {records:[{id:13},{id:13}]},
+    {records:[{id:13},{id:"4"}]}, {records:[{id:13},{id:0}]},
+    {records:[{id:13},{id:4}],resultNormalizationIncomplete:true},
+    {batches:2,results:[first]}, {batches:1,results:[first],records:first.records},
+    {batches:2,results:[{records:[{id:13}]},{records:[{id:13}]}]},
+    {batches:2,results:[{records:[{id:13}]},{records:[{id:4}],resultNormalizationIncomplete:true}]}
+  ]) assert.throws(()=>acknowledgedRecordIds(bad,2),/acknowledgement/);
 });
