@@ -837,7 +837,17 @@ Ambiguous navigable page/widget identity marks UI evidence incomplete. Only
 persisted observed references, not effective rendering, filtering, custom-code
 dependencies or mutation effects, are claimed. No raw native refs, filter values,
 titles, or private configuration are returned. The strict mutation snapshot
-remains unchanged. Field-local display, effective formula reads,
+remains unchanged. The independent `fieldReferenceDisplay` domain shares the
+common persisted `visibleCol` identity matcher for independently configured
+navigable widget fields. Public owner page/widget/table/column identities are
+reported only for a matching reference type and target column ref. Empty or
+null field options inherit common settings and do not duplicate common
+references. Unknown source, ambiguous owners and invalid target pointers mark
+the domain incomplete. Missing, saturated or unassignable owner inventories
+cannot establish a unique field owner; this domain refuses such subsets
+without erasing other domains. The existing independent 100-reference cap
+applies. No private field/helper refs, option values, display-helper formula
+verification, rendering or effective access claim. Effective formula reads,
 arbitrary custom-code/options dependencies and ACLs remain outside this
 projection; compose existing specialized observations separately.
 

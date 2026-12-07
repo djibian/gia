@@ -1,10 +1,10 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./referenceRelation.js";
-import { domain, append, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands, lexicalDomain, styleLexicalObserver } from "./schemaDependencies.js";
+import { domain, append, appendReferenceDisplay, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands, lexicalDomain, styleLexicalObserver } from "./schemaDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, records as readUiMetadataRecords, type GristPageWidget } from "./documentUi.js";
 import { normalizeChartConfig } from "./chartConfig.js";
 import { readCalendarColumnRoles } from "./calendarConfig.js";
-import { visitFieldStyleFormulas } from "./styleRules.js";
+import { fieldPresentationSource, visitFieldStyleFormulas } from "./styleRules.js";
 
 type WidgetIdentity = {pageId: number; widgetId: number; tableId: string};
 type LinkUsage = WidgetIdentity & {endpoint: "source" | "target"; sourceWidgetId?: number};
@@ -22,6 +22,7 @@ export function emptyUiColumnDependencies(incomplete = false) {
     chartRole: domain<ChartUsage>(),
     calendarRole: domain<CalendarUsage>(),
     customWidgetMapping: domain<WidgetIdentity>(),
+    fieldReferenceDisplay: domain<FieldIdentity>(),
     fieldDropdownPredicate: dropdownOperandDomain<FieldIdentity>(),
     fieldStyleLexical: lexicalDomain<FieldIdentity & {ruleIndex:number}>()
   };
@@ -117,11 +118,13 @@ export function inspectUiColumnDependencies(
     const column = positive(ref) ? columns.get(ref) : undefined;
     if (!owner || !widget || !column || column.tableRef !== widget.tableRef ||
         !publicId.test(column.columnId)) {
-      local.incomplete = true; result.fieldStyleLexical.incomplete=true; continue;
+      local.incomplete = true; result.fieldStyleLexical.incomplete=true;
+      result.fieldReferenceDisplay.incomplete=true; continue;
     }
     const key = owner.widgetId+":"+ref;
     if (seenFields.has(key)) {
-      local.incomplete = true; result.fieldStyleLexical.incomplete=true; localFields.delete(key); continue;
+      local.incomplete = true; result.fieldStyleLexical.incomplete=true;
+      result.fieldReferenceDisplay.incomplete=true; localFields.delete(key); continue;
     }
     seenFields.add(key);
     localFields.set(key,{owner:{...owner,columnId:column.columnId},
@@ -134,6 +137,26 @@ export function inspectUiColumnDependencies(
   for (const field of orderedFields) {
     if(field.options==="") continue; // native inheritance
     appendDropdownOperands(local,ids,field.owner,field.type,field.options,tableId,columnId);
+  }
+
+  // Use the same native ownership distinction as presentation inspection.
+  // A partial inventory could hide a competing field for an otherwise valid
+  // (widget,column) pair, so refuse that domain independently.
+  const display=result.fieldReferenceDisplay;
+  for(const input of [metadata.pages,metadata.views,metadata.sections,metadata.fields]) {
+    const rows=(input as {records?:unknown}|null)?.records;
+    if(Array.isArray(rows)&&rows.length>=limit) display.truncated=true;
+  }
+  if(unassignableFieldIdentity||fields.incomplete||pages.incomplete||views.incomplete||sections.incomplete||
+      context[NATIVE_UI_IDENTITIES]?.incomplete===true) display.incomplete=true;
+  else {
+    const known=new Set(target.columns.map(c=>c.fields.colRef as number));
+    for(const field of orderedFields) {
+      const source=fieldPresentationSource(field.options);
+      if(source==="column") continue;
+      if(source==="unknown") {display.incomplete=true;continue;}
+      appendReferenceDisplay(display,field.owner,field.type,field.row.fields.visibleCol,tableId,selectedRef,known);
+    }
   }
 
   // Local style rules share the verified field identity inventory, but need

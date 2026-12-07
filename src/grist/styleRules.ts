@@ -172,7 +172,7 @@ export function resolveFieldPresentation(metadata: StyleMetadata, tableId: strin
   if (!column||!section) throw new Error("Native presentation field identity unavailable.");
   return {owner,column,section,source:fieldPresentationSource(owner.fields.widgetOptions)};
 }
-function fieldPresentationSource(raw: unknown) {
+export function fieldPresentationSource(raw: unknown) {
   return raw===""||raw===null?"column" as const:typeof raw==="string"?"field" as const:"unknown" as const;
 }
 
