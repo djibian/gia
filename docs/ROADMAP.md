@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize fresh stable-identity reconciliation to the existing common Ref/RefList
+reference-display plan. Reuse bounded expanded schema validation, re-resolve the
+same plan before dispatch and verify public source/target identities and native
+source-owned display helper after acknowledgement. Preserve native helper reuse,
+current authority and request shape; no field-local display writes or rendering claim.
 
 ## Deferred work
 
