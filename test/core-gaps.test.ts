@@ -275,6 +275,26 @@ test("visibleColumnId resolves to private refs and native display formula atomic
       plan.plans
     )
   );
+  for (const scenario of ["target_renamed","target_replaced","target_table_replaced",
+    "source_table_replaced","source_foreign","source_renamed","wrong_type","foreign_helper",
+    "ordinary_helper","not_formula","missing_hidden_helper"] as const) {
+    const tables=structuredClone(after) as {tables:Array<{id:string;fields:{tableRef:number};
+      columns:Array<{id:string;fields:Record<string,unknown>}>}>};
+    const hidden=structuredClone(hiddenOrderColumns) as {columns:Array<{id:string;fields:Record<string,unknown>}>};
+    const target=tables.tables[0]!, owner=tables.tables[1]!;
+    if(scenario==="target_renamed") target.columns[0]!.id="Renamed";
+    if(scenario==="target_replaced") target.columns[0]!.fields.colRef=33;
+    if(scenario==="target_table_replaced") target.fields.tableRef=9;
+    if(scenario==="source_table_replaced") owner.fields.tableRef=9;
+    if(scenario==="source_foreign") target.columns.push(owner.columns.shift()!);
+    if(scenario==="source_renamed") hidden.columns[0]!.id="Renamed";
+    if(scenario==="wrong_type") hidden.columns[0]!.fields.type="RefList:Customers";
+    if(scenario==="foreign_helper") target.columns.push(owner.columns.pop()!);
+    if(scenario==="ordinary_helper") hidden.columns[1]!.id="PublicFormula";
+    if(scenario==="not_formula") hidden.columns[1]!.fields.isFormula=false;
+    if(scenario==="missing_hidden_helper") hidden.columns.pop();
+    assert.throws(()=>verifyReferenceDisplayMutation(tables,hidden,"Orders",plan.plans),scenario);
+  }
 });
 
 test("calendar creation chooses legacy and native storage representations without changing public type", async () => {

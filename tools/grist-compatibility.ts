@@ -1095,6 +1095,7 @@ async function run(): Promise<void> {
         {
           id: "Compat_Orders",
           columns: [
+            { id: "Name", fields: { type: "Text" } },
             { id: "Customer", fields: { type: "Ref:Compat_Customers" } },
             { id: "Customers", fields: { type: "RefList:Compat_Customers" } }
           ]
@@ -1166,6 +1167,9 @@ async function run(): Promise<void> {
       nativeCustomerColumns.columns.find((column) => column.id === "Name")?.fields.colRef,
       "native_relation_name_ref"
     );
+    const unrelatedNameRef=positiveResultId(nativeOrderColumns.columns.find(c=>c.id==="Name")?.fields.colRef,
+      "native_relation_unrelated_name_ref");
+    assert(unrelatedNameRef!==nativeNameRef,"native_relation_distinct_name_identity");
     for (const [sourceColumnId, expectedFormula] of [
       ["Customer", "$Customer.Name"],
       ["Customers", "$Customers.Name"]
@@ -1186,10 +1190,31 @@ async function run(): Promise<void> {
         (column) => column.fields.colRef === displayRef
       );
       assert(
-        displayColumn?.fields.formula === expectedFormula,
+        displayColumn?.id.startsWith("gristHelper_Display") &&
+        displayColumn.fields.isFormula === true && displayColumn.fields.formula === expectedFormula,
         `native_relation_display_formula_mismatch:${sourceColumnId}`
       );
     }
+    // The same-named control is only needed for the reference-display witness.
+    // Its native default sections add field records to the shared document
+    // inventory; remove it after the witness to preserve the later fixed
+    // read-bound Form scenario (as for Compat_WritableChoice above).
+    const relationFieldInventory = async () => (await gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_Views_section_field/records?hidden=true`) as {
+        records: Array<{id:number;fields:Record<string,unknown>}>
+      }).records;
+    const beforeRelationCleanup = await relationFieldInventory();
+    const unrelatedFields = beforeRelationCleanup.filter(row=>row.fields.colRef===unrelatedNameRef);
+    assert(unrelatedFields.length>0,"native_relation_control_field_fixture_missing");
+    const cleanupRelationControl = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+      action:"delete_columns",documentId,tableId:"Compat_Orders",columnIds:["Name"]
+    }),"native_relation_control_cleanup");
+    assert(cleanupRelationControl.persistedIdentityVerified===true,"native_relation_control_cleanup_unverified");
+    const afterRelationCleanup = await relationFieldInventory();
+    assert(afterRelationCleanup.length===beforeRelationCleanup.length-unrelatedFields.length&&
+      !afterRelationCleanup.some(row=>row.fields.colRef===unrelatedNameRef),
+      "native_relation_control_field_cleanup_mismatch");
+    console.log("reference display witness removed "+unrelatedFields.length+" native field records");
 
     await callTool(bridgeBaseUrl, "grist_add_structure", {
       action: "create_tables", documentId,
@@ -4193,6 +4218,12 @@ async function run(): Promise<void> {
     const previewField = nativePreview.formFieldsById[formField.id];
     assert(previewField?.colId === "Name", "native_form_leaf_column_id_mismatch");
     assert(previewField.question === "Preferred name", "native_form_field_override_mismatch");
+    const currentFormFields = await relationFieldInventory();
+    console.log("native Form field inventory: "+currentFormFields.length+
+      "; with retained relation control: "+(currentFormFields.length+unrelatedFields.length)+
+      "; bound: "+COMPAT_TOOL_LIMITS.maxReadRecords);
+    assert(currentFormFields.length<COMPAT_TOOL_LIMITS.maxReadRecords,
+      `native_form_field_inventory_saturated:${currentFormFields.length}/${COMPAT_TOOL_LIMITS.maxReadRecords}`);
     const widgets = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", {
       action: "page_widgets", documentId, pageId
     }), "native_form_inspection").widgets as Array<{ id: number; form?: unknown }>;

@@ -1064,14 +1064,12 @@ export class GristService {
     const read = () => this.client.listColumns(documentId, tableId, { hidden: true });
 
     if (hasReferenceDisplayUpdates(columns)) {
-      const beforeTables = await this.client.listTables(documentId, {
-        expandColumns: true
-      });
-      const plan = resolveReferenceDisplayMutation(
-        beforeTables,
-        tableId,
-        columns
+      const readPlan = async () => resolveReferenceDisplayMutation(
+        await this.client.listTables(documentId, { expandColumns: true }), tableId, columns
       );
+      const plan = await readPlan();
+      if (!isDeepStrictEqual(plan, await readPlan()))
+        throw new Error("Native relation display identities changed before mutation; reconcile first.");
       await this.client.applyUserActions(documentId, plan.actions);
       try {
         const [afterTables, afterColumns] = await Promise.all([
@@ -1082,13 +1080,14 @@ export class GristService {
           afterTables,
           afterColumns,
           tableId,
-          plan.plans
+          plan.plans,
+          plan.targetColumnRefs
         );
         const columnIds = await resultingSchemaIds(
           "update_columns",
           "columns",
           plan.targetColumnRefs,
-          read
+          async () => afterColumns
         );
         return {
           tableId,
@@ -1106,9 +1105,7 @@ export class GristService {
         if (error instanceof SchemaWriteVerificationError) throw error;
         throw new SchemaWriteVerificationError(
           "update_columns", "APPLIED",
-          error instanceof Error
-            ? error.message
-            : "Updated relation display metadata could not be verified."
+          "Updated relation display metadata could not be verified."
         );
       }
     }

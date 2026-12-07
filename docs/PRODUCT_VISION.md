@@ -96,7 +96,9 @@ claiming preservation of native cascades. Sequential explicit column deletion
 reuses that internal identity observation and preserves verified-prefix,
 acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
-identity preflight and native resulting-ID correlation.
+identity preflight and native resulting-ID correlation. Common reference display
+configuration re-resolves its native plan before dispatch and verifies both
+public endpoints and source-owned native display formula after acknowledgement.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded
