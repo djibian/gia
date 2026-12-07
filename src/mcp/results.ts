@@ -50,6 +50,10 @@ export function errorResult(error: unknown) {
       uncertainBatch: error.uncertainBatch,
       uncertainItems: error.uncertainItems,
       confirmedEffects: error.confirmedResults,
+      ...(error.keyedRecovery !== undefined ? {
+        recoveryObservations: error.keyedRecovery.recoveryObservations,
+        notAppliedItems: error.keyedRecovery.notAppliedItems
+      } : {}),
       remainingBatches: error.remainingBatches,
       remainingItems: error.remainingItems,
       retryWholeOperation: false

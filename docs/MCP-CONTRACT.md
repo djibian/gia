@@ -130,10 +130,17 @@ must correlate with the native readback for every missing key; incomplete,
 duplicate or contradictory acknowledgements cannot establish verified creation.
 Replaying identical rows is a no-op. On a failed reconciliation after a received
 acknowledgement, only matching acknowledged and observed row IDs count as
-confirmed created indices/IDs; when the native response was lost, matching
-unique rows remain recovery evidence, not proof of causal creation. For an
-inner partial or uncertain native batch, acknowledged prefix identities must
-also agree and the unattempted suffix is not reported as confirmed.
+confirmed created indices/IDs. For keyed batch errors, `confirmedEffects`
+and `completedItems` never count rows lacking a matching native creation
+acknowledgement. Following uncertain native dispatch, matching unique rows may
+appear separately in `recoveryObservations` (requestIndex and recordId);
+these are observations, not causal creation evidence, and remain within
+`uncertainItems`. Unattempted native suffix items retain `remainingItems` /
+`remainingBatches`. A definite inner failed batch with fully verified prefix
+returns the existing partial-write result; if prefix verification is
+incomplete, the uncertain result separates its definitely failed count as
+`notAppliedItems`. A first definite rejection or local pre-dispatch guard
+retains its original error and performs no recovery read.
 Uncertain or partial outcomes forbid blind batch retries. This is not a native uniqueness index, transaction,
 concurrent upsert or cross-table orchestration; the external client reconciles
 before retrying. No additional MCP tool is introduced.
