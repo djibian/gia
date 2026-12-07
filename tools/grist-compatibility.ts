@@ -1095,6 +1095,7 @@ async function run(): Promise<void> {
         {
           id: "Compat_Orders",
           columns: [
+            { id: "Name", fields: { type: "Text" } },
             { id: "Customer", fields: { type: "Ref:Compat_Customers" } },
             { id: "Customers", fields: { type: "RefList:Compat_Customers" } }
           ]
@@ -1166,6 +1167,9 @@ async function run(): Promise<void> {
       nativeCustomerColumns.columns.find((column) => column.id === "Name")?.fields.colRef,
       "native_relation_name_ref"
     );
+    const unrelatedNameRef=positiveResultId(nativeOrderColumns.columns.find(c=>c.id==="Name")?.fields.colRef,
+      "native_relation_unrelated_name_ref");
+    assert(unrelatedNameRef!==nativeNameRef,"native_relation_distinct_name_identity");
     for (const [sourceColumnId, expectedFormula] of [
       ["Customer", "$Customer.Name"],
       ["Customers", "$Customers.Name"]
@@ -1186,7 +1190,8 @@ async function run(): Promise<void> {
         (column) => column.fields.colRef === displayRef
       );
       assert(
-        displayColumn?.fields.formula === expectedFormula,
+        displayColumn?.id.startsWith("gristHelper_Display") &&
+        displayColumn.fields.isFormula === true && displayColumn.fields.formula === expectedFormula,
         `native_relation_display_formula_mismatch:${sourceColumnId}`
       );
     }

@@ -1,11 +1,16 @@
 import type { GristColumnUpdate } from "./client.js";
+import { readVisibleSchema } from "./referenceRelation.js";
 
 type JsonRecord = Record<string, unknown>;
 
 export interface ReferenceDisplayPlan {
   sourceColumnId: string;
   sourceColumnRef: number;
+  sourceType: unknown;
+  effectiveType: string;
+  sourceTableRef: number;
   targetTableId: string;
+  targetTableRef: number;
   visibleColumnId: string;
   visibleColumnRef: number;
   displayFormula: string;
@@ -14,6 +19,7 @@ export interface ReferenceDisplayPlan {
 export interface ResolvedReferenceDisplayMutation {
   actions: unknown[][];
   targetColumnRefs: number[];
+  sourceTableRef: number;
   plans: ReferenceDisplayPlan[];
 }
 
@@ -31,7 +37,7 @@ function record(value: unknown): JsonRecord | null {
 }
 
 function positiveInteger(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value > 0
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
 }
@@ -47,44 +53,22 @@ function exactId(value: unknown, label: string): string {
   return value;
 }
 
-function parsedColumns(tableResponse: unknown): {
-  byTableAndId: Map<string, Map<string, ParsedColumn>>;
-  byRef: Map<number, ParsedColumn>;
-} {
-  const root = record(tableResponse);
-  const tables = Array.isArray(root?.tables) ? root.tables : undefined;
-  if (!tables) {
-    throw new Error("Expanded Grist table metadata is unavailable.");
-  }
-
+function parsedColumns(tableResponse: unknown) {
   const byTableAndId = new Map<string, Map<string, ParsedColumn>>();
   const byRef = new Map<number, ParsedColumn>();
-  for (const value of tables) {
-    const table = record(value);
-    const tableId = typeof table?.id === "string" && table.id.trim()
-      ? table.id
-      : undefined;
-    if (!tableId || byTableAndId.has(tableId) || !Array.isArray(table?.columns)) {
-      throw new Error("Expanded Grist table metadata is incomplete or ambiguous.");
-    }
+  const tableRefs = new Map<string, number>();
+  for (const table of readVisibleSchema(tableResponse)) {
     const columns = new Map<string, ParsedColumn>();
-    for (const rawColumn of table.columns) {
-      const column = record(rawColumn);
-      const id = typeof column?.id === "string" && column.id.trim()
-        ? column.id
-        : undefined;
-      const fields = record(column?.fields);
-      const ref = positiveInteger(fields?.colRef);
-      if (!id || !fields || !ref || columns.has(id) || byRef.has(ref)) {
-        throw new Error("Expanded Grist column metadata is incomplete or ambiguous.");
-      }
-      const parsed = { tableId, id, ref, fields };
-      columns.set(id, parsed);
-      byRef.set(ref, parsed);
+    tableRefs.set(table.id, table.fields.tableRef as number);
+    for (const column of table.columns) {
+      const parsed = { tableId: table.id, id: column.id,
+        ref: column.fields.colRef as number, fields: column.fields };
+      columns.set(column.id, parsed);
+      byRef.set(parsed.ref, parsed);
     }
-    byTableAndId.set(tableId, columns);
+    byTableAndId.set(table.id, columns);
   }
-  return { byTableAndId, byRef };
+  return { byTableAndId, byRef, tableRefs };
 }
 
 function referenceTarget(type: unknown): string | undefined {
@@ -99,9 +83,10 @@ function hiddenColumnsByRef(
 ): Map<number, ParsedColumn> {
   const root = record(columnsResponse);
   const columns = Array.isArray(root?.columns) ? root.columns : undefined;
-  if (!columns) {
-    throw new Error("Hidden Grist column metadata is unavailable.");
+  if (!columns || columns.length > 5000) {
+    throw new Error("Hidden Grist column metadata is unavailable or excessive.");
   }
+  const ids = new Set<string>();
   const byRef = new Map<number, ParsedColumn>();
   for (const rawColumn of columns) {
     const column = record(rawColumn);
@@ -111,9 +96,10 @@ function hiddenColumnsByRef(
         : undefined;
     const fields = record(column?.fields);
     const ref = positiveInteger(fields?.colRef);
-    if (!id || !fields || !ref || byRef.has(ref)) {
+    if (!id || !fields || !ref || byRef.has(ref) || ids.has(id)) {
       throw new Error("Hidden Grist column metadata is incomplete or ambiguous.");
     }
+    ids.add(id);
     byRef.set(ref, { tableId, id, ref, fields });
   }
   return byRef;
@@ -135,12 +121,13 @@ export function resolveReferenceDisplayMutation(
   tableId: string,
   updates: readonly GristColumnUpdate[]
 ): ResolvedReferenceDisplayMutation {
-  const { byTableAndId } = parsedColumns(tableResponse);
+  const { byTableAndId, tableRefs } = parsedColumns(tableResponse);
   const sourceColumns = byTableAndId.get(tableId);
   if (!sourceColumns) {
     throw new Error(`Grist table "${tableId}" does not exist.`);
   }
 
+  const sourceTableRef = tableRefs.get(tableId)!;
   const actions: unknown[][] = [];
   const targetColumnRefs: number[] = [];
   const plans: ReferenceDisplayPlan[] = [];
@@ -220,14 +207,18 @@ export function resolveReferenceDisplayMutation(
     plans.push({
       sourceColumnId: source.id,
       sourceColumnRef: source.ref,
+      sourceType: source.fields.type,
+      effectiveType: effectiveType as string,
+      sourceTableRef,
       targetTableId,
+      targetTableRef: tableRefs.get(targetTableId)!,
       visibleColumnId: visible.id,
       visibleColumnRef: visible.ref,
       displayFormula
     });
   }
 
-  return { actions, targetColumnRefs, plans };
+  return { actions, targetColumnRefs, sourceTableRef, plans };
 }
 
 export function verifyReferenceDisplayMutation(
@@ -237,18 +228,25 @@ export function verifyReferenceDisplayMutation(
   plans: readonly ReferenceDisplayPlan[]
 ): void {
   if (plans.length === 0) return;
-  const { byRef: expandedByRef } = parsedColumns(tableResponse);
+  const { byRef: expandedByRef, tableRefs } = parsedColumns(tableResponse);
   const hiddenByRef = hiddenColumnsByRef(sourceColumnsResponse, sourceTableId);
 
   for (const plan of plans) {
-    const source = hiddenByRef.get(plan.sourceColumnRef) ?? expandedByRef.get(plan.sourceColumnRef);
-    if (!source) {
+    const source = hiddenByRef.get(plan.sourceColumnRef);
+    const expandedSource = expandedByRef.get(plan.sourceColumnRef);
+    const visible = expandedByRef.get(plan.visibleColumnRef);
+    if (tableRefs.get(sourceTableId) !== plan.sourceTableRef ||
+        tableRefs.get(plan.targetTableId) !== plan.targetTableRef ||
+        expandedSource?.tableId !== sourceTableId || expandedSource.id !== plan.sourceColumnId ||
+        !source || source.id !== plan.sourceColumnId ||
+        visible?.tableId !== plan.targetTableId || visible.id !== plan.visibleColumnId) {
       throw new Error(
         `Updated relation column "${plan.sourceColumnId}" is unavailable on re-read.`
       );
     }
     const currentTarget = referenceTarget(source.fields.type);
-    if (currentTarget !== plan.targetTableId) {
+    if (currentTarget !== plan.targetTableId || source.fields.type !== plan.effectiveType ||
+        expandedSource.fields.type !== plan.effectiveType) {
       throw new Error(
         `Updated relation column "${source.id}" no longer targets "${plan.targetTableId}".`
       );
@@ -261,9 +259,12 @@ export function verifyReferenceDisplayMutation(
 
     const displayRef = positiveInteger(source.fields.displayCol);
     const displayColumn = displayRef
-      ? hiddenByRef.get(displayRef) ?? expandedByRef.get(displayRef)
+      ? hiddenByRef.get(displayRef)
       : undefined;
-    if (!displayColumn || displayColumn.fields.formula !== plan.displayFormula) {
+    const expandedHelper = displayRef ? expandedByRef.get(displayRef) : undefined;
+    if (!displayColumn || !displayColumn.id.startsWith("gristHelper_Display") ||
+        displayColumn.fields.isFormula !== true || displayColumn.fields.formula !== plan.displayFormula ||
+        (expandedHelper && (expandedHelper.tableId !== sourceTableId || expandedHelper.id !== displayColumn.id))) {
       throw new Error(
         `Updated relation column "${source.id}" did not persist the expected display formula.`
       );

@@ -1020,3 +1020,49 @@ test("sequential column deletion preserves verified prefix, acknowledged batch a
     }
   }
 });
+
+
+test("common reference display mutation re-resolves native endpoints before dispatch and reuses the verified readback",async()=>{
+  for(const scenario of ["success","source_ref","target_ref","source_table","target_table","source_type","renamed_after","foreign_helper"] as const){
+    let reads=0,writes=0,hiddenReads=0;
+    const schema=(post=false)=>{
+      const stale=reads===2;
+      return {tables:[
+        {id:"Customers",fields:{tableRef:stale&&scenario==="target_table"?9:1},columns:[
+          {id:post&&scenario==="renamed_after"?"Changed":"Name",fields:{colRef:stale&&scenario==="target_ref"?99:12,type:"Text"}},
+          ...(post&&scenario==="foreign_helper"?[{id:"gristHelper_Display",fields:{colRef:22,type:"Any",isFormula:true,formula:"$Customer.Name"}}]:[])
+        ]},
+        {id:"Orders",fields:{tableRef:stale&&scenario==="source_table"?9:2},columns:[
+          {id:"Customer",fields:{colRef:stale&&scenario==="source_ref"?99:21,
+            type:stale&&scenario==="source_type"?"RefList:Customers":"Ref:Customers",
+            ...(post?{visibleCol:12,displayCol:22}:{})}}
+        ]}
+      ]};
+    };
+    const {grist}=service(1000,100,2,20,{
+      listTables:async()=>{reads++;return schema(writes>0);},
+      listColumns:async()=>{hiddenReads++;return {columns:[
+        {id:"Customer",fields:{colRef:21,type:"Ref:Customers",visibleCol:12,displayCol:22}},
+        {id:"gristHelper_Display",fields:{colRef:22,type:"Any",isFormula:true,formula:"$Customer.Name"}}
+      ]};},
+      applyUserActions:async()=>{writes++;return {};}
+    });
+    const request=grist.updateColumns("doc","Orders",[{id:"Customer",fields:{visibleColumnId:"Name"}}]);
+    if(scenario==="success"){
+      assert.deepEqual(await request,{tableId:"Orders",targetColumnIds:["Customer"],
+        updatedColumns:[{targetColumnId:"Customer",columnId:"Customer",visibleColumnId:"Name"}],updated:true});
+      assert.equal(reads,3);assert.equal(hiddenReads,1);assert.equal(writes,1);
+    }else if(scenario==="renamed_after"||scenario==="foreign_helper"){
+      await assert.rejects(request,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.effectState,"APPLIED");
+        assert.doesNotMatch(JSON.stringify(body),/gristHelper|\$Customer/);
+        return true;
+      });
+      assert.equal(reads,3);assert.equal(hiddenReads,1);assert.equal(writes,1);
+    }else{
+      await assert.rejects(request,/changed before mutation/);
+      assert.equal(reads,2);assert.equal(hiddenReads,0);assert.equal(writes,0);
+    }
+  }
+});
