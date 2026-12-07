@@ -254,3 +254,42 @@ test("local conditional style lexical evidence shares field ownership and exclud
   assert.equal(saturated.fieldStyleLexical.incomplete,true);
   assert.equal(saturated.fieldStyleLexical.truncated,true);
 });
+
+
+test("local reference display observes independent visible column pointers without inherited duplication",()=>{
+  const input={...metadata,fields:{records:[
+    field(1,101,10,{widgetOptions:"{}",visibleCol:30,displayCol:999}),
+    field(2,106,10,{widgetOptions:"",visibleCol:30}),
+    field(3,102,20,{widgetOptions:null,visibleCol:30}),
+    field(4,107,10,{widgetOptions:"{}",visibleCol:30})
+  ]}};
+  const observed=inspect("Parents","Name",input);
+  assert.deepEqual(observed.fieldReferenceDisplay,{references:[{...widget(101),columnId:"Shared"}],
+    incomplete:false,truncated:false});
+  assert.deepEqual(inspect("Items","Shared",input).fieldReferenceDisplay.references,[]);
+  assert.doesNotMatch(JSON.stringify(observed.fieldReferenceDisplay),/visibleCol|displayCol|999|colRef/);
+});
+
+test("local display rejects ambiguous owners and wrong-table pointers independently",()=>{
+  const input={...metadata,fields:{records:[
+    field(1,101,10,{widgetOptions:"{}",visibleCol:30}),
+    field(2,101,10,{widgetOptions:"",visibleCol:0}),
+    field(3,102,20,{widgetOptions:"{}",visibleCol:30}),
+    field(4,106,10,{widgetOptions:"{}",visibleCol:11})
+  ]}};
+  assert.deepEqual(inspect("Parents","Name",input).fieldReferenceDisplay,{
+    references:[{...widget(102,"Other"),columnId:"Shared"}],incomplete:true,truncated:false});
+  assert.deepEqual(inspect("Items","Label",input).fieldReferenceDisplay,{
+    references:[],incomplete:true,truncated:false});
+  const unknown={...metadata,fields:{records:[field(1,101,10,{visibleCol:30})]}};
+  assert.deepEqual(inspect("Parents","Name",unknown).fieldReferenceDisplay,{
+    references:[],incomplete:true,truncated:false});
+  const unassignable={...input,fields:{records:[...input.fields.records,field(5,101,10,{parentId:null})]}};
+  assert.deepEqual(inspect("Parents","Name",unassignable).fieldReferenceDisplay,{
+    references:[],incomplete:true,truncated:false});
+  const saturated={...metadata,fields:{records:Array.from({length:20},(_,i)=>field(i+1,101,10,{
+    widgetOptions:"{}",visibleCol:30}))}};
+  const bounded=inspect("Parents","Name",saturated,20);
+  assert.deepEqual(bounded.fieldReferenceDisplay,{references:[],incomplete:true,truncated:true});
+  assert.deepEqual(bounded.widgetFilter,inspect("Parents","Name").widgetFilter);
+});

@@ -87,7 +87,9 @@ with explicit text/AST agreement, plus advisory incoming same-table and one-hop
 ordinary formula and common column, raw-row or independent widget-field
 conditional-style references through the
 existing lexical tokenizer and verified style-helper observation. Independent incomplete domains do not hide
-known references or relax mutation requirements. Explicit native column rename
+known references or relax mutation requirements. Incoming common and independent
+field-local reference display pointers share the persisted target matcher and
+native ownership distinction. Explicit native column rename
 reuses stable schema identity reconciliation, fresh preflight and acknowledged
 write evidence without predicting dependent mutation effects. Explicit native
 table deletion verifies original identity absence through bounded native

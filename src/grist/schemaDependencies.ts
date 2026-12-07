@@ -17,6 +17,22 @@ function nativeRef(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 }
 
+/** Shared target-scoped persisted visibleCol identity observation.
+ * This is not a display-helper or effective rendering observation. */
+export function appendReferenceDisplay<T extends ColumnIdentity>(
+  result: Domain<T>, owner: T, type: unknown, visibleCol: unknown,
+  tableId: string, targetRef: unknown, known: ReadonlySet<number>
+) {
+  const referenceToTarget = type === "Ref:" + tableId || type === "RefList:" + tableId;
+  if (visibleCol === targetRef) {
+    if (referenceToTarget && publicId.test(owner.tableId) && publicId.test(owner.columnId))
+      append(result,owner);
+    else result.incomplete = true;
+  } else if (referenceToTarget && visibleCol !== 0 && !known.has(visibleCol as number))
+    result.incomplete = true;
+  else if (typeof type !== "string" || !type) result.incomplete = true;
+}
+
 // Literal redaction is intentional; any other unknown/redacted node prevents
 // a complete negative operand observation.
 function incompletePredicate(node: unknown): boolean {
@@ -226,13 +242,8 @@ export function inspectColumnDependencies(
       if (fields.reverseCol === targetRef) incomingReciprocalCount++;
       else if (referenceToTarget && fields.reverseCol !== 0 && !nativeRef(fields.reverseCol))
         reciprocal.incomplete = true;
-      if (fields.visibleCol === targetRef) {
-        if (referenceToTarget && publicId.test(table.id) && publicId.test(candidate.id))
-          append(display, {tableId:table.id,columnId:candidate.id});
-        else display.incomplete = true;
-      } else if (referenceToTarget && fields.visibleCol !== 0 && !known.has(fields.visibleCol as number))
-        display.incomplete = true;
-      else if (typeof fields.type !== "string" || !fields.type) display.incomplete = true;
+      appendReferenceDisplay(display,{tableId:table.id,columnId:candidate.id},
+        fields.type,fields.visibleCol,tableId,targetRef,known);
     }
   }
   if (column.fields.reverseCol !== 0 &&

@@ -3739,7 +3739,8 @@ async function run(): Promise<void> {
       }),"native_local_dropdown_doc"),"create_document");
       await callTool(bridgeBaseUrl,"grist_add_structure",{
         action:"ensure_tables",documentId:doc,tables:[
-          {id:"Mentors",columns:[{id:"Status",fields:{type:"Text",isFormula:false}}]},
+          {id:"Mentors",columns:[{id:"Status",fields:{type:"Text",isFormula:false}},
+            {id:"DisplayName",fields:{type:"Text",isFormula:false}}]},
           {id:"Placements",columns:[{id:"Status",fields:{type:"Text",isFormula:false}},
             {id:"ActiveMentor",fields:{type:"Ref:Mentors",isFormula:false}}]}
         ]
@@ -3809,6 +3810,38 @@ async function run(): Promise<void> {
       const restored=await read();
       assert(restored.fieldDropdownPredicate.references.length===0&&
         isDeepStrictEqual(restored.dropdownPredicate,inherited.dropdownPredicate),"native_local_dropdown_restore_wrong");
+
+      // Extend the same compact witness with real native common/local display
+      // definitions. Observe direct pointers, not the rendering or formula result.
+      await callTool(bridgeBaseUrl,"grist_change_structure",{
+        action:"update_columns",documentId:doc,tableId:"Placements",
+        columns:[{id:"ActiveMentor",fields:{visibleColumnId:"Status"}}]
+      });
+      const mentors=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/Mentors/columns`) as typeof nativeColumns;
+      const nameRef=positiveResultId(mentors.columns.find(c=>c.id==="DisplayName")?.fields.colRef,
+        "native_local_display_name_ref");
+      const readDisplay=async(columnId:string)=>resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"column_dependencies",documentId:doc,tableId:"Mentors",columnId
+      }),"native_local_display_dependencies") as {referenceDisplay:{references:unknown[]};
+        fieldReferenceDisplay:{references:unknown[];incomplete:boolean;truncated:boolean}};
+      const common=await readDisplay("Status");
+      assert(common.fieldReferenceDisplay.references.length===0&&
+        common.referenceDisplay.references.some(ref=>isDeepStrictEqual(ref,{
+          tableId:"Placements",columnId:"ActiveMentor"
+        })),"native_inherited_display_duplicated_or_common_missing");
+      await apply([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:"{}",visibleCol:nameRef}],
+        ["SetDisplayFormula","Placements",field.id,null,"$ActiveMentor.DisplayName"]]);
+      const localDisplay=await readDisplay("DisplayName");
+      assert(isDeepStrictEqual(localDisplay.fieldReferenceDisplay.references,[owner])&&
+        localDisplay.referenceDisplay.references.length===0&&
+        !localDisplay.fieldReferenceDisplay.truncated,"native_local_display_wrong");
+      assert(isDeepStrictEqual((await readDisplay("Status")).referenceDisplay,common.referenceDisplay),
+        "native_local_display_changed_common");
+      await apply([["SetDisplayFormula","Placements",field.id,null,""],
+        ["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:"",visibleCol:0}]]);
+      assert((await readDisplay("DisplayName")).fieldReferenceDisplay.references.length===0&&
+        isDeepStrictEqual((await readDisplay("Status")).referenceDisplay,common.referenceDisplay),
+        "native_local_display_restore_wrong");
     }
     const newConfiguredForm = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "add_widget", documentId: emptyDocumentId, pageId: configuredPageId, tableId: "Placements", type: "form"
