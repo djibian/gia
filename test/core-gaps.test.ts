@@ -278,8 +278,9 @@ test("visibleColumnId resolves to private refs and native display formula atomic
   for (const scenario of ["target_renamed","target_replaced","target_table_replaced",
     "source_table_replaced","source_foreign","source_renamed","wrong_type","foreign_helper",
     "ordinary_helper","not_formula","missing_hidden_helper"] as const) {
-    const tables=structuredClone(after);
-    const hidden=structuredClone(hiddenOrderColumns);
+    const tables=structuredClone(after) as {tables:Array<{id:string;fields:{tableRef:number};
+      columns:Array<{id:string;fields:Record<string,unknown>}>}>};
+    const hidden=structuredClone(hiddenOrderColumns) as {columns:Array<{id:string;fields:Record<string,unknown>}>};
     const target=tables.tables[0]!, owner=tables.tables[1]!;
     if(scenario==="target_renamed") target.columns[0]!.id="Renamed";
     if(scenario==="target_replaced") target.columns[0]!.fields.colRef=33;
