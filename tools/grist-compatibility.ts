@@ -1195,6 +1195,19 @@ async function run(): Promise<void> {
       action: "create_tables", documentId,
       tables: [{ id: "Compat_Identity", columns: [{ id: "Before", fields: { type: "Text" } }] }]
     });
+    const identityDocPath = `/api/docs/${encodeURIComponent(documentId)}`;
+    const nativeIdentityTables = () => gristApi(gristBaseUrl, apiKey, identityDocPath+"/tables") as Promise<{
+      tables:Array<{id:string;fields:{tableRef:number}}>
+    }>;
+    const identityBefore = await nativeIdentityTables();
+    const originalTableRef = identityBefore.tables.find(t=>t.id==="Compat_Identity")?.fields.tableRef;
+    assert(typeof originalTableRef==="number","native_patch_table_identity_missing");
+    const identityColumns = (tableId:string) => gristApi(gristBaseUrl,apiKey,
+      identityDocPath+"/tables/"+encodeURIComponent(tableId)+"/columns?hidden=true") as Promise<{
+        columns:Array<{id:string;fields:{colRef:number}}>
+      }>;
+    const originalColumnRef = (await identityColumns("Compat_Identity")).columns.find(c=>c.id==="Before")?.fields.colRef;
+    assert(typeof originalColumnRef==="number","native_patch_column_identity_missing");
     const renamedTable = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "update_tables", documentId,
       tables: [{ id: "Compat_Identity", fields: { tableId: "Compat Identity Probe" } }]
@@ -1202,6 +1215,8 @@ async function run(): Promise<void> {
     assert(JSON.stringify(renamedTable.updatedTables) === JSON.stringify([
       { targetTableId: "Compat_Identity", tableId: "Compat_Identity_Probe" }
     ]), "canonical_table_id_not_reported");
+    assert((await nativeIdentityTables()).tables.find(t=>t.id==="Compat_Identity_Probe")?.fields.tableRef===originalTableRef,
+      "native_patch_table_identity_changed");
     const renamedColumn = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "update_columns", documentId, tableId: "Compat_Identity_Probe",
       columns: [{ id: "Before", fields: { label: "Native label" } }]
@@ -1209,6 +1224,8 @@ async function run(): Promise<void> {
     assert(JSON.stringify(renamedColumn.updatedColumns) === JSON.stringify([
       { targetColumnId: "Before", columnId: "Native_label" }
     ]), "label_rename_id_not_reported");
+    assert((await identityColumns("Compat_Identity_Probe")).columns.find(c=>c.id==="Native_label")?.fields.colRef===originalColumnRef,
+      "native_patch_column_identity_changed");
     await callTool(bridgeBaseUrl, "grist_add_records", {
       documentId, tableId: "Compat_Identity_Probe", records: [{ fields: { Native_label: "resolved" } }]
     });

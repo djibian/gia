@@ -95,6 +95,8 @@ metadata that distinguishes ACL-censored names from absent records, without
 claiming preservation of native cascades. Sequential explicit column deletion
 reuses that internal identity observation and preserves verified-prefix,
 acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
+Ordinary table and column PATCH share the explicit rename's bounded fresh
+identity preflight and native resulting-ID correlation.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded

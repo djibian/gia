@@ -257,7 +257,8 @@ function schemaIdentities(
   collection: "tables" | "columns"
 ): { byId: Map<string, number>; byRef: Map<number, string> } {
   const values = jsonRecord(response)?.[collection];
-  if (!Array.isArray(values)) throw new Error("Schema identity metadata is unavailable.");
+  if (!Array.isArray(values) || values.length > 5000)
+    throw new Error("Schema identity metadata is unavailable or exceeds the verification bound.");
   const byId = new Map<string, number>();
   const byRef = new Map<number, string>();
   for (const value of values) {
@@ -266,7 +267,7 @@ function schemaIdentities(
     const ref = jsonRecord(item?.fields)?.[collection === "tables" ? "tableRef" : "colRef"];
     if (
       typeof id !== "string" || !id.trim() ||
-      typeof ref !== "number" || !Number.isInteger(ref) || ref <= 0 ||
+      typeof ref !== "number" || !Number.isSafeInteger(ref) || ref <= 0 ||
       byId.has(id) || byRef.has(ref)
     ) {
       throw new Error("Schema identity metadata is incomplete or ambiguous; refusing to guess IDs.");
@@ -400,6 +401,18 @@ function targetSchemaRefs(byId: Map<string, number>, ids: string[]): number[] {
     if (ref === undefined) throw new Error(`Schema target "${id}" is unavailable.`);
     return ref;
   });
+}
+
+/** Resolve once, then compare the bounded identity projection immediately before dispatch.
+ * This is a freshness check, not a native compare-and-swap. */
+async function freshSchemaTargets(
+  collection: "tables" | "columns", ids: string[], read: () => Promise<unknown>
+) {
+  const before = schemaIdentities(await read(), collection);
+  const refs = targetSchemaRefs(before.byId, ids);
+  if (!isDeepStrictEqual(before, schemaIdentities(await read(), collection)))
+    throw new Error("Native schema identities changed before mutation; reconcile first.");
+  return { before, refs };
 }
 
 async function resultingSchemaIds(
@@ -768,10 +781,10 @@ export class GristService {
     this.assertUniqueStrings(tables.map((table) => table.id), "Table IDs");
     for (const table of tables) this.assertIdentifier(table.id, "Table ID");
     const targetTableIds = tables.map((table) => table.id);
-    const before = schemaIdentities(await this.client.listTables(documentId), "tables");
-    const refs = targetSchemaRefs(before.byId, targetTableIds);
+    const read = () => this.client.listTables(documentId);
+    const { refs } = await freshSchemaTargets("tables", targetTableIds, read);
     await this.client.updateTables(documentId, tables);
-    const tableIds = await resultingSchemaIds("update_tables", "tables", refs, () => this.client.listTables(documentId));
+    const tableIds = await resultingSchemaIds("update_tables", "tables", refs, read);
     return {
       targetTableIds,
       updatedTables: targetTableIds.map((targetTableId, index) => ({ targetTableId, tableId: tableIds[index]! })),
@@ -1100,8 +1113,7 @@ export class GristService {
       }
     }
 
-    const before = schemaIdentities(await read(), "columns");
-    const refs = targetSchemaRefs(before.byId, targetColumnIds);
+    const { refs } = await freshSchemaTargets("columns", targetColumnIds, read);
     await this.client.updateColumns(documentId, tableId, columns);
     const columnIds = await resultingSchemaIds("update_columns", "columns", refs, read);
     return {
@@ -1125,11 +1137,8 @@ export class GristService {
     if (oldColumnId === newColumnId) {
       throw new Error("New column ID must differ from the current column ID.");
     }
-    const read=async()=>schemaIdentities(await this.client.listColumns(documentId,tableId,{hidden:true}),"columns");
-    const before=await read();
-    const [targetRef]=targetSchemaRefs(before.byId,[oldColumnId]);
-    if(before.byId.size>5000||!isDeepStrictEqual(before,await read()))
-      throw new Error("Native column identities changed before rename or exceed the bound; reconcile first.");
+    const read=()=>this.client.listColumns(documentId,tableId,{hidden:true});
+    const {before,refs:[targetRef]}=await freshSchemaTargets("columns",[oldColumnId],read);
     const response = await this.client.applyUserActions(documentId, [
       ["RenameColumn", tableId, oldColumnId, newColumnId]
     ]);
@@ -1148,9 +1157,9 @@ export class GristService {
       );
     }
     try {
-      const after=await read();
+      const after=schemaIdentities(await read(),"columns");
       if(actualColumnId===oldColumnId||after.byRef.get(targetRef!)!==actualColumnId||
-          after.byId.has(oldColumnId)||after.byId.size>5000||
+          after.byId.has(oldColumnId)||
           [...before.byRef].some(([ref,id])=>ref!==targetRef&&after.byRef.get(ref)!==id)) {
         throw new Error("Native rename identity mismatch.");
       }
