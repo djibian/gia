@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize incoming persisted reference-display identities to independently
+configured navigable widget fields, sharing common display resolution and
+verified native field ownership. Exclude inherited common settings and ambiguous
+owners, preserve independent domains and native read bounds; no display-helper
+formula or rendering qualification, new permission or native write.
 
 ## Deferred work
 
