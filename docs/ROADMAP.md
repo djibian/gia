@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Consolidate expanded visible table/column identity validation across relations,
-widget mappings and table seed reconciliation. Preserve consumer-specific
-read budgets and semantic checks, reject ambiguous native identities once,
-and keep flat/hidden inventories separate where their visibility differs.
+No selected unfinished work.
 
 ## Deferred work
 

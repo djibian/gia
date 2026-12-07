@@ -1,5 +1,5 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId } from "./columnFormulaReplacement.js";
-import { readVisibleSchema } from "./referenceRelation.js";
+import { readVisibleSchema } from "./visibleSchema.js";
 import { domain, append, appendReferenceDisplay, dropdownOperandDomain, publicSchemaColumnIds, appendDropdownOperands, lexicalDomain, styleLexicalObserver } from "./schemaDependencies.js";
 import { DocumentUiService, NATIVE_UI_IDENTITIES, records as readUiMetadataRecords, type GristPageWidget } from "./documentUi.js";
 import { normalizeChartConfig } from "./chartConfig.js";
