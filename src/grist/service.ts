@@ -1080,7 +1080,8 @@ export class GristService {
           afterTables,
           afterColumns,
           tableId,
-          plan.plans
+          plan.plans,
+          plan.targetColumnRefs
         );
         const columnIds = await resultingSchemaIds(
           "update_columns",

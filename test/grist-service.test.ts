@@ -1023,8 +1023,11 @@ test("sequential column deletion preserves verified prefix, acknowledged batch a
 
 
 test("common reference display mutation re-resolves native endpoints before dispatch and reuses the verified readback",async()=>{
-  for(const scenario of ["success","source_ref","target_ref","source_table","target_table","source_type","renamed_after","foreign_helper"] as const){
+  for(const scenario of ["success","mixed_success","source_ref","target_ref","source_table","target_table","source_type",
+    "renamed_after","foreign_helper","visible_conflict","display_conflict","helper_formula_conflict",
+    "helper_kind_conflict","helper_ref_conflict","omitted_expanded_fields","mixed_id_conflict","mixed_ref_conflict"] as const){
     let reads=0,writes=0,hiddenReads=0;
+    const mixed=scenario.startsWith("mixed_");
     const schema=(post=false)=>{
       const stale=reads===2;
       return {tables:[
@@ -1035,7 +1038,14 @@ test("common reference display mutation re-resolves native endpoints before disp
         {id:"Orders",fields:{tableRef:stale&&scenario==="source_table"?9:2},columns:[
           {id:"Customer",fields:{colRef:stale&&scenario==="source_ref"?99:21,
             type:stale&&scenario==="source_type"?"RefList:Customers":"Ref:Customers",
-            ...(post?{visibleCol:12,displayCol:22}:{})}}
+            ...(post&&scenario!=="omitted_expanded_fields"?{visibleCol:scenario==="visible_conflict"?999:12,
+              displayCol:scenario==="display_conflict"?0:22}:{})}},
+          ...(post&&(scenario==="helper_formula_conflict"||scenario==="helper_kind_conflict"||scenario==="helper_ref_conflict")
+            ? [{id:"gristHelper_Display",fields:{colRef:scenario==="helper_ref_conflict"?29:22,type:"Any",
+                isFormula:scenario!=="helper_kind_conflict",
+                formula:scenario==="helper_formula_conflict"?"$Other.Name":"$Customer.Name"}}] : []),
+          ...(mixed?[{id:post?"Canonical_Label":"Ordinary",fields:{
+            colRef:post&&scenario==="mixed_ref_conflict"?99:24,type:"Text"}}]:[])
         ]}
       ]};
     };
@@ -1043,20 +1053,38 @@ test("common reference display mutation re-resolves native endpoints before disp
       listTables:async()=>{reads++;return schema(writes>0);},
       listColumns:async()=>{hiddenReads++;return {columns:[
         {id:"Customer",fields:{colRef:21,type:"Ref:Customers",visibleCol:12,displayCol:22}},
-        {id:"gristHelper_Display",fields:{colRef:22,type:"Any",isFormula:true,formula:"$Customer.Name"}}
+        {id:"gristHelper_Display",fields:{colRef:22,type:"Any",isFormula:true,formula:"$Customer.Name"}},
+        ...(mixed?[{id:scenario==="mixed_id_conflict"?"Conflicting_Label":"Canonical_Label",
+          fields:{colRef:24,type:"Text"}}]:[])
       ]};},
-      applyUserActions:async()=>{writes++;return {};}
+      applyUserActions:async(_doc:string,actions:unknown[][])=>{
+        writes++;
+        if(mixed)assert.deepEqual(actions,[
+          ["UpdateRecord","_grist_Tables_column",21,{visibleCol:12}],
+          ["SetDisplayFormula","Orders",null,21,"$Customer.Name"],
+          ["UpdateRecord","_grist_Tables_column",24,{label:"Canonical label"}]
+        ]);
+        return {};
+      }
     });
-    const request=grist.updateColumns("doc","Orders",[{id:"Customer",fields:{visibleColumnId:"Name"}}]);
-    if(scenario==="success"){
-      assert.deepEqual(await request,{tableId:"Orders",targetColumnIds:["Customer"],
-        updatedColumns:[{targetColumnId:"Customer",columnId:"Customer",visibleColumnId:"Name"}],updated:true});
+    const request=grist.updateColumns("doc","Orders",[
+      {id:"Customer",fields:{visibleColumnId:"Name"}},
+      ...(mixed?[{id:"Ordinary",fields:{label:"Canonical label"}}]:[])
+    ]);
+    if(scenario==="success"||scenario==="mixed_success"||scenario==="omitted_expanded_fields"){
+      assert.deepEqual(await request,{tableId:"Orders",targetColumnIds:mixed?["Customer","Ordinary"]:["Customer"],
+        updatedColumns:[{targetColumnId:"Customer",columnId:"Customer",visibleColumnId:"Name"},
+          ...(mixed?[{targetColumnId:"Ordinary",columnId:"Canonical_Label"}]:[])],updated:true});
       assert.equal(reads,3);assert.equal(hiddenReads,1);assert.equal(writes,1);
-    }else if(scenario==="renamed_after"||scenario==="foreign_helper"){
+    }else if(["renamed_after","foreign_helper","visible_conflict","display_conflict","helper_formula_conflict",
+      "helper_kind_conflict","helper_ref_conflict","mixed_id_conflict","mixed_ref_conflict"].includes(scenario)){
       await assert.rejects(request,error=>{
         const body=JSON.parse(errorResult(error).content[0]!.text);
         assert.equal(body.effectState,"APPLIED");
-        assert.doesNotMatch(JSON.stringify(body),/gristHelper|\$Customer/);
+        assert.equal(body.code,"write_verification_failed");
+        assert.equal(body.postconditionVerified,false);
+        assert.equal(body.retryWholeOperation,false);
+        assert.doesNotMatch(JSON.stringify(body),/gristHelper|\$Customer|\$Other|Conflicting_Label/);
         return true;
       });
       assert.equal(reads,3);assert.equal(hiddenReads,1);assert.equal(writes,1);

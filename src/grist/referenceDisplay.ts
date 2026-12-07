@@ -225,11 +225,21 @@ export function verifyReferenceDisplayMutation(
   tableResponse: unknown,
   sourceColumnsResponse: unknown,
   sourceTableId: string,
-  plans: readonly ReferenceDisplayPlan[]
+  plans: readonly ReferenceDisplayPlan[],
+  targetColumnRefs: readonly number[] = plans.map(plan => plan.sourceColumnRef)
 ): void {
   if (plans.length === 0) return;
-  const { byRef: expandedByRef, tableRefs } = parsedColumns(tableResponse);
+  const { byRef: expandedByRef, byTableAndId, tableRefs } = parsedColumns(tableResponse);
   const hiddenByRef = hiddenColumnsByRef(sourceColumnsResponse, sourceTableId);
+
+  // The expanded and hidden projections must agree on every updated public
+  // identity, including ordinary PATCH targets canonicalized in the bundle.
+  for (const ref of targetColumnRefs) {
+    const expanded = expandedByRef.get(ref);
+    const hidden = hiddenByRef.get(ref);
+    if (!expanded || expanded.tableId !== sourceTableId || !hidden || expanded.id !== hidden.id)
+      throw new Error("Updated column identity observations disagree.");
+  }
 
   for (const plan of plans) {
     const source = hiddenByRef.get(plan.sourceColumnRef);
@@ -251,7 +261,9 @@ export function verifyReferenceDisplayMutation(
         `Updated relation column "${source.id}" no longer targets "${plan.targetTableId}".`
       );
     }
-    if (positiveInteger(source.fields.visibleCol) !== plan.visibleColumnRef) {
+    if (positiveInteger(source.fields.visibleCol) !== plan.visibleColumnRef ||
+        (Object.hasOwn(expandedSource.fields, "visibleCol") &&
+          expandedSource.fields.visibleCol !== source.fields.visibleCol)) {
       throw new Error(
         `Updated relation column "${source.id}" did not persist visibleColumnId "${plan.visibleColumnId}".`
       );
@@ -262,9 +274,15 @@ export function verifyReferenceDisplayMutation(
       ? hiddenByRef.get(displayRef)
       : undefined;
     const expandedHelper = displayRef ? expandedByRef.get(displayRef) : undefined;
+    const namedHelper = displayColumn ? byTableAndId.get(sourceTableId)?.get(displayColumn.id) : undefined;
     if (!displayColumn || !displayColumn.id.startsWith("gristHelper_Display") ||
         displayColumn.fields.isFormula !== true || displayColumn.fields.formula !== plan.displayFormula ||
-        (expandedHelper && (expandedHelper.tableId !== sourceTableId || expandedHelper.id !== displayColumn.id))) {
+        (Object.hasOwn(expandedSource.fields, "displayCol") &&
+          expandedSource.fields.displayCol !== displayRef) ||
+        (namedHelper && namedHelper.ref !== displayRef) ||
+        (expandedHelper && (expandedHelper.tableId !== sourceTableId || expandedHelper.id !== displayColumn.id ||
+          ["formula", "isFormula"].some(key => Object.hasOwn(expandedHelper.fields, key) &&
+            expandedHelper.fields[key] !== displayColumn.fields[key])))) {
       throw new Error(
         `Updated relation column "${source.id}" did not persist the expected display formula.`
       );

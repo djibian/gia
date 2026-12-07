@@ -1789,7 +1789,10 @@ source-table hidden display helper's native formula. Expanded inventory is
 bounded to 1000 tables and 5000 columns, hidden source inventory to 5000
 columns. The helper must be a native display formula column; native reuse
 of a matching helper is permitted. Resulting-ID correlation uses the same
-verified readback. Missing or contradictory observations fail closed before
+verified readback; expanded and hidden identities must agree for all updated
+columns, including canonicalized ordinary PATCH targets. Present display
+metadata in both projections must agree; omitted expanded helper fields are
+not treated as contradictions. Missing or contradictory observations fail closed before
 dispatch or report APPLIED after acknowledgement. No field-local display
 mutation, rendering, effective access or atomic compare-and-swap is claimed.
 ACL targets use one table and either all ordinary columns or 1–50 unique column
