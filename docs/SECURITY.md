@@ -70,7 +70,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    Verified sequential column deletion retains the verified prefix and
    separately identifies the acknowledged but unverified batch and unattempted
    suffix; censored native record identities remain private and are not treated
-   as absent.
+   as absent. Keyed record creation counts only acknowledged and observed row
+   identities as confirmed effects. Recovery observations after uncertain
+   dispatch are explicitly separate; definite pre-dispatch rejection is not
+   response loss.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the

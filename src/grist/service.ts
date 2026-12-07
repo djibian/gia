@@ -119,7 +119,11 @@ export class UncertainWriteError extends Error {
     public readonly remainingBatches: number,
     public readonly remainingItems: number,
     public readonly confirmedResults: unknown[],
-    public readonly cause: unknown
+    public readonly cause: unknown,
+    public readonly keyedRecovery?: {
+      recoveryObservations: readonly {requestIndex:number;recordId:number}[];
+      notAppliedItems: number;
+    }
   ) {
     super(
       `${operation} has an uncertain write outcome for batch ${uncertainBatch}. Do not retry the whole operation until the uncertain effect is reconciled.`

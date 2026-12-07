@@ -97,6 +97,9 @@ metadata that distinguishes ACL-censored names from absent records, without
 claiming preservation of native cascades. Sequential explicit column deletion
 reuses that internal identity observation and preserves verified-prefix,
 acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
+Keyed record seeding binds unique matching native readback to ordered creation
+acknowledgements across single and multiple seeds, retaining bounded recovery
+evidence without equating matching concurrent data with verified creation.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both

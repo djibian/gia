@@ -110,7 +110,8 @@ explicit writable fields are accepted. Gia queries up to two native records
 for that key and rejects duplicates, conflicting field values, malformed
 metadata and unverified persistence. If one row matches every supplied field,
 it returns its stable numeric ID without writing; otherwise it creates exactly
-one record and verifies the unique exact persisted values on readback.
+one record and verifies the unique exact persisted values and acknowledged
+native row ID on readback.
 Unrelated native columns are not updated. Formula columns cannot be written.
 Native coercion of submitted values that changes readback causes an uncertain
 outcome instead of a false success. This is useful for synthetic application
@@ -123,9 +124,24 @@ on one existing table in a single bounded request. The Owner-gated, complete
 multi-key read rejects duplicate requested or persisted keys, conflicting values,
 non-writable columns and truncated results before creating missing rows.
 The adapter validates schema and prior records again, creates only missing keys,
-then verifies all stable row IDs in input order. Replaying identical rows is a
-no-op. Uncertain or partial effects preserve only confirmed created indices/IDs
-and refuse blind batch retries. This is not a native uniqueness index, transaction,
+then verifies all stable row IDs in input order. For both keyed actions,
+a complete, ordered creation acknowledgement (including Gia's internal batches)
+must correlate with the native readback for every missing key; incomplete,
+duplicate or contradictory acknowledgements cannot establish verified creation.
+Replaying identical rows is a no-op. On a failed reconciliation after a received
+acknowledgement, only matching acknowledged and observed row IDs count as
+confirmed created indices/IDs. For keyed batch errors, `confirmedEffects`
+and `completedItems` never count rows lacking a matching native creation
+acknowledgement. Following uncertain native dispatch, matching unique rows may
+appear separately in `recoveryObservations` (requestIndex and recordId);
+these are observations, not causal creation evidence, and remain within
+`uncertainItems`. Unattempted native suffix items retain `remainingItems` /
+`remainingBatches`. A definite inner failed batch with fully verified prefix
+returns the existing partial-write result; if prefix verification is
+incomplete, the uncertain result separates its definitely failed count as
+`notAppliedItems`. A first definite rejection or local pre-dispatch guard
+retains its original error and performs no recovery read.
+Uncertain or partial outcomes forbid blind batch retries. This is not a native uniqueness index, transaction,
 concurrent upsert or cross-table orchestration; the external client reconciles
 before retrying. No additional MCP tool is introduced.
 

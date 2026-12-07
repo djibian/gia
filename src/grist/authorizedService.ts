@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -31,7 +31,7 @@ import {
   type AccessUserAttributeDefinitionInput,
   type AccessRulesSnapshot
 } from "./accessRules.js";
-import { GristApiError } from "./client.js";
+import { GristApiError, isUncertainGristEffect } from "./client.js";
 import type {
   GristColumnSpec,
   GristColumnUpdate,
@@ -112,6 +112,7 @@ import {
   projectPublicTables
 } from "./publicMetadata.js";
 import {
+  PartialBatchError,
   SchemaWriteVerificationError,
   UncertainWriteError,
   type DocumentMetadataUpdateInput,
@@ -2505,16 +2506,22 @@ export class AuthorizedGristService {
           await read() !== undefined) {
         throw new Error("Native record or schema changed before creation; reconcile first.");
       }
+      let acknowledged = false;
       try {
-        await this.inner.createRecords(id, tableId, [record]);
+        const response = await this.inner.createRecords(id, tableId, [record]);
+        acknowledged = true;
+        const createdIds = acknowledgedRecordIds(response, 1);
         const created = await read();
-        if (created === undefined) {
+        if (created === undefined || created !== createdIds[0]) {
           throw new Error("The created row could not be verified in native Grist.");
         }
         return { documentId: id, tableId, recordId: created, changed: true,
           persistedRecordVerified: true };
       } catch (error) {
-        throw new UncertainWriteError("ensure_record", 0, 0, 1, 1, 0, 0, [], error);
+        if (!acknowledged && !(error instanceof UncertainWriteError) && !isUncertainGristEffect(error))
+          throw error;
+        throw new UncertainWriteError("ensure_record", 0, 0, 1, 1, 0, 0, [],
+          acknowledged ? undefined : error instanceof UncertainWriteError ? error.cause : error);
       }
     });
   }
@@ -2570,30 +2577,72 @@ export class AuthorizedGristService {
           !isDeepStrictEqual(before, await read())) {
         throw new Error("Native schema or keyed batch changed before creation; reconcile first.");
       }
+      let acknowledged = false;
+      let createdIds: number[] | undefined;
       try {
-        await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        const response = await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        acknowledged = true;
+        createdIds = acknowledgedRecordIds(response, missing.length);
         const after = await read();
         if (after.some((recordId, index) =>
           recordId === undefined ||
-          (before[index] !== undefined && before[index] !== recordId))) {
+          (before[index] !== undefined && before[index] !== recordId)) ||
+          missing.some(({index}, position) => after[index] !== createdIds![position])) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
         return result(after, true);
       } catch (error) {
-        let confirmed: { requestIndex: number; recordId: number }[] = [];
+        const innerBatch = !acknowledged &&
+          (error instanceof PartialBatchError || error instanceof UncertainWriteError) ? error : undefined;
+        // createRecords reports transport/HTTP write uncertainty explicitly.
+        // A first definite refusal (including local pre-dispatch guards) is
+        // not response loss and must not be "recovered" from unrelated rows.
+        if (!acknowledged && !innerBatch && !isUncertainGristEffect(error)) throw error;
+
+        const acknowledgedPrefix = acknowledged ? missing.length : innerBatch?.completedItems ?? 0;
+        const uncertainDispatchItems = acknowledged ? 0 : innerBatch instanceof UncertainWriteError
+          ? innerBatch.uncertainItems : innerBatch ? 0 : missing.length;
+        const remainingItems = innerBatch?.remainingItems ?? 0;
+        const remainingBatches = innerBatch?.remainingBatches ?? 0;
+        const notAppliedItems = innerBatch instanceof PartialBatchError ? innerBatch.failedItems : 0;
+        if (innerBatch && acknowledgedPrefix > 0) {
+          try {
+            createdIds = acknowledgedRecordIds({
+              batches: innerBatch.completedBatches, results: innerBatch.confirmedResults
+            }, acknowledgedPrefix);
+          } catch { /* No trustworthy mapping for the acknowledged prefix. */ }
+        }
+
+        const confirmed: { requestIndex: number; recordId: number }[] = [];
+        const recoveryObservations: { requestIndex: number; recordId: number }[] = [];
         try {
           const after = await read();
           if (after.every((recordId, index) =>
             before[index] === undefined || before[index] === recordId)) {
-            confirmed = missing.flatMap(({index}) => {
+            missing.forEach(({index}, position) => {
               const recordId = after[index];
-              return recordId === undefined ? [] : [{requestIndex:index,recordId}];
+              if (recordId === undefined) return;
+              if (position < acknowledgedPrefix) {
+                if (createdIds?.[position] === recordId) confirmed.push({requestIndex:index,recordId});
+              } else if (position < acknowledgedPrefix + uncertainDispatchItems) {
+                // A matching row may have been inserted by a concurrent writer.
+                // This is observation only, never a confirmed write effect.
+                recoveryObservations.push({requestIndex:index,recordId});
+              }
             });
           }
         } catch { /* Ambiguous post-state remains uncertain, never assume no effect. */ }
+        if (innerBatch instanceof PartialBatchError && confirmed.length === acknowledgedPrefix) {
+          throw new PartialBatchError("ensure_records", innerBatch.completedBatches,
+            confirmed.length, innerBatch.failedBatch, innerBatch.cause, confirmed,
+            notAppliedItems, remainingBatches, remainingItems);
+        }
         throw new UncertainWriteError(
           "ensure_records", 0, confirmed.length, 1,
-          missing.length - confirmed.length, 0, 0, confirmed, error
+          missing.length - confirmed.length - remainingItems - notAppliedItems,
+          remainingBatches, remainingItems, confirmed,
+          acknowledged ? undefined : innerBatch instanceof UncertainWriteError ? innerBatch.cause : error,
+          { recoveryObservations, notAppliedItems }
         );
       }
     });

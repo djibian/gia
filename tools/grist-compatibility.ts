@@ -793,6 +793,14 @@ async function run(): Promise<void> {
     assert(seededRecord.changed && seededRecord.persistedRecordVerified &&
       Number.isSafeInteger(seededRecord.recordId) && seededRecord.recordId > 0,
       "native_ensure_record_first_create");
+    const nativeKeyedRows = await gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(documentId)}/tables/${TABLE_ID}/records`) as {
+        records:Array<{id:number;fields:{Name?:string;Qty?:number}}>
+      };
+    assert(nativeKeyedRows.records.filter(row=>row.fields.Name===keyed.fields.Name).length===1&&
+      nativeKeyedRows.records.some(row=>row.id===seededRecord.recordId&&
+        row.fields.Name===keyed.fields.Name&&row.fields.Qty===keyed.fields.Qty),
+      "native_ensure_record_identity_not_observed");
     const repeatedRecord = resultJson(await callTool(bridgeBaseUrl, "grist_add_records", {
       action: "ensure_record", documentId, tableId: TABLE_ID,
       keyColumnId: "Name", record: keyed
@@ -851,6 +859,10 @@ async function run(): Promise<void> {
       `/api/docs/${encodeURIComponent(documentId)}/tables/${TABLE_ID}/records`) as {
         records:Array<{id:number;fields:{Name?:string}}>
       };
+    assert(batchRecords.every((record,index)=>
+      afterBatch.records.filter(row=>row.fields.Name===record.fields.Name).length===1&&
+      afterBatch.records.some(row=>row.id===batchCreated.recordIds[index]&&row.fields.Name===record.fields.Name)),
+      "native_ensure_records_ordered_identity_not_observed");
     assert(!afterBatch.records.some(row=>
       row.fields.Name==="Gia-Batch-C-MustNotExist-295"),
       "native_batch_wrote_despite_preflight_conflict");

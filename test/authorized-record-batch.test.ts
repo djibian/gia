@@ -4,7 +4,9 @@ import type { AuditLogger } from "../src/audit/auditLogger.js";
 import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
-import { UncertainWriteError, type GristService } from "../src/grist/service.js";
+import { PartialBatchError, UncertainWriteError, type GristService } from "../src/grist/service.js";
+import { GristApiError, GristTransportError } from "../src/grist/client.js";
+import { errorResult } from "../src/mcp/results.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
 type Row = { id: number; fields: { Name: string; Qty: number } };
@@ -15,7 +17,12 @@ function harness(options: {
   ownerDenied?: boolean;
   grantDenied?: boolean;
   partialWrite?: boolean;
+  firstFailure?: "definite" | "predispatch" | "uncertain";
+  definitePartial?: boolean;
   maxReadRecords?: number;
+  single?: boolean;
+  requestedCount?: number;
+  acknowledgement?: "replaced" | "swapped" | "incomplete" | "duplicate" | "batched" | "partial_match" | "prefix_conflict" | "prefix_match";
 } = {}) {
   let rows = (options.initial ?? []).map(row => ({
     id: row.id, fields: { ...row.fields }
@@ -38,22 +45,53 @@ function harness(options: {
       filter: { Name: string[] }; limit: number
     }) => {
       reads++;
-      assert.equal(query.limit, 5);
+      assert.equal(query.limit, options.single ? 2 : 2*(options.requestedCount??2)+1);
       return { records: rows.filter(row =>
         query.filter.Name.includes(row.fields.Name)).map(row => ({
         id: row.id, fields: { ...row.fields }
       })) };
     },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
+      if (options.firstFailure) {
+        // A concurrent writer creates matching rows; the attempted operation
+        // does not necessarily create any of them.
+        rows.push(...records.map((item,index)=>({id:100+index,fields:{...item.fields}})));
+        if(options.firstFailure==="predispatch")
+          throw new Error("Write count exceeds configured maximum");
+        writes++;
+        if(options.firstFailure==="definite")
+          throw new GristApiError("Native write refused",400,"PRIVATE_BODY","NOT_APPLIED");
+        throw new UncertainWriteError("createRecords",0,0,1,records.length,0,0,[],
+          new GristTransportError("Native response lost","UNCERTAIN"));
+      }
       writes++;
+      const created: {id:number}[] = [];
       for (const [index, item] of records.entries()) {
-        rows.push({ id: Math.max(0, ...rows.map(row => row.id)) + 1,
-          fields: { ...item.fields } });
+        const id = Math.max(0, ...rows.map(row => row.id)) + 1;
+        rows.push({ id, fields: { ...item.fields } });
+        created.push({id});
         if (options.partialWrite && index === 0) {
-          throw new Error("Native response lost after partial effect");
+          throw new UncertainWriteError("createRecords",0,0,1,records.length,0,0,[],
+            new GristTransportError("Native response lost after partial effect","UNCERTAIN"));
         }
       }
-      return { created: records.length };
+      switch (options.acknowledgement) {
+        case "prefix_conflict":
+        case "prefix_match":
+          const prefix = [{records:[{id:options.acknowledgement==="prefix_match"?created[0]!.id:999}]}];
+          if(options.definitePartial)
+            throw new PartialBatchError("createRecords",1,1,2,
+              new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED"),prefix,1,1,1);
+          throw new UncertainWriteError("createRecords",1,1,2,1,1,1,prefix,
+            new GristTransportError("Native response lost; later batch not attempted","UNCERTAIN"));
+        case "replaced": return {records:created.map(({id})=>({id:id+100}))};
+        case "swapped": return {records:[...created].reverse()};
+        case "incomplete": return {records:created,resultNormalizationIncomplete:true};
+        case "duplicate": return {records:created.map(()=>created[0])};
+        case "batched": return {batches:created.length,results:created.map(row=>({records:[row]}))};
+        case "partial_match": return {records:created.map((row,index)=>index===0?row:{id:row.id+100})};
+        default: return {records:created};
+      }
     }
   } as unknown as GristService;
   const auth = {
@@ -136,17 +174,148 @@ test("Owner/grant/read-bound refusal prevents creation", async () => {
   assert.equal(small.state().writes, 0);
 });
 
-test("partial native effect reports only confirmed request-index/row identities", async () => {
+test("response loss reports matching row observation separately from confirmed effects", async () => {
   const h = harness({ partialWrite: true });
   await assert.rejects(h.service.ensureRecords("doc", "Stages", "Name", inputs),
     (error: unknown) => {
       assert.ok(error instanceof UncertainWriteError);
       assert.equal(error.operation, "ensure_records");
-      assert.equal(error.completedItems, 1);
-      assert.equal(error.uncertainItems, 1);
-      assert.deepEqual(error.confirmedResults, [{ requestIndex: 0, recordId: 1 }]);
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.completedItems, 0);
+      assert.equal(body.uncertainItems, 2);
+      assert.deepEqual(body.confirmedEffects, []);
+      assert.deepEqual(body.recoveryObservations, [{ requestIndex: 0, recordId: 1 }]);
+      assert.equal(body.retryWholeOperation,false);
       return true;
     });
   assert.equal(h.state().rows.length, 1);
   assert.equal(h.state().writes, 1);
+});
+
+test("single-row reconciliation requires the acknowledged row identity, not merely equal values",async()=>{
+  for (const acknowledgement of [undefined,"replaced","incomplete"] as const) {
+    const h=harness({single:true,...(acknowledgement?{acknowledgement}:{})});
+    const result=h.service.ensureRecord("doc","Stages","Name",inputs[0]!);
+    if(!acknowledgement){
+      assert.deepEqual(await result,{documentId:"doc",tableId:"Stages",recordId:1,
+        changed:true,persistedRecordVerified:true});
+      assert.deepEqual(await h.service.ensureRecord("doc","Stages","Name",inputs[0]!),
+        {documentId:"doc",tableId:"Stages",recordId:1,changed:false,persistedRecordVerified:true});
+    }else{
+      await assert.rejects(result,error=>{
+        assert.ok(error instanceof UncertainWriteError);
+        assert.equal(error.operation,"ensure_record");
+        assert.deepEqual(error.confirmedResults,[]);
+        assert.equal(error.uncertainItems,1);
+        return true;
+      });
+    }
+    assert.equal(h.state().writes,1);
+  }
+});
+
+test("multi-key reconciliation correlates ordered native acknowledgements and preserves only matching evidence",async()=>{
+  for(const acknowledgement of ["replaced","swapped","incomplete","duplicate","batched","partial_match"] as const){
+    const h=harness({acknowledgement});
+    const result=h.service.ensureRecords("doc","Stages","Name",inputs);
+    if(acknowledgement==="batched"){
+      assert.deepEqual(await result,{documentId:"doc",tableId:"Stages",recordIds:[1,2],
+        changed:true,createdIndices:[0,1],persistedRecordsVerified:true});
+    }else{
+      await assert.rejects(result,error=>{
+        assert.ok(error instanceof UncertainWriteError);
+        const partial=acknowledgement==="partial_match";
+        assert.deepEqual(error.confirmedResults,partial?[{requestIndex:0,recordId:1}]:[]);
+        assert.equal(error.completedItems,partial?1:0);
+        assert.equal(error.uncertainItems,partial?1:2);
+        return true;
+      });
+    }
+    assert.equal(h.state().writes,1);
+  }
+});
+
+test("failed native batch retains matching acknowledged prefix and uncertain-row observation, not an unattempted suffix",async()=>{
+  for(const acknowledgement of ["prefix_match","prefix_conflict"] as const){
+    const h=harness({acknowledgement,requestedCount:3});
+    // The harness exposes all three matching rows on readback, simulating a
+    // concurrent insertion for the explicitly unattempted last native batch.
+    await assert.rejects(h.service.ensureRecords("doc","Stages","Name",[
+      ...inputs,{fields:{Name:"C",Qty:3}}
+    ]),error=>{
+      assert.ok(error instanceof UncertainWriteError);
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.deepEqual(body.confirmedEffects,
+        acknowledgement==="prefix_match"?[{requestIndex:0,recordId:1}]:[]);
+      assert.deepEqual(body.recoveryObservations,[{requestIndex:1,recordId:2}]);
+      assert.equal(body.completedItems,acknowledgement==="prefix_match"?1:0);
+      assert.equal(body.uncertainItems,acknowledgement==="prefix_match"?1:2);
+      assert.equal(body.remainingItems,1);
+      assert.equal(body.remainingBatches,1);
+      assert.equal(body.notAppliedItems,0);
+      assert.equal(body.retryWholeOperation,false);
+      return true;
+    });
+    assert.equal(h.state().writes,1);
+  }
+});
+
+
+test("first definite refusal or local pre-dispatch limit is not response loss for either keyed action",async()=>{
+  for(const firstFailure of ["definite","predispatch","uncertain"] as const){
+    for(const single of [true,false]){
+      const h=harness({firstFailure,single});
+      const result=single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+        h.service.ensureRecords("doc","Stages","Name",inputs);
+      await assert.rejects(result,error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        if(firstFailure==="uncertain"){
+          assert.equal(body.code,"uncertain_write");
+          assert.equal(body.retryWholeOperation,false);
+          assert.deepEqual(body.confirmedEffects,[]);
+          assert.equal(body.completedItems,0);
+          assert.equal(body.uncertainItems,single?1:2);
+          if(!single)assert.deepEqual(body.recoveryObservations,
+            [{requestIndex:0,recordId:100},{requestIndex:1,recordId:101}]);
+        }else{
+          assert.equal(body.code,firstFailure==="definite"?"grist_upstream":"operation_failed");
+          assert.equal(body.confirmedEffects,undefined);
+          assert.equal(body.recoveryObservations,undefined);
+          assert.equal(body.uncertainItems,undefined);
+        }
+        assert.doesNotMatch(JSON.stringify(body),/PRIVATE_BODY/);
+        return true;
+      });
+      assert.equal(h.state().reads,firstFailure==="uncertain"&&!single?3:2);
+      assert.equal(h.state().writes,firstFailure==="predispatch"?0:1);
+    }
+  }
+});
+
+test("definitely failed later batch is separate from acknowledged prefix and unattempted suffix",async()=>{
+  for(const acknowledgement of ["prefix_match","prefix_conflict"] as const){
+    const h=harness({acknowledgement,requestedCount:3,definitePartial:true});
+    await assert.rejects(h.service.ensureRecords("doc","Stages","Name",[
+      ...inputs,{fields:{Name:"C",Qty:3}}
+    ]),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.remainingItems,1);
+      assert.equal(body.retryWholeOperation,false);
+      if(acknowledgement==="prefix_match"){
+        assert.equal(body.code,"partial_write");
+        assert.deepEqual(body.confirmedEffects,[{requestIndex:0,recordId:1}]);
+        assert.equal(body.completedItems,1);
+        assert.equal(body.failedItems,1);
+      }else{
+        assert.equal(body.code,"uncertain_write");
+        assert.deepEqual(body.confirmedEffects,[]);
+        assert.deepEqual(body.recoveryObservations,[]);
+        assert.equal(body.completedItems,0);
+        assert.equal(body.uncertainItems,1);
+        assert.equal(body.notAppliedItems,1);
+      }
+      assert.doesNotMatch(JSON.stringify(body),/PRIVATE_BODY/);
+      return true;
+    });
+  }
 });
