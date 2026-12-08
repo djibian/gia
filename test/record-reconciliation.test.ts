@@ -11,7 +11,7 @@ import { errorResult } from "../src/mcp/results.js";
 
 type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplicate?:boolean;
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
-  drift?:"schema"|"values"|"postSchema"|"postValues"|"postRead";
+  drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain"};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0;
@@ -26,7 +26,8 @@ function harness(options:Options={}){
         options.drift==="postSchema"&&schemaReads===3?2:1,summarySourceTable:options.summary?1:0,onDemand:false},
         columns:[
           {id:"Name",fields:{colRef:10,type:"Text",isFormula:false,formula:""}},
-          {id:"Qty",fields:{colRef:11,type:"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
+          {id:"Qty",fields:{colRef:(options.drift==="column"&&schemaReads===2||
+            options.drift==="duringRowRead"&&reads>=2)?12:11,type:"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
         ]}]};
     },
     queryRecords:async(_id:string,_table:string,query:unknown)=>{
@@ -73,7 +74,8 @@ test("reconcile refuses authorization, missing/ambiguous rows, opaque cells and 
   for(const options of [
     {ownerDenied:true},{grantDenied:true},{missing:true},{duplicate:true},{unexpected:true},
     {cell:["C"]},{cell:["E","Private"]},{cell:null},{cell:"1"},{cell:99},
-    {formula:true},{trigger:true},{summary:true},{drift:"schema"},{drift:"values"}
+    {formula:true},{trigger:true},{summary:true},{drift:"schema"},{drift:"column"},
+    {drift:"duringRowRead"},{drift:"values"}
   ] as Options[]){
     const h=harness(options);
     await assert.rejects(run(h));
@@ -110,4 +112,20 @@ test("reconcile distinguishes acknowledged failed verification from uncertain an
     });
     assert.equal(h.state().reads,2);
   }
+});
+
+
+test("partly desired state patches only remaining values; one third value refuses all changes",async()=>{
+  const mixed=harness();
+  await mixed.service.reconcileRecord("doc","Items",7,{Name:"Previous",Qty:1},{Name:"A",Qty:2});
+  assert.deepEqual(mixed.state().writes,[[{id:7,fields:{Qty:2}}]]);
+  const conflict=harness({cell:9});
+  await assert.rejects(conflict.service.reconcileRecord("doc","Items",7,
+    {Name:"A",Qty:1},{Name:"B",Qty:2}),/conflict/);
+  assert.deepEqual(conflict.state().writes,[]);
+  assert.equal(conflict.state().cells.Name,"A");
+  // Even an already-desired row cannot prove stable identity after replacement.
+  const noop=harness({cell:2,drift:"column"});
+  await assert.rejects(run(noop),/schema changed/);
+  assert.deepEqual(noop.state().writes,[]);
 });

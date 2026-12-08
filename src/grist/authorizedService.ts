@@ -2644,12 +2644,15 @@ export class AuthorizedGristService {
         recordId,before);
       const values=await read();
       const patch=planRecordReconciliation(values,expected,fields);
+      const changed=Object.keys(patch).length>0;
+      if(changed&&!isDeepStrictEqual(values,await read()))
+        throw Error("Native reconciliation values changed before writing; reconcile first.");
+      // Re-resolve native endpoints after the last value observation, including
+      // the no-op path. This catches replacement during the fresh row GET.
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
       const result=(changed:boolean)=>({documentId:id,tableId,recordId,changed,persistedRecordVerified:true});
-      if(!Object.keys(patch).length)return result(false);
-      if(!isDeepStrictEqual(values,await read()))
-        throw Error("Native reconciliation values changed before writing; reconcile first.");
+      if(!changed)return result(false);
       // Existing bounded native PATCH owns dispatch, permission enforcement and
       // uncertain effect reporting. Only explicitly changed scalar fields go upstream.
       await this.inner.updateRecords(id,tableId,[{id:recordId,fields:patch}]);
