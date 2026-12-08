@@ -386,6 +386,20 @@ export class GristClient {
     );
   }
 
+  async createMissingKeyedRecords(
+    documentIdOrUrl:string,tableId:string,keyColumnId:string,records:NewGristRecord[]
+  ):Promise<unknown> {
+    const documentId=this.normalizeDocumentId(documentIdOrUrl);
+    const entries=records.map(({fields})=>({
+      require:{[keyColumnId]:fields[keyColumnId]},
+      fields:Object.fromEntries(Object.entries(fields).filter(([id])=>id!==keyColumnId))
+    }));
+    return this.request(
+      `/api/docs/${encodeURIComponent(documentId)}/tables/${encodeURIComponent(tableId)}/records?noupdate=true&onmany=none`,
+      {method:"PUT",body:JSON.stringify({records:entries})}
+    );
+  }
+
   async updateRecords(
     documentIdOrUrl: string,
     tableId: string,
