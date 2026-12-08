@@ -332,3 +332,26 @@ test("fixed create-only PUT never exposes a generic upsert request",async()=>{
     ]});
   }finally{mock.restore();}
 });
+
+// Verified deletion must distinguish an explicit JSON null from no response body.
+test("verified deletion requires explicit JSON acknowledgement without changing ordinary deletion", async () => {
+  for (const status of [200, 204]) {
+    const mock = mockFetch(null, status);
+    try {
+      assert.equal(await client().deleteRecords("doc123", "Items", [7]), null);
+      await assert.rejects(client().deleteRecords("doc123", "Items", [7], true), error => {
+        assert.ok(error instanceof GristTransportError);
+        assert.equal(error.effectKnowledge, "UNCERTAIN");
+        return true;
+      });
+      assert.equal(mock.requests.length, 2);
+    } finally { mock.restore(); }
+  }
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => new Response("null", {
+      status: 200, headers: { "Content-Type": "application/json" }
+    })) as typeof fetch;
+    assert.equal(await client().deleteRecords("doc123", "Items", [7], true), null);
+  } finally { globalThis.fetch = original; }
+});

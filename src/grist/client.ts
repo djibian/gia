@@ -418,7 +418,8 @@ export class GristClient {
   async deleteRecords(
     documentIdOrUrl: string,
     tableId: string,
-    recordIds: number[]
+    recordIds: number[],
+    requireJsonBody = false
   ): Promise<unknown> {
     const documentId = this.normalizeDocumentId(documentIdOrUrl);
     return this.request(
@@ -426,7 +427,8 @@ export class GristClient {
       {
         method: "POST",
         body: JSON.stringify(recordIds)
-      }
+      },
+      requireJsonBody
     );
   }
 
@@ -471,7 +473,7 @@ export class GristClient {
     );
   }
 
-  private async request(path: string, init: RequestInit = {}): Promise<unknown> {
+  private async request(path: string, init: RequestInit = {}, requireJsonBody = false): Promise<unknown> {
     const method = (init.method ?? "GET").toUpperCase();
     const mayMutate = method !== "GET" && method !== "HEAD";
     let response: Response;
@@ -515,7 +517,15 @@ export class GristClient {
       );
     }
 
-    if (!body) return null;
+    if (!body) {
+      if (requireJsonBody) {
+        throw new GristTransportError(
+          "Grist API response omitted the required JSON acknowledgement.",
+          mayMutate ? "UNCERTAIN" : "NOT_APPLIED"
+        );
+      }
+      return null;
+    }
 
     try {
       return JSON.parse(body);

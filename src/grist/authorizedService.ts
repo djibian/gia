@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -95,7 +95,7 @@ import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdat
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
-import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult } from "./nativeCalculation.js";
+import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
@@ -2656,12 +2656,18 @@ export class AuthorizedGristService {
     return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records);
   }
 
-  private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records",
+  async deleteVerifiedRecords(documentIdOrUrl:string,tableId:string,records:RecordExpectation[]):Promise<unknown> {
+    // Deletion uses the same typed field/schema comparison, with no desired write.
+    return this.reconcileStoredRows("delete_verified_records",documentIdOrUrl,tableId,
+      records.map(row=>({...row,fields:row.expected})));
+  }
+
+  private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records"|"delete_verified_records",
     documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
-    const single=operation==="reconcile_record";
+    const single=operation==="reconcile_record",deletion=operation==="delete_verified_records";
     assertPublicTableId(tableId);
-    if(!Array.isArray(records)||records.length<(single?1:2)||records.length>(single?1:16))
-      throw Error("Provide one reconciliation row or 2–16 batch rows.");
+    if(!Array.isArray(records)||records.length<(single||deletion?1:2)||records.length>(single?1:16))
+      throw Error("Provide one reconciliation row, 2–16 batch rows or 1–16 deletion targets.");
     const keys=[...new Set(records.flatMap(row=>
       validateRecordReconciliation(row.recordId,row.expected,row.fields)))].sort();
     if(keys.length>MAX_RECONCILIATION_COLUMNS)
@@ -2672,43 +2678,62 @@ export class AuthorizedGristService {
       await this.inner.assertDocumentOwner(id);
       if(!single&&this.inner.maxWriteRecords>0&&records.length>this.inner.maxWriteRecords)
         throw Error("Record reconciliation exceeds the configured write limit.");
+      const assertDeletionPolicy=async()=>{
+        await this.inner.assertDocumentOwner(id);
+        if(!await this.inner.hasUnrestrictedBootstrapPolicy(id))
+          throw Error("Verified deletion requires unrestricted native bootstrap policy.");
+      };
+      if(deletion){
+        if(records.length>this.inner.writeBatchRecords)
+          throw Error("Verified deletion requires one bounded native write batch.");
+        if(!await this.inner.hasUnrestrictedBootstrapPolicy(id))
+          throw Error("Verified deletion requires unrestricted native bootstrap policy.");
+      }
       const readSchema=async()=>recordReconciliationSchema(
         await this.inner.listTables(id,{expandColumns:true}),tableId,keys,records);
       const before=await readSchema();
-      const read=async()=>readReconciliationValues(
-        await this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"}),
-        records,before);
+      const readRows=()=>this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"});
+      const read=async()=>readReconciliationValues(await readRows(),records,before);
       const values=await read();
       const patches=records.map(({recordId,expected,fields},index)=>({
         id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)
       })).filter(row=>Object.keys(row.fields).length>0);
-      const changed=patches.length>0;
+      const changed=deletion||patches.length>0;
+      if(deletion)await assertDeletionPolicy();
       if(changed&&patches.length>this.inner.writeBatchRecords)
         throw Error("Reconciliation requires one bounded native write bundle; split the request.");
       if(changed&&!isDeepStrictEqual(values,await read()))
         throw Error("Native reconciliation values changed before writing; reconcile first.");
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
-      const result=()=>({documentId:id,tableId,changed,...(single
+      const writeIds=deletion?ids:patches.map(row=>row.id);
+      const result=()=>({documentId:id,tableId,changed,...(deletion?
+        {recordIds:ids,deletedRecordIds:ids,persistedAbsenceVerified:true}:single
         ? {recordId:ids[0],persistedRecordVerified:true}
         : {recordIds:ids,updatedRecordIds:patches.map(row=>row.id),persistedRecordsVerified:true})});
       if(!changed)return result();
       // One fixed native bundle; never pad or rewrite already-desired fields.
       try {
-        await this.inner.updateReconciledRecords(id,tableId,patches);
+        if(deletion)await this.inner.deleteReconciledRecords(id,tableId,ids);
+        else await this.inner.updateReconciledRecords(id,tableId,patches);
       } catch(error) {
         if(!single&&error instanceof UncertainWriteError)
           throw new UncertainWriteError(operation,error.completedBatches,error.completedItems,
             error.uncertainBatch,error.uncertainItems,error.remainingBatches,error.remainingItems,
-            error.confirmedResults,error.cause,undefined,patches.map(row=>row.id));
+            error.confirmedResults,error.cause,undefined,writeIds);
         throw error;
       }
       try {
-        if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
+        if(deletion){
+          if(selectNativeRows(await readRows(),ids)?.size!==0||
+            !isDeepStrictEqual(before,await readSchema()))
+            throw Error("Native record absence could not be verified.");
+          await assertDeletionPolicy();
+        }else if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
           !isDeepStrictEqual(before,await readSchema()))
           throw Error("Native record postcondition differs.");
       } catch {
-        throw new RecordReconciliationVerificationError(operation,single?undefined:patches.map(row=>row.id));
+        throw new RecordReconciliationVerificationError(operation,single?undefined:writeIds);
       }
       return result();
     });

@@ -1186,6 +1186,95 @@ async function run(): Promise<void> {
         body:JSON.stringify([["RemoveTable",scalarTable],["RemoveTable",targetTable]])});
     }
 
+    // Verified record deletion, including native absence/identity limits.
+    {
+      const deletionDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Verified Deletion"}),"native_record_deletion_doc"),"create_document");
+      const table="Compat_RecordAbsence", neighbor="Compat_RecordAbsenceNeighbor";
+      const root="/api/docs/"+encodeURIComponent(deletionDoc);
+      const request=(records:{recordId:number;expected:Record<string,unknown>}[])=>({
+        action:"delete_verified_records",documentId:deletionDoc,tableId:table,records
+      });
+      const path=root+"/tables/"+table+"/records";
+      const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,root+"/apply",
+        {method:"POST",body:JSON.stringify(actions)});
+      const read=async(ids:number[],key=apiKey)=>(await gristApi(gristBaseUrl,key,
+        path+"?cellFormat=typed&limit="+ids.length+"&filter="+encodeURIComponent(JSON.stringify({id:ids}))) as MetaRecords).records;
+      const readNeighbor=async()=>(await gristApi(gristBaseUrl,apiKey,
+        root+"/tables/"+neighbor+"/records?cellFormat=typed") as MetaRecords).records;
+      const remove=(ids:number[])=>gristApi(gristBaseUrl,apiKey,path+"/delete",
+        {method:"POST",body:JSON.stringify(ids)});
+      await apply([
+        ["AddTable",table,[{id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Mask",type:"Bool"}]],
+        ["AddRecord",table,1,{Name:"control",Qty:11,Mask:false}],
+        ["AddRecord",table,2,{Name:"middle",Qty:22,Mask:true}],
+        ["AddRecord",table,3,{Name:"last",Qty:33,Mask:false}],
+        ["AddTable",neighbor,[{id:"Target",type:"Ref:"+table},{id:"Targets",type:"RefList:"+table},{id:"Note",type:"Text"}]],
+        ["AddRecord",neighbor,1,{Target:3,Targets:["L",1,3],Note:"sentinel"}]
+      ]);
+      try {
+        const before=await read([1,2,3]), otherBefore=await readNeighbor();
+        assert(before.length===3&&before.some(row=>row.id===3&&row.fields.Name==="last")&&
+          isDeepStrictEqual(otherBefore[0]?.fields.Target,["R",table,3])&&
+          isDeepStrictEqual(otherBefore[0]?.fields.Targets,["r",table,[1,3]]),"native_delete_probe_fixture");
+        await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:3,expected:{Name:"wrong"}}]));
+        assert(isDeepStrictEqual(await read([1,2,3]),before),"native_verified_delete_conflict_preservation");
+        const removed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",
+          request([{recordId:3,expected:{Name:"last",Qty:33}}])),"native_verified_delete");
+        assert(removed.changed===true&&removed.persistedAbsenceVerified===true&&
+          isDeepStrictEqual(removed.deletedRecordIds,[3]),"native_verified_delete_ack");
+        assert((await read([3])).length===0&&isDeepStrictEqual(await read([1,2,3]),
+          before.filter(row=>row.id!==3)),"native_delete_probe_filtered_absence");
+        const otherAfter=await readNeighbor();
+        assert(otherAfter.length===1&&otherAfter[0]?.id===otherBefore[0]?.id&&
+          isDeepStrictEqual(otherAfter[0]?.fields.Target,["R",table,0])&&
+          isDeepStrictEqual(otherAfter[0]?.fields.Targets,["r",table,[1]])&&
+          otherAfter[0]?.fields.Note==="sentinel","native_delete_probe_reference_cleanup");
+        await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:3,expected:{Name:"last",Qty:33}}]));
+        // Native IDs are not permanent row incarnations.
+        const created=await gristApi(gristBaseUrl,apiKey,path,{method:"POST",
+          body:JSON.stringify({records:[{fields:{Name:"replacement",Qty:99,Mask:false}}]})}) as {records:Array<{id:number}>};
+        assert(created.records.length===1&&created.records[0]?.id===3&&
+          (await read([3]))[0]?.fields.Name==="replacement","native_delete_probe_id_reuse");
+        const replacement=await read([1,2,3]);
+        assert(await remove([999])===null,"native_delete_missing_ack");
+        await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:3,expected:{Name:"last"}}]));
+        assert(isDeepStrictEqual(await read([1,2,3]),replacement)&&
+          isDeepStrictEqual(await readNeighbor(),otherAfter),"native_delete_probe_missing_target_preservation");
+        // A non-returned row must not be confused with absence under ACL.
+        const viewer="compat-record-absence-viewer@example.invalid";
+        const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Record absence viewer");
+        const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
+          method:"PATCH",body:JSON.stringify({delta:{users:{[viewer]:role}}})});
+        const added=await apply([
+          ["AddRecord","_grist_ACLResources",-1,{tableId:table,colIds:"*"}],
+          ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER and rec.Mask == True",permissionsText:"-R"}]
+        ]) as {retValues:number[]};
+        const [resourceId,ruleId]=added.retValues;
+        assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_delete_probe_acl_ids");
+        try {
+          await access("viewers");
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:1,expected:{Name:"control"}}]));
+          assert((await read([1],viewerKey)).length===1&&(await read([2],viewerKey)).length===0&&
+            (await read([2]))[0]?.id===2,"native_delete_probe_masked_not_absent");
+          const denied=await gristStatus(gristBaseUrl,viewerKey,path+"/delete",{
+            method:"POST",body:JSON.stringify([1])});
+          assert(denied===403&&isDeepStrictEqual(await read([1,2,3]),replacement),
+            "native_delete_probe_viewer_refusal");
+        } finally {
+          await access(null);
+          await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);
+        }
+        const batch=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",
+          request([{recordId:3,expected:{Name:"replacement"}},{recordId:2,expected:{Qty:22}}])),"native_verified_delete_batch");
+        assert(batch.persistedAbsenceVerified===true&&isDeepStrictEqual(batch.deletedRecordIds,[3,2])&&
+          isDeepStrictEqual(await read([1,2,3]),before.filter(row=>row.id===1)),"native_verified_delete_batch_absence");
+        console.log("native verified record deletion: ack, filtered absence, ID reuse, reference cleanup, masked row and viewer refusal PASS");
+      } finally {
+        await apply([["RemoveTable",neighbor],["RemoveTable",table]]);
+      }
+    }
+
     // #295 restart-safe typed bootstrap: create on a new document, repeat after
     // subsequent column changes and reject conflicts before any native write.
     const seedAlpha={id:"Compat_SeedAlpha",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]};

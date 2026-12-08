@@ -174,6 +174,31 @@ uncertainty retains native batch evidence with attemptedRecordIds identifying
 the dispatched subset, never the already-desired rows.
 No automatic retry, extra authority, CAS or guarantee of dependent effects.
 
+`grist_change_records(action="delete_verified_records")` accepts
+`{action,documentId,tableId,records:[{recordId,expected}]}` with 1–16 distinct
+positive safe row IDs, nonempty explicit expected field maps from the same
+supported typed stored-value subset, and at most 32 distinct public columns.
+It requires existing doc:write authorization, native Owner, an ordinary unlocked
+table and verified unrestricted bootstrap policy (no custom ACLs/shares).
+The adapter checks all rows are present and uniquely visible with exact
+expected values, repeats native Owner/policy, typed row and stable schema checks
+before one bounded native POST /records/delete request, and requires exact null
+acknowledgement. Already absent, hidden, mismatching or malformed targets refuse
+dispatch. Success requires an empty bounded native ID-filtered readback under
+unchanged stable schema and renewed Owner/unrestricted policy checks.
+Success returns documentId, tableId, recordIds, deletedRecordIds (both in
+request order), changed:true and persistedAbsenceVerified:true. This attests
+observed absence after native acknowledgement, not permanent row identity,
+causal proof of the removal of a particular row incarnation, atomic CAS or
+preservation of native dependent effects (including incoming references).
+Acknowledged but unverified absence returns write_verification_failed with
+effectState:"APPLIED" (native acknowledgement, not verified deletion),
+acknowledgedRecordIds, postconditionVerified:false and retryWholeOperation:false;
+uncertain dispatch reports attemptedRecordIds, never blind retry. Native IDs
+may be reused and absence may change after observation. This operation is
+explicitly destructive, not a replay-idempotent ensure-absence operation.
+Ordinary delete behavior is unchanged.
+
 The bounded `grist_add_records(action="ensure_record")` reconciles **one**
 explicit keyed record on a caller-authorized document. A fresh native Owner
 check prevents partially visible row sets from silently duplicating data.

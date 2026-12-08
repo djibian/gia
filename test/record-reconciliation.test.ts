@@ -13,9 +13,11 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
+  deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
   secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
-  let reads=0,schemaReads=0,ownerProofs=0;
+  let reads=0,schemaReads=0,ownerProofs=0,policyReads=0;
+  const removed=new Set<number>();
   let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
   if(Object.hasOwn(options,"cell"))cells.Qty=options.cell;
   let second:Record<string,unknown>={Name:"B",Qty:3,Untouched:"other"};
@@ -24,6 +26,11 @@ function harness(options:Options={}){
   const inner={
     maxWriteRecords:options.writeLimit??16,writeBatchRecords:options.batchLimit??16,
     assertDocumentOwner:async()=>{ownerProofs++;if(options.ownerDenied)throw Error("Owner required");},
+    hasUnrestrictedBootstrapPolicy:async()=>{
+      policyReads++;
+      return options.policy!=="restricted"&&!(options.policy==="preDrift"&&policyReads>=2)&&
+        !(options.policy==="postDrift"&&policyReads>=3);
+    },
     listTables:async()=>{
       schemaReads++;
       return {tables:[{id:"Items",fields:{tableRef:options.drift==="schema"&&schemaReads===2||
@@ -40,8 +47,19 @@ function harness(options:Options={}){
       if(options.drift==="values"&&reads===2)cells.Qty=3;
       if(options.drift==="postRead"&&reads===3)throw Error("PRIVATE_READ");
       if(options.missing)return {records:[]};
+      if(options.deleteMode==="malformed"&&reads===3)return {records:null};
+      if(options.deleteMode&&removed.size>0)return {records:options.deleteMode==="reused"?
+        [{id:7,fields:{Name:"replacement",Qty:99}}]:
+        [{id:7,fields:{...cells}},...(options.batch?[{id:9,fields:{...second}}]:[])].filter(row=>!removed.has(row.id))};
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
+    },
+    deleteReconciledRecords:async(_id:string,_table:string,ids:number[])=>{
+      writes.push(ids);
+      if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
+      if(options.dispatch==="uncertain")throw new UncertainWriteError("deleteRecords",0,0,1,ids.length,0,0,[],
+        new GristTransportError("Response lost","UNCERTAIN"));
+      if(options.deleteMode!=="retained")ids.forEach(id=>removed.add(id));
     },
     updateReconciledRecords:async(_id:string,_table:string,records:{id:number;fields:Record<string,unknown>}[])=>{
       writes.push(records);
@@ -69,7 +87,7 @@ function harness(options:Options={}){
   const audit={nextRequestId:()=>"request",record:()=>undefined} as unknown as AuditLogger;
   const principal={id:"synthetic",transport:"mcp",grants:[]} as unknown as Principal;
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
-  return {service,state:()=>({reads,schemaReads,ownerProofs,writes,cells,second})};
+  return {service,state:()=>({reads,schemaReads,ownerProofs,writes,cells,second,policyReads})};
 }
 const expected={Name:"A",Qty:1},desired={Name:"A",Qty:2};
 const run=(h:ReturnType<typeof harness>)=>h.service.reconcileRecord("doc","Items",7,expected,desired);
@@ -343,5 +361,44 @@ test("temporal tags, null and timezone mismatch fail closed outside matching nat
     const expected=cellType==="DateTime:UTC"?["D",0,"UTC"]:cellType==="Date"?["d",0]:1;
     await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:expected},{Qty:desired}));
     assert.deepEqual(h.state().writes,[]);
+  }
+});
+
+test("verified deletion reuses exact typed expectations, refuses replay and preserves explicit ID order",async()=>{
+  const h=harness({batch:true,deleteMode:"success"});
+  const rows=[{recordId:9,expected:{Qty:3}},{recordId:7,expected:{Name:"A"}}];
+  assert.deepEqual(await h.service.deleteVerifiedRecords("doc","Items",rows),{
+    documentId:"doc",tableId:"Items",changed:true,recordIds:[9,7],deletedRecordIds:[9,7],persistedAbsenceVerified:true});
+  assert.deepEqual(h.state().writes,[[9,7]]);
+  assert.equal(h.state().policyReads,3);
+  await assert.rejects(h.service.deleteVerifiedRecords("doc","Items",rows));
+  assert.equal(h.state().writes.length,1);
+});
+test("verified deletion refuses absent, stale, protected, unauthorized or oversized targets without dispatch",async()=>{
+  for(const options of [{missing:true},{duplicate:true},{unexpected:true},{cell:["C"]},{cell:99},{formula:true},
+    {trigger:true},{summary:true},{ownerDenied:true},{grantDenied:true},{drift:"schema"},{drift:"values"},
+    {policy:"restricted"},{policy:"preDrift"},{batchLimit:0}] as Options[]){
+    const h=harness({...options,deleteMode:"success"});
+    await assert.rejects(h.service.deleteVerifiedRecords("doc","Items",[{recordId:7,expected}]));
+    assert.deepEqual(h.state().writes,[]);
+  }
+  const h=harness({batch:true,deleteMode:"success",writeLimit:1});
+  await assert.rejects(h.service.deleteVerifiedRecords("doc","Items",[{recordId:9,expected:{Qty:3}},{recordId:7,expected}]));
+  assert.deepEqual(h.state().writes,[]);
+});
+test("verified deletion distinguishes native acknowledgement from uncertain dispatch and never retries",async()=>{
+  for(const options of [{deleteMode:"retained"},{deleteMode:"malformed"},{deleteMode:"reused"},
+    {deleteMode:"success",policy:"postDrift"},{deleteMode:"success",drift:"postSchema"},
+    {deleteMode:"success",drift:"postRead"},{deleteMode:"success",dispatch:"uncertain"}] as Options[]){
+    const h=harness(options);
+    await assert.rejects(h.service.deleteVerifiedRecords("doc","Items",[{recordId:7,expected}]),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.operation,"delete_verified_records");
+      assert.equal(body.code,options.dispatch==="uncertain"?"uncertain_write":"write_verification_failed");
+      assert.equal(body.retryWholeOperation,false);
+      assert.deepEqual(options.dispatch==="uncertain"?body.attemptedRecordIds:body.acknowledgedRecordIds,[7]);
+      return true;
+    });
+    assert.deepEqual(h.state().writes,[[7]]);
   }
 });
