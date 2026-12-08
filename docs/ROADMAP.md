@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize existing record reconciliation to independently selected per-row fields, retaining the 32-column union bound, exact row-local preconditions, stable union schema and one fixed native write bundle.
+No selected unfinished work.
 
 ## Deferred work
 
