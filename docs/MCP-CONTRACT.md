@@ -16,7 +16,7 @@ A v3 server exposes exactly these ten tools:
 | `grist_inspect` | inspect compact semantic document/page/widget/access-rule context |
 | `grist_query` | query a bounded set of records or observe a native target row and optional control without cell values |
 | `grist_add_records` | create a bounded record batch |
-| `grist_change_records` | update or delete explicitly targeted records |
+| `grist_change_records` | update, differentially reconcile or delete explicitly targeted records |
 | `grist_add_structure` | create an empty document, copy an authorized source as a template or full data, or create bounded tables/columns |
 | `grist_change_structure` | update bounded document metadata, update/rename/delete targeted tables/columns, or mutate one bounded ACL group |
 | `grist_add_ui` | create one page or add one widget |
@@ -100,6 +100,27 @@ a repeat with the same seeds is a no-op. Incomplete metadata fails closed.
 Native creation errors and unverified postconditions must be reconciled
 before retry; no concurrency CAS is claimed. More advanced column properties
 remain available via existing separate actions. This does not add an MCP tool.
+
+`grist_change_records(action="reconcile_record")` reconciles one existing
+row by positive safe `recordId` and two maps `expected` and `fields` (desired
+values) with identical sets of 1–32 public column IDs. It requires the existing
+`doc:write` grant and fresh native Owner proof. Plain stored Text (up to 4096
+characters), Int (safe integer), Numeric (finite number) and Bool (boolean)
+are supported, with exact native scalar types; nulls, formula/trigger columns,
+summary/on-demand tables, references, lists, unknown or censored cells are not
+supported. The adapter checks stable visible table/column refs and typed native
+readback, refuses any value matching neither expected nor desired, and sends
+only fields not already desired through the existing native PATCH. It compares
+fresh schema and targeted values before dispatch. Already-desired state returns
+`changed:false` without dispatch; successful acknowledged updates verify exact
+targeted values and stable schema and return `changed:true`. Both success shapes
+include documentId, tableId, recordId and `persistedRecordVerified:true`.
+No raw observed values are returned. Native permissions still apply; preflight
+and readback are not atomic CAS, row lifetime guarantees or proof of absence of
+native dependent effects. After acknowledged update but failed readback, report
+`write_verification_failed`, `effectState:"APPLIED"`, `postconditionVerified:false`
+and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
+without automatic retry. Ordinary update and delete remain unchanged.
 
 The bounded `grist_add_records(action="ensure_record")` reconciles **one**
 explicit keyed record on a caller-authorized document. A fresh native Owner

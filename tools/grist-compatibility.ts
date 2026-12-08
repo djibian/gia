@@ -867,6 +867,29 @@ async function run(): Promise<void> {
       row.fields.Name==="Gia-Batch-C-MustNotExist-295"),
       "native_batch_wrote_despite_preflight_conflict");
 
+    // Differential update of one existing stored scalar row, including replay
+    // and rejection of a stale third value. Independently observe native cells.
+    const reconcile={action:"reconcile_record",documentId,tableId:TABLE_ID,
+      recordId:batchCreated.recordIds[0],expected:{Qty:11,Name:"Gia-Batch-A-295"},
+      fields:{Qty:21,Name:"Gia-Batch-A-295"}};
+    const reconciled=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",reconcile),
+      "native_reconcile_record") as {changed:boolean;persistedRecordVerified:boolean;recordId:number};
+    assert(reconciled.changed&&reconciled.persistedRecordVerified&&reconciled.recordId===reconcile.recordId,
+      "native_reconcile_record_identity");
+    const repeatedReconcile=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",reconcile),
+      "native_reconcile_record_replay") as {changed:boolean};
+    assert(!repeatedReconcile.changed,"native_reconcile_record_noop");
+    await callToolExpectError(bridgeBaseUrl,"grist_change_records",
+      {...reconcile,fields:{...reconcile.fields,Qty:22}});
+    const reconciledNative=await gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(documentId)}/tables/${TABLE_ID}/records`) as {
+        records:Array<{id:number;fields:{Name?:string;Qty?:number}}>
+      };
+    assert(reconciledNative.records.some(row=>row.id===reconcile.recordId&&
+      row.fields.Qty===21&&row.fields.Name==="Gia-Batch-A-295"),"native_reconcile_record_values");
+    await callTool(bridgeBaseUrl,"grist_change_records",
+      {...reconcile,expected:reconcile.fields,fields:reconcile.expected});
+
     // #295 restart-safe typed bootstrap: create on a new document, repeat after
     // subsequent column changes and reject conflicts before any native write.
     const seedAlpha={id:"Compat_SeedAlpha",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]};

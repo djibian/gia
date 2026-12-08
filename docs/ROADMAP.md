@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Add bounded single-row differential reconciliation for explicit scalar fields
-using current-credential typed native reads, stable visible schema identities,
-expected and desired values, fresh preflight and acknowledged readback.
-Preserve ordinary update, native ACL and non-atomic effect boundaries.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -10,6 +10,7 @@ import {
   UncertainWriteError
 } from "../grist/service.js";
 import { UiWriteVerificationError } from "../grist/uiActionsAdapter.js";
+import { RecordReconciliationVerificationError } from "../grist/recordReconcile.js";
 
 export type McpErrorCode =
   | "partial_write"
@@ -72,6 +73,12 @@ export function errorResult(error: unknown) {
       remainingBatches: error.remainingBatches,
       remainingItems: error.remainingItems,
       retryWholeOperation: false
+    };
+  } else if (error instanceof RecordReconciliationVerificationError) {
+    body = {
+      code:"write_verification_failed",error:"Grist record write verification failed",
+      operation:"reconcile_record",effectState:"APPLIED",postconditionVerified:false,
+      retryWholeOperation:false
     };
   } else if (error instanceof SchemaWriteVerificationError) {
     body = {

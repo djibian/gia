@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { AuditLogger } from "../src/audit/auditLogger.js";
+import type { AuthorizationService } from "../src/auth/authorizationService.js";
+import type { Principal } from "../src/auth/principal.js";
+import { AuthorizedGristService } from "../src/grist/authorizedService.js";
+import { UncertainWriteError, type GristService } from "../src/grist/service.js";
+import { GristApiError, GristTransportError } from "../src/grist/client.js";
+import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { errorResult } from "../src/mcp/results.js";
+
+type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplicate?:boolean;
+  unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
+  drift?:"schema"|"values"|"postSchema"|"postValues"|"postRead";
+  dispatch?:"refusal"|"uncertain"};
+function harness(options:Options={}){
+  let reads=0,schemaReads=0,ownerProofs=0;
+  let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
+  if(Object.hasOwn(options,"cell"))cells.Qty=options.cell;
+  const writes:unknown[]=[];
+  const inner={
+    assertDocumentOwner:async()=>{ownerProofs++;if(options.ownerDenied)throw Error("Owner required");},
+    listTables:async()=>{
+      schemaReads++;
+      return {tables:[{id:"Items",fields:{tableRef:options.drift==="schema"&&schemaReads===2||
+        options.drift==="postSchema"&&schemaReads===3?2:1,summarySourceTable:options.summary?1:0,onDemand:false},
+        columns:[
+          {id:"Name",fields:{colRef:10,type:"Text",isFormula:false,formula:""}},
+          {id:"Qty",fields:{colRef:11,type:"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
+        ]}]};
+    },
+    queryRecords:async(_id:string,_table:string,query:unknown)=>{
+      reads++;
+      assert.deepEqual(query,{filter:{id:[7]},limit:1,hidden:false,cellFormat:"typed"});
+      if(options.drift==="values"&&reads===2)cells.Qty=3;
+      if(options.drift==="postRead"&&reads===3)throw Error("PRIVATE_READ");
+      if(options.missing)return {records:[]};
+      const row={id:options.unexpected?8:7,fields:{...cells}};
+      return {records:options.duplicate?[row,row]:[row]};
+    },
+    updateRecords:async(_id:string,_table:string,records:{id:number;fields:Record<string,unknown>}[])=>{
+      writes.push(records);
+      if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
+      if(options.dispatch==="uncertain")throw new UncertainWriteError("updateRecords",0,0,1,1,0,0,[],
+        new GristTransportError("Response lost","UNCERTAIN"));
+      if(options.drift!=="postValues")cells={...cells,...records[0]!.fields};
+      return {tableId:"Items",recordIds:[7],updated:true};
+    }
+  } as unknown as GristService;
+  const auth={assertDocumentAllowed:async(_principal:Principal,id:string,capability:string)=>{
+    assert.equal(capability,"doc:write");
+    if(options.grantDenied)throw Error("Grant denied");
+    return id;
+  }} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"request",record:()=>undefined} as unknown as AuditLogger;
+  const principal={id:"synthetic",transport:"mcp",grants:[]} as unknown as Principal;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
+  return {service,state:()=>({reads,schemaReads,ownerProofs,writes,cells})};
+}
+const expected={Name:"A",Qty:1},desired={Name:"A",Qty:2};
+const run=(h:ReturnType<typeof harness>)=>h.service.reconcileRecord("doc","Items",7,expected,desired);
+
+test("reconcile dispatches only changed cells, verifies native identity and avoids repeated writes",async()=>{
+  const h=harness();
+  assert.deepEqual(await run(h),{documentId:"doc",tableId:"Items",recordId:7,changed:true,persistedRecordVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:7,fields:{Qty:2}}]]);
+  assert.equal(h.state().cells.Untouched,"sentinel");
+  assert.deepEqual(await run(h),{documentId:"doc",tableId:"Items",recordId:7,changed:false,persistedRecordVerified:true});
+  assert.equal(h.state().writes.length,1);
+});
+
+test("reconcile refuses authorization, missing/ambiguous rows, opaque cells and stale preflight before write",async()=>{
+  for(const options of [
+    {ownerDenied:true},{grantDenied:true},{missing:true},{duplicate:true},{unexpected:true},
+    {cell:["C"]},{cell:["E","Private"]},{cell:null},{cell:"1"},{cell:99},
+    {formula:true},{trigger:true},{summary:true},{drift:"schema"},{drift:"values"}
+  ] as Options[]){
+    const h=harness(options);
+    await assert.rejects(run(h));
+    assert.equal(h.state().writes.length,0);
+  }
+  const h=harness();
+  await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:1},{Name:"B"}));
+  await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:1},{Qty:["C"]}));
+  assert.equal(h.state().ownerProofs,0);
+});
+
+test("reconcile distinguishes acknowledged failed verification from uncertain and definitely refused dispatch",async()=>{
+  for(const drift of ["postSchema","postValues","postRead"] as const){
+    const h=harness({drift});
+    await assert.rejects(run(h),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,"write_verification_failed");
+      assert.equal(body.effectState,"APPLIED");
+      assert.equal(body.postconditionVerified,false);
+      assert.equal(body.retryWholeOperation,false);
+      assert.doesNotMatch(JSON.stringify(body),/PRIVATE_READ|sentinel/);
+      return true;
+    });
+    assert.equal(h.state().writes.length,1);
+  }
+  for(const dispatch of ["refusal","uncertain"] as const){
+    const h=harness({dispatch});
+    await assert.rejects(run(h),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,dispatch==="refusal"?"grist_upstream":"uncertain_write");
+      assert.doesNotMatch(JSON.stringify(body),/PRIVATE_BODY/);
+      if(dispatch==="uncertain")assert.equal(body.retryWholeOperation,false);
+      return true;
+    });
+    assert.equal(h.state().reads,2);
+  }
+});
