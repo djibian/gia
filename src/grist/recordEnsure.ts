@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { readVisibleSchema } from "./visibleSchema.js";
+import { readVisibleSchema, type VisibleTable } from "./visibleSchema.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type NativeObject = Record<string, unknown>;
 
@@ -118,4 +119,60 @@ export function acknowledgedRecordIds(response: unknown, expectedCount: number):
   }
   if (ids.size !== expectedCount) throw invalid();
   return [...ids];
+}
+
+/** Native lookup_records reserves these keyword arguments. Keep legacy creation
+ * for these names and for plans outside the qualified plain scalar subset. */
+export function createOnlyKeySupported(key:string):boolean {
+  return PUBLIC_FORMULA_COLUMN_ID.test(key)&&!["self","sort_by","order_by"].includes(key);
+}
+
+export function createOnlyRecordsSupported(key:string,records:readonly {fields:Record<string,unknown>}[]):boolean {
+  if(!createOnlyKeySupported(key)||records.length<1||records.length>16)return false;
+  const keys=Object.keys(records[0]!.fields).sort();
+  const values=records.map(row=>row.fields[key]);
+  return keys.length>=1&&keys.length<=32&&keys.includes(key)&&
+    keys.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id))&&
+    values.every(value=>typeof value==="string"&&value.trim().length>0&&value.length<=128)&&
+    new Set(values).size===values.length&&records.every(row=>
+      isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.values(row.fields).every(value=>
+        typeof value==="string"||typeof value==="boolean"||
+        typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)));
+}
+
+export function useNativeCreateOnly(table:VisibleTable,key:string,
+  records:readonly {fields:Record<string,unknown>}[],batchLimit:number):boolean {
+  if(table.fields.summarySourceTable!==0||table.fields.onDemand!==false||
+    (table.fields.locked!==undefined&&table.fields.locked!==false)||
+    records.length>batchLimit||!createOnlyRecordsSupported(key,records))return false;
+  const byId=new Map(table.columns.map(c=>[c.id,c.fields]));
+  return records.every(row=>Object.entries(row.fields).every(([id,value])=>{
+    const col=byId.get(id);
+    return col?.isFormula===false&&col.formula===""&&(
+      col.type==="Text"?typeof value==="string":
+      col.type==="Int"?Number.isSafeInteger(value):
+      col.type==="Numeric"?typeof value==="number":
+      col.type==="Bool"?typeof value==="boolean":false);
+  }));
+}
+
+/** Native create-only returns one slot per request; empty means definitely
+ * skipped, not a row ID or proof that an equivalent row currently exists. */
+export function acknowledgedCreateOnlyIds(response:unknown,count:number):(number|null)[] {
+  const root=object(response);
+  const invalid=()=>new Error("Native create-only acknowledgement is incomplete or ambiguous.");
+  if(!root||!Number.isSafeInteger(count)||count<1||count>16||
+    !Array.isArray(root.recordIds)||root.recordIds.length!==count||
+    !Array.isArray(root.addRecordIds)||!Array.isArray(root.updateRecordIds)||
+    root.updateRecordIds.length!==0)throw invalid();
+  const positive=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0;
+  const ids:(number|null)[]=Array.from(root.recordIds,slot=>{
+    if(!Array.isArray(slot)||slot.length>1||slot.length===1&&!positive(slot[0]))throw invalid();
+    return slot.length===0?null:slot[0];
+  });
+  const created=ids.filter((id):id is number=>id!==null);
+  if(new Set(created).size!==created.length||
+    !Array.from(root.addRecordIds).every(positive)||
+    !isDeepStrictEqual([...created].sort((a,b)=>a-b),[...root.addRecordIds].sort((a,b)=>a-b)))throw invalid();
+  return ids;
 }
