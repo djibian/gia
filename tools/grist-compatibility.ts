@@ -904,6 +904,32 @@ async function run(): Promise<void> {
         fields:{...scalarRequest.fields,Name:"C",Qty:22}
       });
       assert(isDeepStrictEqual(await readScalars(),scalarAfter),"native_reconcile_record_conflict_wrote");
+      const scalarBatch={action:"reconcile_records",documentId,tableId:scalarTable,
+        records:[
+          {recordId:2,expected:{Qty:5,Name:"Control"},fields:{Qty:6,Name:"Control"}},
+          {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:22,Name:"B"}}
+        ]};
+      const scalarBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),
+        "native_reconcile_records") as {changed:boolean;persistedRecordsVerified:boolean;recordIds:number[];updatedRecordIds:number[]};
+      assert(scalarBatchResult.changed&&scalarBatchResult.persistedRecordsVerified&&
+        isDeepStrictEqual(scalarBatchResult.recordIds,[2,1])&&isDeepStrictEqual(scalarBatchResult.updatedRecordIds,[2,1]),
+        "native_reconcile_records_order");
+      const scalarBatchAfter=await readScalars();
+      assert(isDeepStrictEqual(scalarBatchAfter,scalarAfter.map(row=>({...row,fields:{
+        ...row.fields,Qty:row.id===1?22:6}}))),"native_reconcile_records_preservation");
+      const scalarBatchReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),
+        "native_reconcile_records_replay");
+      assert(scalarBatchReplay.changed===false&&isDeepStrictEqual(scalarBatchReplay.updatedRecordIds,[]),
+        "native_reconcile_records_noop");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...scalarBatch,records:[
+        {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
+        {recordId:1,expected:{Qty:22,Name:"B"},fields:{Qty:22,Name:"C"}}
+      ]});
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...scalarBatch,records:[
+        {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
+        {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:23,Name:"B"}}
+      ]});
+      assert(isDeepStrictEqual(await readScalars(),scalarBatchAfter),"native_reconcile_records_refused_plan_wrote");
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
         body:JSON.stringify([["RemoveTable",scalarTable]])});
     }
