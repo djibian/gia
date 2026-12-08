@@ -1131,3 +1131,23 @@ test("native bundle incomplete acknowledgement remains uncertain",async()=>{
     });
   }
 });
+
+test("fixed create-only service bounds and validates the closed native request",async()=>{
+  const calls:unknown[]=[];
+  const {grist}=service(1000,100,2,20,{
+    createMissingKeyedRecords:async(...args:unknown[])=>{
+      calls.push(args);
+      return {recordIds:[[3],[]],addRecordIds:[3],updateRecordIds:[]};
+    }
+  });
+  const rows=[{fields:{Name:"A",Qty:1}},{fields:{Name:"B",Qty:2}}];
+  await grist.createMissingKeyedRecords("doc","Items","Name",rows);
+  assert.deepEqual(calls,[["doc","Items","Name",rows]]);
+  for(const invalid of [[rows[0]!,rows[0]!],[rows[0]!,{fields:{Name:"B"}}],
+    [...rows,{fields:{Name:"C",Qty:3}}],[{fields:{Name:"A",Qty:["C"]}}]]){
+    await assert.rejects(grist.createMissingKeyedRecords("doc","Items","Name",invalid));
+  }
+  await assert.rejects(grist.createMissingKeyedRecords("doc","_grist_Tables","Name",rows));
+  await assert.rejects(grist.createMissingKeyedRecords("doc","Items","sort_by",[{fields:{sort_by:"A"}}]));
+  assert.equal(calls.length,1);
+});
