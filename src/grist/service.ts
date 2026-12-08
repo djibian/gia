@@ -1351,7 +1351,7 @@ export class GristService {
       recordIds.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(recordIds).size!==recordIds.length)
       throw Error("Invalid or oversized native record deletion.");
     await this.executeBatches("deleteRecords",[recordIds],async()=>{
-      if(await this.client.deleteRecords(documentId,tableId,recordIds)!==null)
+      if(await this.client.deleteRecords(documentId,tableId,recordIds,true)!==null)
         throw new GristTransportError("Native deletion acknowledgement is incomplete.","UNCERTAIN");
       return {recordIds:[...recordIds]};
     });

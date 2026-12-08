@@ -1173,7 +1173,7 @@ test("verified native deletion requires one batch and exact null acknowledgement
   const calls:unknown[]=[];
   const {grist}=service(1000,100,2,20,{deleteRecords:async(...args:unknown[])=>{calls.push(args);return null;}});
   await grist.deleteReconciledRecords("doc","Items",[9,7]);
-  assert.deepEqual(calls,[["doc","Items",[9,7]]]);
+  assert.deepEqual(calls,[["doc","Items",[9,7],true]]);
   for(const ids of [[],[1,1],[0],[1,2,3],[Number.MAX_SAFE_INTEGER+1]])
     await assert.rejects(grist.deleteReconciledRecords("doc","Items",ids));
   assert.equal(calls.length,1);
