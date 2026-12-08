@@ -2629,22 +2629,22 @@ export class AuthorizedGristService {
     });
   }
 
-  /** Reconcile explicitly named scalar cells; never infer a missing row or overwrite a conflict. */
+  /** Reconcile explicitly named supported stored cells; never infer a missing row or overwrite a conflict. */
   async reconcileRecord(documentIdOrUrl:string,tableId:string,recordId:number,
     expected:Record<string,unknown>,fields:Record<string,unknown>):Promise<unknown> {
-    return this.reconcileScalarRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}]);
+    return this.reconcileStoredRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}]);
   }
 
   async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
-    return this.reconcileScalarRows("reconcile_records",documentIdOrUrl,tableId,records);
+    return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records);
   }
 
-  private async reconcileScalarRows(operation:"reconcile_record"|"reconcile_records",
+  private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records",
     documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
     const single=operation==="reconcile_record";
     assertPublicTableId(tableId);
     if(!Array.isArray(records)||records.length<(single?1:2)||records.length>(single?1:16))
-      throw Error("Provide one scalar reconciliation row or 2–16 batch rows.");
+      throw Error("Provide one reconciliation row or 2–16 batch rows.");
     const keys=validateRecordReconciliation(records[0]!.recordId,records[0]!.expected,records[0]!.fields);
     for(const row of records.slice(1)){
       if(!isDeepStrictEqual(keys,validateRecordReconciliation(row.recordId,row.expected,row.fields)))

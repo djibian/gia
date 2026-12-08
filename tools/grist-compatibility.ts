@@ -876,11 +876,21 @@ async function run(): Promise<void> {
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",body:JSON.stringify([
         ["AddTable",scalarTable,[
           {id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Ratio",type:"Numeric"},
-          {id:"Flag",type:"Bool"},{id:"Ready",type:"Text"},{id:"Untouched",type:"Text"}
+          {id:"Flag",type:"Bool"},{id:"Ready",type:"Text"},{id:"Untouched",type:"Text"},
+          {id:"Status",type:"Choice"},{id:"Tags",type:"ChoiceList"}
         ]],
-        ["AddRecord",scalarTable,1,{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"yes",Untouched:"sentinel"}],
-        ["AddRecord",scalarTable,2,{Name:"Control",Qty:5,Ratio:0.75,Flag:true,Ready:"no",Untouched:"control"}]
+        ["AddRecord",scalarTable,1,{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"yes",Untouched:"sentinel",
+          Status:"Open",Tags:["L","A","B"]}],
+        ["AddRecord",scalarTable,2,{Name:"Control",Qty:5,Ratio:0.75,Flag:true,Ready:"no",Untouched:"control",
+          Status:"Closed",Tags:null}]
       ])});
+      for(const [columnId,values] of [["Status",["Open","Closed"]],["Tags",["A","B"]]] as const){
+        await callTool(bridgeBaseUrl,"grist_change_structure",{
+          action:"append_choice_options",documentId,tableId:scalarTable,columnId,values});
+      }
+      const choiceColumnPath=scalarPath.replace(/\/records$/,"/columns");
+      const readChoiceColumns=()=>gristApi(gristBaseUrl,apiKey,choiceColumnPath);
+      const choiceColumnsBefore=await readChoiceColumns();
       const readScalars=async()=>(await gristApi(gristBaseUrl,apiKey,scalarPath+"?cellFormat=typed") as {
         records:Array<{id:number;fields:Record<string,unknown>}>
       }).records;
@@ -930,6 +940,35 @@ async function run(): Promise<void> {
         {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:23,Name:"B"}}
       ]});
       assert(isDeepStrictEqual(await readScalars(),scalarBatchAfter),"native_reconcile_records_refused_plan_wrote");
+      // Both choice types use native persisted data, not presentation-domain validation.
+      const choiceBatch={action:"reconcile_records",documentId,tableId:scalarTable,records:[
+        {recordId:2,expected:{Status:"Closed",Tags:null},fields:{Status:"Open",Tags:["L","A"]}},
+        {recordId:1,expected:{Status:"Open",Tags:["L","A","B"]},fields:{Status:"Historical",Tags:["L","B","A"]}}
+      ]};
+      const choiceBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",choiceBatch),
+        "native_reconcile_choice_batch");
+      assert(choiceBatchResult.changed===true&&choiceBatchResult.persistedRecordsVerified===true&&
+        isDeepStrictEqual(choiceBatchResult.updatedRecordIds,[2,1]),"native_reconcile_choice_batch_verified");
+      const choiceBatchAfter=await readScalars();
+      assert(isDeepStrictEqual(choiceBatchAfter,scalarBatchAfter.map(row=>({...row,fields:{
+        ...row.fields,...choiceBatch.records.find(item=>item.recordId===row.id)!.fields}}))),
+        "native_reconcile_choice_order_or_preservation");
+      const choiceReplayResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",choiceBatch),
+        "native_reconcile_choice_replay");
+      assert(choiceReplayResult.changed===false,"native_reconcile_choice_replay_wrote");
+      const clearTags={action:"reconcile_record",documentId,tableId:scalarTable,recordId:1,
+        expected:{Tags:["L","B","A"]},fields:{Tags:null}};
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...clearTags,expected:{Tags:["L","A","B"]}});
+      assert(isDeepStrictEqual(await readScalars(),choiceBatchAfter),"native_reconcile_choice_conflict_wrote");
+      const clearResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",clearTags),
+        "native_reconcile_choice_clear");
+      assert(clearResult.changed===true&&clearResult.persistedRecordVerified===true&&
+        isDeepStrictEqual(await readScalars(),choiceBatchAfter.map(row=>row.id===1?
+          {...row,fields:{...row.fields,Tags:null}}:row)),"native_reconcile_choice_empty");
+      const clearReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",clearTags),
+        "native_reconcile_choice_clear_replay");
+      assert(clearReplay.changed===false,"native_reconcile_choice_clear_repeated");
+      assert(isDeepStrictEqual(await readChoiceColumns(),choiceColumnsBefore),"native_reconcile_choice_changed_options");
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
         body:JSON.stringify([["RemoveTable",scalarTable]])});
     }

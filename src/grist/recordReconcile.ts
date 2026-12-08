@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
 
 export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
-type Scalar=string|number|boolean;
+type ReconciliationValue=string|number|boolean|null|string[];
+export const MAX_RECONCILIATION_LIST_LABELS=64;
+export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
 type Schema={tableRef:number;columns:{id:string;colRef:number;type:string}[]};
 
 export class RecordReconciliationVerificationError extends Error {
@@ -14,32 +17,43 @@ export class RecordReconciliationVerificationError extends Error {
   }
 }
 
-function scalar(value:unknown):value is Scalar {
+function choiceList(value:unknown):value is null|string[] {
+  // Native Grist object encoding: null for empty, ["L", ...labels] otherwise.
+  // Never interpret censored/error/reference objects as writable lists.
+  return value===null||Array.isArray(value)&&value[0]==="L"&&value.length>=2&&
+    value.length<=MAX_RECONCILIATION_LIST_LABELS+1&&
+    Array.from(value.slice(1)).every(label=>typeof label==="string"&&label.length>0&&
+      label.length<=MAX_RECONCILIATION_LIST_LABEL_LENGTH)&&
+    new Set(value.slice(1)).size===value.length-1;
+}
+function supportedValue(value:unknown):value is ReconciliationValue {
   return typeof value==="string"&&value.length<=4096||
     typeof value==="boolean"||
-    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
+    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
+    choiceList(value);
 }
-function matchesType(value:unknown,type:string):value is Scalar {
-  return scalar(value)&&(type==="Text"?typeof value==="string":
+function matchesType(value:unknown,type:string):value is ReconciliationValue {
+  return supportedValue(value)&&(type==="Text"||type==="Choice"?typeof value==="string":
     type==="Bool"?typeof value==="boolean":
     type==="Int"?Number.isSafeInteger(value):
-    type==="Numeric"?typeof value==="number":false);
+    type==="Numeric"?typeof value==="number":
+    type==="ChoiceList"?choiceList(value):false);
 }
 export function validateRecordReconciliation(recordId:number,expected:Record<string,unknown>,fields:Record<string,unknown>):string[] {
   if(!Number.isSafeInteger(recordId)||recordId<1||
     !fields||typeof fields!=="object"||Array.isArray(fields)||
     !expected||typeof expected!=="object"||Array.isArray(expected))
-    throw Error("Record reconciliation requires one safe positive ID and explicit scalar field maps.");
+    throw Error("Record reconciliation requires one safe positive ID and explicit supported field maps.");
   const keys=Object.keys(fields);
   if(keys.length<1||keys.length>32||Object.keys(expected).length!==keys.length||
     keys.some(key=>!PUBLIC_FORMULA_COLUMN_ID.test(key)||!Object.hasOwn(expected,key)||
-      !scalar(fields[key])||!scalar(expected[key])))
-    throw Error("Record reconciliation requires matching sets of 1–32 public scalar fields.");
+      !supportedValue(fields[key])||!supportedValue(expected[key])))
+    throw Error("Record reconciliation requires matching sets of 1–32 public supported fields.");
   return keys.sort();
 }
 
-/** Stable visible endpoints only; stored plain scalar columns, not formulas,
- * triggers, summaries, external/on-demand tables or reference/list values. */
+/** Stable visible endpoints only; stored plain scalar and choice columns,
+ * not formulas, triggers, summaries, external/on-demand tables or references. */
 export function recordReconciliationSchema(response:unknown,tableId:string,keys:string[],
   records:readonly RecordReconciliation[]):Schema {
   const table=readVisibleSchema(response).find(t=>t.id===tableId);
@@ -51,12 +65,12 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
     const type=col?.fields.type;
     if(!col||col.fields.isFormula!==false||col.fields.formula!==""||
       typeof type!=="string"||!records.every(({expected,fields})=>matchesType(expected[id],type)&&matchesType(fields[id],type)))
-      throw Error("Record reconciliation requires plain writable scalar columns with exact native types.");
+      throw Error("Record reconciliation requires plain writable supported columns with exact native types.");
     return {id,colRef:col.fields.colRef,type};
   });
   return {tableRef:table.fields.tableRef,columns};
 }
-export function readReconciliationValues(response:unknown,recordIds:readonly number[],schema:Schema):Record<string,Scalar>[] {
+export function readReconciliationValues(response:unknown,recordIds:readonly number[],schema:Schema):Record<string,ReconciliationValue>[] {
   const rows=selectNativeRows(response,recordIds);
   return recordIds.map(recordId=>{
     const row=rows?.get(recordId);
@@ -64,16 +78,16 @@ export function readReconciliationValues(response:unknown,recordIds:readonly num
     return Object.fromEntries(schema.columns.map(({id,type})=>{
       const value=row[id];
       if(!Object.hasOwn(row,id)||!matchesType(value,type))
-        throw Error("Native reconciliation field is unavailable or not an exact scalar value.");
+        throw Error("Native reconciliation field is unavailable or not an exact supported value.");
       return [id,value];
     }));
   });
 }
-export function planRecordReconciliation(values:Record<string,Scalar>,expected:Record<string,unknown>,
+export function planRecordReconciliation(values:Record<string,ReconciliationValue>,expected:Record<string,unknown>,
     fields:Record<string,unknown>):Record<string,unknown> {
   const patch=Object.entries(fields).filter(([id,value])=>{
-    if(values[id]===value)return false;
-    if(values[id]!==expected[id])throw Error("Native reconciliation conflict; no update dispatched.");
+    if(isDeepStrictEqual(values[id],value))return false;
+    if(!isDeepStrictEqual(values[id],expected[id]))throw Error("Native reconciliation conflict; no update dispatched.");
     return true;
   });
   return Object.fromEntries(patch);

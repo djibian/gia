@@ -105,10 +105,16 @@ remain available via existing separate actions. This does not add an MCP tool.
 row by positive safe `recordId` and two maps `expected` and `fields` (desired
 values) with identical sets of 1–32 public column IDs. It requires the existing
 `doc:write` grant and fresh native Owner proof. Plain stored Text (up to 4096
-characters), Int (safe integer), Numeric (finite number) and Bool (boolean)
-are supported, with exact native scalar types; nulls, formula/trigger columns,
-summary/on-demand tables, references, lists, unknown or censored cells are not
-supported. The adapter checks stable visible table/column refs and typed native
+characters), Int (safe integer), Numeric (finite number), Bool (boolean),
+Choice (string, up to 4096 characters) and ChoiceList (native `null` for
+empty or `["L", "label", ...]` with 1–64 distinct nonempty labels of at most
+120 characters each) are supported with exact native types. ChoiceList
+order is significant; no sorting, deduplication, string conversion or
+alternative empty representation. Null is supported only for ChoiceList.
+Choice values need not belong to configured presentation choices; the
+operation changes row data, never requests option changes. Formula/trigger
+columns, summary/on-demand tables, references, other list/object types,
+unknown or censored cells are not supported. The adapter checks stable visible table/column refs and typed native
 readback, refuses any value matching neither expected nor desired, and sends
 only fields not already desired through the existing native PATCH. It compares
 fresh schema and targeted values before dispatch. Already-desired state returns
@@ -125,7 +131,7 @@ without automatic retry. Ordinary update and delete remain unchanged.
 `grist_change_records(action="reconcile_records")` generalizes the same
 mechanism to `records:[{recordId,expected,fields}]` with 2–16 distinct positive
 safe row IDs and identical requested column sets across rows. Every row must
-be uniquely visible with exact supported scalar types. All targets are planned
+be uniquely visible with exact supported stored types. All targets are planned
 before dispatch; fully desired rows are omitted. All remaining patches must
 have identical changed-field sets and fit one configured native write batch;
 heterogeneous or oversized plans are refused, not padded or split implicitly.

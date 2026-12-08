@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Extend single-row and homogeneous multi-row reconciliation to native stored
-Choice and ChoiceList values. Preserve ordered list semantics, exact typed
-readback, empty-list representation, existing authorization and differential
-write bounds without modifying presentation options or simulating references.
+No selected unfinished work.
 
 ## Deferred work
 
