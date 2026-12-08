@@ -192,13 +192,16 @@ native table/column identities and explicitly non-formula submitted columns.
 The selected table's visible metadata must remain unchanged after the row read
 on a no-op, before creation, and during post-write verification or recovery.
 A matching row in a replaced table or column cannot establish an effect.
-For ordinary unlocked native tables, non-reserved public Text keys and one
+For documents with verified unrestricted bootstrap policy (no custom ACLs or
+shares), ordinary unlocked native tables, non-reserved public Text keys and one
 configured write batch of homogeneous plain stored Text/Int/Numeric/Bool
 fields with exact scalar values, Gia uses fixed native create-only PUT
 (`noupdate=true&onmany=none`). The native key is a lookup criterion, not a
 generic caller-provided upsert. Keys self, sort_by and order_by, nonqualified
 metadata/values, differing field sets or multi-batch plans retain the legacy
-POST path and its race limitations. A skipped slot is definitely not created;
+POST path and its race limitations, as do restricted or unknown policies.
+Gia rechecks unrestricted policy after dispatch and withholds native lookup
+outcome evidence if policy is no longer verified. A skipped slot is definitely not created;
 it requires unique matching readback under unchanged schema for success.
 No global uniqueness or safety against arbitrary concurrent writers is claimed.
 Native coercion of submitted values that changes readback causes an uncertain
