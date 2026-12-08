@@ -106,7 +106,10 @@ Bounded single-row and multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native bulk actions and
 stable schema and typed readback verification for plain scalars and native
 Choice/ChoiceList data (including ordered lists and the typed REST empty list),
-without changing presentation options or claiming atomic CAS. The same mechanism
+without changing presentation options or claiming atomic CAS. Native Date and
+DateTime values use the same path with exact typed epoch seconds, explicit
+empty null and unchanged native timezone metadata, without local calendar
+interpretation or timezone conversion. The same mechanism
 supports unpaired ordinary Ref/RefList values through exact typed destination
 and ordered row-ID comparison, compact native data-action translation and stable
 destination schema identity verification; it does not attest referenced row
