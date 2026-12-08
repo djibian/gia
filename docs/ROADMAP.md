@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Qualify native create-only Text-key matching on disposable Grist, including
-exact keys, mixed skipped/created acknowledgement, concurrent overlapping
-requests, duplicate-existing rows and reserved lookup operands. Replace keyed
-seed dispatch only if the evidence supports unchanged authority, compatibility
-and effect semantics at lower intrinsic risk; otherwise record the disposition
-in GitHub and remove experimental artifacts.
+No selected unfinished work.
 
 ## Deferred work
 
