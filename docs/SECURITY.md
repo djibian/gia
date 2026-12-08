@@ -70,7 +70,9 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    Verified sequential column deletion retains the verified prefix and
    separately identifies the acknowledged but unverified batch and unattempted
    suffix; censored native record identities remain private and are not treated
-   as absent. Keyed record creation counts only acknowledged and observed row
+   as absent. Keyed no-op, creation and recovery evidence require unchanged stable
+   native visible table/column identities. A matching row in a same-name replaced
+   table cannot attest an effect. Keyed record creation counts only acknowledged and observed row
    identities as confirmed effects. Recovery observations after uncertain
    dispatch are explicitly separate; definite pre-dispatch rejection is not
    response loss. Bounded stored-value reconciliation refuses unavailable typed cells
