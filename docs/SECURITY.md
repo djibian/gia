@@ -73,7 +73,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    as absent. Keyed no-op, creation and recovery evidence require unchanged stable
    native visible table/column identities. A matching row in a same-name replaced
    table cannot attest an effect. Keyed record creation counts only acknowledged and observed row
-   identities as confirmed effects. Recovery observations after uncertain
+   identities as confirmed effects. Qualified ordinary homogeneous one-batch
+   scalar seeds use fixed native create-only Text matching, never generic upsert.
+   Skipped slots are not created effects; unchanged schema and unique exact
+   readback remain required. Other seeds retain legacy creation semantics.
+   Recovery observations after uncertain
    dispatch are explicitly separate; definite pre-dispatch rejection is not
    response loss. Bounded stored-value reconciliation refuses unavailable typed cells
    and conflicting explicit expected values, distinguishes acknowledged but
