@@ -1,5 +1,5 @@
 import type { GristColumnUpdate } from "./client.js";
-import { readVisibleSchema } from "./referenceRelation.js";
+import { readVisibleSchema } from "./visibleSchema.js";
 
 type JsonRecord = Record<string, unknown>;
 
