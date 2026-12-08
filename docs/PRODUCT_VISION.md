@@ -100,6 +100,8 @@ acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
 Keyed record seeding binds unique matching native readback to ordered creation
 acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
+Keyed seeding also shares stable expanded visible schema validation; no-op,
+creation and recovery evidence require unchanged native table/column identity.
 Bounded single-row and homogeneous multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native PATCH and
 stable schema and typed readback verification for plain scalars and native
