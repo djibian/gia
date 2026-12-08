@@ -105,7 +105,8 @@ creation and recovery evidence require unchanged native table/column identity.
 A qualified one-batch homogeneous plain scalar seed uses native create-only
 Text matching on ordinary tables in verified unrestricted bootstrap documents
 to reduce the concurrent duplicate window without exposing hidden lookup results.
-Explicit skipped slots are verified but never counted as creation; other seeds
+Explicit skipped slots require corroborating visible readback and are never
+counted as creation; uncorroborated outcomes remain uncertain. Other seeds
 retain legacy native creation semantics and limitations.
 Bounded single-row and multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native bulk actions and
