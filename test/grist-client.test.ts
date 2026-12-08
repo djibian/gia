@@ -317,3 +317,18 @@ test("successful document creation without a usable ID is uncertain and not repl
     mock.restore();
   }
 });
+
+test("fixed create-only PUT never exposes a generic upsert request",async()=>{
+  const mock=mockFetch({recordIds:[[3],[]],addRecordIds:[3],updateRecordIds:[]});
+  try{
+    await client().createMissingKeyedRecords("doc","Items","Name",[
+      {fields:{Name:"001",Qty:1}},{fields:{Name:" A",Qty:2}}
+    ]);
+    const request=mock.requests[0]!;
+    assert.equal(request.init.method,"PUT");
+    assert.equal(request.url,"https://grist.example.org/api/docs/doc/tables/Items/records?noupdate=true&onmany=none");
+    assert.deepEqual(JSON.parse(String(request.init.body)),{records:[
+      {require:{Name:"001"},fields:{Qty:1}},{require:{Name:" A"},fields:{Qty:2}}
+    ]});
+  }finally{mock.restore();}
+});
