@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"};
+  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0;
   let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
@@ -31,8 +31,8 @@ function harness(options:Options={}){
         columns:[
           {id:"Name",fields:{colRef:10,type:"Text",isFormula:false,formula:""}},
           {id:"Qty",fields:{colRef:(options.drift==="column"&&schemaReads===2||
-            options.drift==="duringRowRead"&&reads>=2)?12:11,type:options.cellType??"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
-        ]}]};
+            options.drift==="duringRowRead"&&reads>=2)?12:11,type:options.cellType??"Int",isFormula:options.formula??false,formula:options.trigger?"1":"",reverseCol:options.reverseCol??0}}
+        ]},{id:"Targets",fields:{tableRef:options.targetDrift&&schemaReads>=2?4:3,summarySourceTable:0,onDemand:false},columns:[]}]};
     },
     queryRecords:async(_id:string,_table:string,query:unknown)=>{
       reads++;
@@ -49,8 +49,11 @@ function harness(options:Options={}){
       if(options.dispatch==="uncertain")throw new UncertainWriteError("updateRecords",0,0,1,records.length,0,0,[],
         new GristTransportError("Response lost","UNCERTAIN"));
       if(options.drift!=="postValues")for(const row of records){
-        if(row.id===7)cells={...cells,...row.fields};
-        else if(row.id===9)second={...second,...row.fields};
+        const fields={...row.fields};
+        if(options.cellType==="Ref:Targets"&&Object.hasOwn(fields,"Qty"))fields.Qty=["R","Targets",fields.Qty];
+        if(options.cellType==="RefList:Targets"&&Array.isArray(fields.Qty))fields.Qty=["r","Targets",fields.Qty.slice(1)];
+        if(row.id===7)cells={...cells,...fields};
+        else if(row.id===9)second={...second,...fields};
       }
       return {tableId:"Items",recordIds:records.map(row=>row.id),updated:true};
     }
@@ -221,7 +224,7 @@ test("stored Choice and ChoiceList data share exact comparison, including list o
 });
 
 test("reconciliation refuses noncanonical, protected, duplicate or wrong-type list cells before dispatch",async()=>{
-  for(const value of [null,[],["L","A","A"],["L",4],["L",["L","A"]],["L",""],["C"],["E","PRIVATE"],["r","Items",[7]],["L",...Array.from({length:65},(_,i)=>String(i))],["L","x".repeat(121)]]){
+  for(const value of [null,[],["L","A","A"],["L",4],["L",["L","A"]],["L",""],["C"],["E","PRIVATE"],["r","Items",[0]],["L",...Array.from({length:65},(_,i)=>String(i))],["L","x".repeat(121)]]){
     const h=harness({cellType:"ChoiceList",cell:value});
     await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:["L","A"]},{Qty:["L"]}));
     assert.deepEqual(h.state().writes,[]);
@@ -247,4 +250,29 @@ test("homogeneous lists compare by value and omit already-desired rows",async()=
     documentId:"doc",tableId:"Items",recordIds:[9,7],updatedRecordIds:[7],
     changed:true,persistedRecordsVerified:true});
   assert.deepEqual(h.state().writes,[[{id:7,fields:{Qty:["L"]}}]]);
+});
+
+test("reconcile unpaired native references by exact typed identity and compact PATCH",async()=>{
+  const h=harness({cellType:"Ref:Targets",cell:["R","Targets",1]});
+  const run=(expected:unknown,desired:unknown)=>h.service.reconcileRecord("doc","Items",7,{Qty:expected},{Qty:desired});
+  await run(["R","Targets",1],["R","Targets",2]);
+  assert.deepEqual(h.state().writes,[[{id:7,fields:{Qty:2}}]]);
+  assert.equal((await run(["R","Targets",1],["R","Targets",2]) as {changed:boolean}).changed,false);
+  await run(["R","Targets",2],["R","Targets",0]);
+  assert.deepEqual(h.state().cells.Qty,["R","Targets",0]);
+  const list=harness({cellType:"RefList:Targets",cell:["r","Targets",[1,2]]});
+  await list.service.reconcileRecord("doc","Items",7,{Qty:["r","Targets",[1,2]]},{Qty:["r","Targets",[2,1]]});
+  assert.deepEqual(list.state().writes,[[{id:7,fields:{Qty:["L",2,1]}}]]);
+  await list.service.reconcileRecord("doc","Items",7,{Qty:["r","Targets",[2,1]]},{Qty:["r","Targets",[]]});
+  assert.deepEqual(list.state().cells.Qty,["r","Targets",[]]);
+});
+test("reference reconciliation refuses wrong destination, reciprocal ownership and replaced destination",async()=>{
+  for(const options of [{reverseCol:12},{targetDrift:true},{cell:["R","Other",1]}] as Options[]){
+    const h=harness({cellType:"Ref:Targets",cell:["R","Targets",1],...options});
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:["R","Targets",1]},{Qty:["R","Targets",2]}));
+    assert.deepEqual(h.state().writes,[]);
+  }
+  const h=harness({cellType:"Ref:Targets",cell:["R","Targets",1]});
+  await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:["R","Targets",1]},{Qty:["R","Other",2]}));
+  assert.deepEqual(h.state().writes,[]);
 });
