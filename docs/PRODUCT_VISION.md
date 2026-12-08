@@ -103,7 +103,8 @@ evidence without equating matching concurrent data with verified creation.
 Keyed seeding also shares stable expanded visible schema validation; no-op,
 creation and recovery evidence require unchanged native table/column identity.
 A qualified one-batch homogeneous plain scalar seed uses native create-only
-Text matching on ordinary tables to reduce the concurrent duplicate window.
+Text matching on ordinary tables in verified unrestricted bootstrap documents
+to reduce the concurrent duplicate window without exposing hidden lookup results.
 Explicit skipped slots are verified but never counted as creation; other seeds
 retain legacy native creation semantics and limitations.
 Bounded single-row and multi-row record reconciliation
