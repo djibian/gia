@@ -76,9 +76,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    identities as confirmed effects. Qualified ordinary homogeneous one-batch
    scalar seeds use fixed native create-only Text matching, never generic upsert.
    Restrict this path to verified unrestricted bootstrap policy, not Owner role
-   alone; no private ACL/share data is returned and policy drift suppresses
-   native lookup evidence. Skipped slots are not created effects; unchanged
-   schema and unique exact readback remain required. Other seeds retain legacy
+   alone; no private ACL/share data is returned. Native skip evidence requires
+   unique exact visible readback, unchanged schema and unrestricted policy
+   after observation; otherwise it is withheld and effects remain uncertain.
+   Skipped slots are never created effects. Other seeds retain legacy
    creation semantics.
    Recovery observations after uncertain
    dispatch are explicitly separate; definite pre-dispatch rejection is not
