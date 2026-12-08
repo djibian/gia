@@ -113,9 +113,17 @@ empty list is `["L"]`, including when the underlying stored value is null.
 ChoiceList order is significant; no sorting, deduplication, string
 conversion or alternative empty representation. Null is not accepted.
 Choice values need not belong to configured presentation choices; the
-operation changes row data, never requests option changes. Formula/trigger
-columns, summary/on-demand tables, references, other list/object types,
-unknown or censored cells are not supported. The adapter checks stable visible table/column refs and typed native
+operation changes row data, never requests option changes. Unpaired ordinary Ref and RefList columns also accept exact typed REST
+`["R", "TargetTable", rowId]` and `["r", "TargetTable", [rowIds...]]`.
+Ref IDs are positive safe integers or 0 for empty; RefList accepts 0–64 distinct
+positive safe integers in exact order. The visible destination table must be
+ordinary and its stable native identity must remain unchanged in preflight and
+readback. Only explicit native `reverseCol:0` is accepted; reciprocal or opaque
+ownership is refused. Gia translates changed reference values to native compact
+PATCH values (row ID or `["L", ...rowIds]`); readback compares exact typed values.
+This verifies stored values, not referenced row existence or effective access.
+Formula/trigger columns, summary/on-demand tables, reciprocal references,
+other list/object types, unknown or censored cells are not supported. The adapter checks stable visible table/column refs and typed native
 readback, refuses any value matching neither expected nor desired, and sends
 only fields not already desired through the existing native PATCH. It compares
 fresh schema and targeted values before dispatch. Already-desired state returns
