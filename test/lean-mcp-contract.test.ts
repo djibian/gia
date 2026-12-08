@@ -1342,3 +1342,14 @@ test("verified deletion exposes only bounded exact expected fields and known row
     [{recordId:1,expected:Object.fromEntries(Array.from({length:32},(_,i)=>["Col"+i,i]))},{recordId:2,expected:{Extra:1}}]])
     assert.equal(schema.safeParse({...request,records}).success,false);
 });
+
+test("explicit query projection is bounded and retains the legacy query shape",()=>{
+  const schema=capture({}).find(entry=>entry.name==="grist_query")!.options.inputSchema!;
+  const request={documentId:"doc",tableId:"Items",limit:2};
+  assert.deepEqual(schema.parse(request),request);
+  for(const columnIds of [[],["Name","Qty"]])
+    assert.deepEqual(schema.parse({...request,columnIds}),{...request,columnIds});
+  for(const columnIds of [["id"],["_grist_Secret"],["gristHelper_Display"],["Name","Name"],Array.from({length:33},(_,i)=>"Col"+i)])
+    assert.equal(schema.safeParse({...request,columnIds}).success,false);
+  assert.equal(schema.safeParse({...request,columnIds:[],hidden:true}).success,false);
+});
