@@ -779,10 +779,10 @@ export function registerLeanTools(
     fields: dictionarySchema(z.unknown())
   }).strict();
   const reconcileListSchema=z.array(z.string().min(1).max(MAX_RECONCILIATION_LIST_LABEL_LENGTH))
-    .min(2).max(MAX_RECONCILIATION_LIST_LABELS+1)
+    .min(1).max(MAX_RECONCILIATION_LIST_LABELS+1)
     .refine(value=>value[0]==="L"&&new Set(value.slice(1)).size===value.length-1,
       "Use native L tag and distinct labels.");
-  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),z.null(),reconcileListSchema]),1)
+  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema]),1)
     .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=32&&
       Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public supported fields.");
   const reconcileRowSchema=z.object({

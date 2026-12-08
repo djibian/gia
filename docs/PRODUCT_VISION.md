@@ -103,7 +103,7 @@ evidence without equating matching concurrent data with verified creation.
 Bounded single-row and homogeneous multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native PATCH and
 stable schema and typed readback verification for plain scalars and native
-Choice/ChoiceList data (including ordered lists and empty-list values),
+Choice/ChoiceList data (including ordered lists and the typed REST empty list),
 without changing presentation options or claiming atomic CAS.
 Multi-row plans refuse heterogeneous changed fields or more than one native
 write batch before dispatch.

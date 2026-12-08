@@ -106,11 +106,12 @@ row by positive safe `recordId` and two maps `expected` and `fields` (desired
 values) with identical sets of 1–32 public column IDs. It requires the existing
 `doc:write` grant and fresh native Owner proof. Plain stored Text (up to 4096
 characters), Int (safe integer), Numeric (finite number), Bool (boolean),
-Choice (string, up to 4096 characters) and ChoiceList (native `null` for
-empty or `["L", "label", ...]` with 1–64 distinct nonempty labels of at most
-120 characters each) are supported with exact native types. ChoiceList
-order is significant; no sorting, deduplication, string conversion or
-alternative empty representation. Null is supported only for ChoiceList.
+Choice (string, up to 4096 characters) and ChoiceList (typed REST
+`["L", "label", ...]` with 0–64 distinct nonempty labels of at most
+120 characters each) are supported with exact native types. The typed REST
+empty list is `["L"]`, including when the underlying stored value is null.
+ChoiceList order is significant; no sorting, deduplication, string
+conversion or alternative empty representation. Null is not accepted.
 Choice values need not belong to configured presentation choices; the
 operation changes row data, never requests option changes. Formula/trigger
 columns, summary/on-demand tables, references, other list/object types,

@@ -80,7 +80,8 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    heterogeneous differential plans before any dispatch and never silently
    splits them into multiple writes. Acknowledged row IDs are not verified
    postconditions. ChoiceList reconciliation accepts only bounded native
-   ordered label lists or the native empty value, never arbitrary object tags.
+   ordered label lists, including typed REST ["L"] for empty, never arbitrary
+   object tags or null.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the

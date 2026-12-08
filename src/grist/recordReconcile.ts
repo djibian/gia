@@ -4,7 +4,7 @@ import { readVisibleSchema } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
 
 export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
-type ReconciliationValue=string|number|boolean|null|string[];
+type ReconciliationValue=string|number|boolean|string[];
 export const MAX_RECONCILIATION_LIST_LABELS=64;
 export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
 type Schema={tableRef:number;columns:{id:string;colRef:number;type:string}[]};
@@ -17,10 +17,12 @@ export class RecordReconciliationVerificationError extends Error {
   }
 }
 
-function choiceList(value:unknown):value is null|string[] {
-  // Native Grist object encoding: null for empty, ["L", ...labels] otherwise.
+function choiceList(value:unknown):value is string[] {
+  // DocApiUtils.applyQueryParameters -> reencodeAsTypedCellValue maps
+  // a stored null ChoiceList to ["L"]. Use that exact typed REST encoding
+  // for both input and comparison, including the empty list.
   // Never interpret censored/error/reference objects as writable lists.
-  return value===null||Array.isArray(value)&&value[0]==="L"&&value.length>=2&&
+  return Array.isArray(value)&&value[0]==="L"&&value.length>=1&&
     value.length<=MAX_RECONCILIATION_LIST_LABELS+1&&
     Array.from(value.slice(1)).every(label=>typeof label==="string"&&label.length>0&&
       label.length<=MAX_RECONCILIATION_LIST_LABEL_LENGTH)&&
