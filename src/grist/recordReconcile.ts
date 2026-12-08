@@ -1,0 +1,75 @@
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
+import { readVisibleSchema } from "./visibleSchema.js";
+import { selectNativeRows } from "./nativeCalculation.js";
+
+type Scalar=string|number|boolean;
+type Schema={tableRef:number;columns:{id:string;colRef:number;type:string}[]};
+
+export class RecordReconciliationVerificationError extends Error {
+  constructor() {
+    super("Acknowledged native record update could not be verified; reconcile before retrying.");
+    this.name="RecordReconciliationVerificationError";
+  }
+}
+
+function scalar(value:unknown):value is Scalar {
+  return typeof value==="string"&&value.length<=4096||
+    typeof value==="boolean"||
+    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
+}
+function matchesType(value:unknown,type:string):value is Scalar {
+  return scalar(value)&&(type==="Text"?typeof value==="string":
+    type==="Bool"?typeof value==="boolean":
+    type==="Int"?Number.isSafeInteger(value):
+    type==="Numeric"?typeof value==="number":false);
+}
+export function validateRecordReconciliation(recordId:number,expected:Record<string,unknown>,fields:Record<string,unknown>):string[] {
+  if(!Number.isSafeInteger(recordId)||recordId<1||
+    !fields||typeof fields!=="object"||Array.isArray(fields)||
+    !expected||typeof expected!=="object"||Array.isArray(expected))
+    throw Error("Record reconciliation requires one safe positive ID and explicit scalar field maps.");
+  const keys=Object.keys(fields);
+  if(keys.length<1||keys.length>32||Object.keys(expected).length!==keys.length||
+    keys.some(key=>!PUBLIC_FORMULA_COLUMN_ID.test(key)||!Object.hasOwn(expected,key)||
+      !scalar(fields[key])||!scalar(expected[key])))
+    throw Error("Record reconciliation requires matching sets of 1–32 public scalar fields.");
+  return keys.sort();
+}
+
+/** Stable visible endpoints only; stored plain scalar columns, not formulas,
+ * triggers, summaries, external/on-demand tables or reference/list values. */
+export function recordReconciliationSchema(response:unknown,tableId:string,keys:string[],
+  expected:Record<string,unknown>,fields:Record<string,unknown>):Schema {
+  const table=readVisibleSchema(response).find(t=>t.id===tableId);
+  if(!table||!PUBLIC_FORMULA_COLUMN_ID.test(table.id)||table.fields.summarySourceTable!==0||
+    table.fields.onDemand!==false||(table.fields.locked!==undefined&&table.fields.locked!==false))
+    throw Error("Record reconciliation requires an existing ordinary native table.");
+  const columns=keys.map(id=>{
+    const col=table.columns.find(c=>c.id===id);
+    const type=col?.fields.type;
+    if(!col||col.fields.isFormula!==false||col.fields.formula!==""||
+      typeof type!=="string"||!matchesType(expected[id],type)||!matchesType(fields[id],type))
+      throw Error("Record reconciliation requires plain writable scalar columns with exact native types.");
+    return {id,colRef:col.fields.colRef,type};
+  });
+  return {tableRef:table.fields.tableRef,columns};
+}
+export function readReconciliationValues(response:unknown,recordId:number,schema:Schema):Record<string,Scalar> {
+  const row=selectNativeRows(response,[recordId])?.get(recordId);
+  if(!row)throw Error("Native reconciliation row is not uniquely visible.");
+  return Object.fromEntries(schema.columns.map(({id,type})=>{
+    const value=row[id];
+    if(!Object.hasOwn(row,id)||!matchesType(value,type))
+      throw Error("Native reconciliation field is unavailable or not an exact scalar value.");
+    return [id,value];
+  }));
+}
+export function planRecordReconciliation(values:Record<string,Scalar>,expected:Record<string,unknown>,
+    fields:Record<string,unknown>):Record<string,unknown> {
+  const patch=Object.entries(fields).filter(([id,value])=>{
+    if(values[id]===value)return false;
+    if(values[id]!==expected[id])throw Error("Native reconciliation conflict; no update dispatched.");
+    return true;
+  });
+  return Object.fromEntries(patch);
+}

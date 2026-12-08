@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
+  planRecordReconciliation, RecordReconciliationVerificationError } from "./recordReconcile.js";
 import { acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2624,6 +2626,43 @@ export class AuthorizedGristService {
           { recoveryObservations, notAppliedItems }
         );
       }
+    });
+  }
+
+  /** Reconcile explicitly named scalar cells; never infer a missing row or overwrite a conflict. */
+  async reconcileRecord(documentIdOrUrl:string,tableId:string,recordId:number,
+    expected:Record<string,unknown>,fields:Record<string,unknown>):Promise<unknown> {
+    assertPublicTableId(tableId);
+    const keys=validateRecordReconciliation(recordId,expected,fields);
+    return this.execute("reconcile_record",documentIdOrUrl,1,async id=>{
+      await this.inner.assertDocumentOwner(id);
+      const readSchema=async()=>recordReconciliationSchema(
+        await this.inner.listTables(id,{expandColumns:true}),tableId,keys,expected,fields);
+      const before=await readSchema();
+      const read=async()=>readReconciliationValues(
+        await this.inner.queryRecords(id,tableId,{filter:{id:[recordId]},limit:1,hidden:false,cellFormat:"typed"}),
+        recordId,before);
+      const values=await read();
+      const patch=planRecordReconciliation(values,expected,fields);
+      const changed=Object.keys(patch).length>0;
+      if(changed&&!isDeepStrictEqual(values,await read()))
+        throw Error("Native reconciliation values changed before writing; reconcile first.");
+      // Re-resolve native endpoints after the last value observation, including
+      // the no-op path. This catches replacement during the fresh row GET.
+      if(!isDeepStrictEqual(before,await readSchema()))
+        throw Error("Native reconciliation schema changed before writing; reconcile first.");
+      const result=(changed:boolean)=>({documentId:id,tableId,recordId,changed,persistedRecordVerified:true});
+      if(!changed)return result(false);
+      // Existing bounded native PATCH owns dispatch, permission enforcement and
+      // uncertain effect reporting. Only explicitly changed scalar fields go upstream.
+      await this.inner.updateRecords(id,tableId,[{id:recordId,fields:patch}]);
+      try {
+        if(!isDeepStrictEqual(await read(),fields)||!isDeepStrictEqual(before,await readSchema()))
+          throw Error("Native record postcondition differs.");
+      } catch {
+        throw new RecordReconciliationVerificationError();
+      }
+      return result(true);
     });
   }
 

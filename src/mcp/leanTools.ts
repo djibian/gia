@@ -777,6 +777,9 @@ export function registerLeanTools(
     id: positiveIdSchema,
     fields: dictionarySchema(z.unknown())
   }).strict();
+  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean()]),1)
+    .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=32&&
+      Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public scalar fields.");
   const columnSpecSchema = z.object({
     id: columnIdSchema,
     fields: columnCreationFieldsSchema.optional()
@@ -1125,6 +1128,11 @@ export function registerLeanTools(
             records: boundedArray(updateRecordSchema, limits.maxWriteRecords)
           })
           .strict(),
+        z.object({
+          action:z.literal("reconcile_record"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          recordId:positiveIdSchema,expected:reconcileFieldsSchema,fields:reconcileFieldsSchema
+        }).strict().refine(input=>Object.keys(input.expected).length===Object.keys(input.fields).length&&
+          Object.keys(input.fields).every(key=>Object.hasOwn(input.expected,key)),"Expected and desired field sets must match."),
         z
           .object({
             action: z.literal("delete"),
@@ -1152,6 +1160,8 @@ export function registerLeanTools(
                 input.records
               )
             );
+          case "reconcile_record":
+            return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields));
           case "delete":
             return textResult(
               await grist.deleteRecords(

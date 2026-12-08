@@ -254,9 +254,9 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_change_records: {
-    actions: ["update", "delete"],
-    request: ["update: {action,documentId,tableId,records:[{id:positiveInteger,fields:{[columnId]:value}}]}; delete: {action,documentId,tableId,recordIds:positiveInteger[]}"],
-    constraints: ["Record IDs must be known; write batch bound is deployment-configured; never replay uncertain writes blindly."],
+    actions: ["update", "delete", "reconcile_record"],
+    request: ["update: {action,documentId,tableId,records:[{id:positiveInteger,fields:{[columnId]:value}}]}; delete: {action,documentId,tableId,recordIds:positiveInteger[]}; reconcile_record: {action,documentId,tableId,recordId,expected:{[columnId]:scalar},fields:{[columnId]:scalar}}"],
+    constraints: ["Record IDs must be known; write batch bound is deployment-configured; never replay uncertain writes blindly.", "reconcile_record requires native Owner, 1–32 matching explicit fields of plain Text, Int, Numeric or Bool columns; each visible native value must equal expected or desired. Already-desired fields are not written; fresh preflight and acknowledged typed readback verify the result, not atomic CAS. Missing, censored, formula, trigger or conflicting fields are refused."],
     examples: [{ purpose: "Update a known row", arguments: {
       action: "update", documentId: "synthetic-doc", tableId: "Items",
       records: [{ id: 1, fields: { Name: "Updated" } }]

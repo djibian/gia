@@ -867,6 +867,47 @@ async function run(): Promise<void> {
       row.fields.Name==="Gia-Batch-C-MustNotExist-295"),
       "native_batch_wrote_despite_preflight_conflict");
 
+    // Qualify all advertised scalar types, mixed desired state, conflict
+    // refusal and unrelated data preservation in an isolated native fixture.
+    {
+      const scalarTable="Compat_ScalarReconciliation";
+      const applyPath=`/api/docs/${encodeURIComponent(documentId)}/apply`;
+      const scalarPath=`/api/docs/${encodeURIComponent(documentId)}/tables/${scalarTable}/records`;
+      await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",body:JSON.stringify([
+        ["AddTable",scalarTable,[
+          {id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Ratio",type:"Numeric"},
+          {id:"Flag",type:"Bool"},{id:"Ready",type:"Text"},{id:"Untouched",type:"Text"}
+        ]],
+        ["AddRecord",scalarTable,1,{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"yes",Untouched:"sentinel"}],
+        ["AddRecord",scalarTable,2,{Name:"Control",Qty:5,Ratio:0.75,Flag:true,Ready:"no",Untouched:"control"}]
+      ])});
+      const readScalars=async()=>(await gristApi(gristBaseUrl,apiKey,scalarPath+"?cellFormat=typed") as {
+        records:Array<{id:number;fields:Record<string,unknown>}>
+      }).records;
+      const scalarBefore=await readScalars();
+      const scalarRequest={action:"reconcile_record",documentId,tableId:scalarTable,recordId:1,
+        expected:{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"pending"},
+        fields:{Name:"B",Qty:21,Ratio:2.5,Flag:true,Ready:"yes"}};
+      const scalarResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarRequest),
+        "native_reconcile_record") as {changed:boolean;persistedRecordVerified:boolean;recordId:number};
+      assert(scalarResult.changed&&scalarResult.persistedRecordVerified&&scalarResult.recordId===1,
+        "native_reconcile_record_identity");
+      const scalarAfter=await readScalars();
+      assert(scalarBefore.length===2&&isDeepStrictEqual(scalarAfter,scalarBefore.map(row=>
+        row.id===1?{...row,fields:{...row.fields,...scalarRequest.fields}}:row)),
+        "native_reconcile_record_values_or_preservation");
+      const scalarReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarRequest),
+        "native_reconcile_record_replay") as {changed:boolean;persistedRecordVerified:boolean};
+      assert(!scalarReplay.changed&&scalarReplay.persistedRecordVerified,"native_reconcile_record_noop");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{
+        ...scalarRequest,expected:{...scalarRequest.expected,Name:"B"},
+        fields:{...scalarRequest.fields,Name:"C",Qty:22}
+      });
+      assert(isDeepStrictEqual(await readScalars(),scalarAfter),"native_reconcile_record_conflict_wrote");
+      await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
+        body:JSON.stringify([["RemoveTable",scalarTable]])});
+    }
+
     // #295 restart-safe typed bootstrap: create on a new document, repeat after
     // subsequent column changes and reject conflicts before any native write.
     const seedAlpha={id:"Compat_SeedAlpha",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]};
@@ -5635,7 +5676,9 @@ async function run(): Promise<void> {
         ["AddRecord", "_grist_ACLRules", null, {resource: -1,
           aclFormula: "user.Access != OWNER and newRec.Protected == True", permissionsText: "-C"}],
         ["AddRecord", "_grist_ACLRules", null, {resource: -1,
-          aclFormula: "user.Access != OWNER and rec.Protected == True", permissionsText: "-D"}]
+          aclFormula: "user.Access != OWNER and rec.Protected == True", permissionsText: "-D"}],
+        ["AddRecord", "_grist_ACLRules", null, {resource: -1,
+          aclFormula: "user.Access != OWNER and rec.Protected == True", permissionsText: "-U"}]
       ])
     });
     const writePath = `${docPath}/tables/${writeTable}/records`;
@@ -5665,6 +5708,20 @@ async function run(): Promise<void> {
           body.retryWholeOperation === false && body.completedItems === 0,
           "native_client_cd_refusal_wrong_evidence");
       };
+      // The synthetic editor has Gia doc:write but native update is denied.
+      // The reconciliation action also requires native Owner, not elevation.
+      const nativeUpdateDenied=await gristStatus(gristBaseUrl,schemaEditorKey,writePath,{
+        method:"PATCH",body:JSON.stringify({records:[{id:1,fields:{Protected:false}}]})
+      });
+      assert(nativeUpdateDenied===403,"native_reconcile_editor_acl_fixture");
+      const reconcileDenied=resultJson(await callToolExpectError(writeBase,"grist_change_records",{
+        action:"reconcile_record",documentId,tableId:writeTable,recordId:1,
+        expected:{Protected:true},fields:{Protected:false}
+      }),"native_reconcile_editor_refusal");
+      assert(reconcileDenied.code==="operation_failed"&&
+        String(reconcileDenied.error).includes("document owner access is required")&&
+        isDeepStrictEqual(await ownerWriteRows(),writeBefore),
+        "native_reconcile_editor_refusal_or_mutation");
       await expectNativeRefusal("grist_add_records", createArgs(true), "createRecords");
       assert(isDeepStrictEqual(await ownerWriteRows(), writeBefore), "native_client_create_denial_changed_rows");
       const created = resultJson(await callTool(writeBase, "grist_add_records", createArgs(false)),
