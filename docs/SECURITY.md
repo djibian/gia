@@ -79,8 +79,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    and conflicting explicit expected values, distinguishes acknowledged but
    unverified updates from uncertain dispatch and never returns observed raw
    values in its reconciliation result. Multi-row reconciliation translates
-   heterogeneous differential fields into one bounded bundle of fixed native
-   BulkUpdateRecord actions on one validated ordinary table; no arbitrary
+   independently targeted row-local fields into one bounded bundle of fixed native
+   BulkUpdateRecord actions on one validated ordinary table; the schema checks
+   cover at most 32 distinct columns and typed cell checks cover row-local targets.
+   No arbitrary
    actions, padded fields or implicit multi-request splits. Incomplete native
    bundle acknowledgement is uncertain. Acknowledged row IDs are not verified
    postconditions. ChoiceList reconciliation accepts only bounded native
