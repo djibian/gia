@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { readVisibleSchema } from "./visibleSchema.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -287,31 +288,16 @@ function schemaIdentities(
 function tableSeedSnapshot(raw: unknown): Map<string, {
   ref:number; columns:Map<string,{ref:number;type:string;isFormula?:boolean}>
 }> {
-  const tables=jsonRecord(raw)?.tables;
-  if (!Array.isArray(tables) || tables.length>512)
-    throw new Error("Expanded native table metadata is missing or over budget.");
   const result=new Map<string,{ref:number;columns:Map<string,{ref:number;type:string;isFormula?:boolean}>}>();
-  const refs=new Set<number>(), columnRefs=new Set<number>();
-  for (const item of tables) {
-    const table=jsonRecord(item), id=table?.id, ref=jsonRecord(table?.fields)?.tableRef;
-    if(typeof id!=="string"||!id||typeof ref!=="number"||
-       !Number.isSafeInteger(ref)||ref<1||refs.has(ref)||result.has(id)||
-       !Array.isArray(table?.columns)) throw new Error("Native table identity is ambiguous.");
+  for(const table of readVisibleSchema(raw,512)){
     const columns=new Map<string,{ref:number;type:string;isFormula?:boolean}>();
-    const nativeColumns=table?.columns;
-    if(!Array.isArray(nativeColumns))throw new Error("Native table columns unavailable.");
-    for(const item of nativeColumns) {
-      const column=jsonRecord(item), colId=column?.id, fields=jsonRecord(column?.fields);
-      const colRef=fields?.colRef, type=fields?.type;
-      if(typeof colId!=="string"||!colId||typeof colRef!=="number"||
-         !Number.isSafeInteger(colRef)||colRef<1||columnRefs.has(colRef)||
-         columns.has(colId)||typeof type!=="string"||!type||columnRefs.size>=5000)
-        throw new Error("Native column identity or type is ambiguous.");
-      columns.set(colId,{ref:colRef,type,
-        ...(typeof fields?.isFormula==="boolean"?{isFormula:fields.isFormula}:{})});
-      columnRefs.add(colRef);
+    for(const {id,fields} of table.columns){
+      const {colRef,type,isFormula}=fields;
+      if(typeof type!=="string"||!type)throw Error("Native column identity or type is ambiguous.");
+      columns.set(id,{ref:colRef,type,
+        ...(typeof isFormula==="boolean"?{isFormula}:{})});
     }
-    refs.add(ref);result.set(id,{ref,columns});
+    result.set(table.id,{ref:table.fields.tableRef,columns});
   }
   return result;
 }

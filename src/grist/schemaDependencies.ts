@@ -1,5 +1,6 @@
 import { PUBLIC_FORMULA_COLUMN_ID as publicId, RECALC_MODES, nativeTriggerDependencyRefs } from "./columnFormulaReplacement.js";
-import { readVisibleSchema, readReferenceRelation } from "./referenceRelation.js";
+import { readReferenceRelation } from "./referenceRelation.js";
+import { readVisibleSchema } from "./visibleSchema.js";
 import { extractReferences } from "./formulaInspector.js";
 import { visitCommonStyleFormulas, visitRawRowStyleFormulas } from "./styleRules.js";
 import { readNativeSummaryGroup, withNativeSummaryColumns } from "./summaryTables.js";

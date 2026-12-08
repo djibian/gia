@@ -3,35 +3,13 @@ import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, selectNativeRows } from "./nativeCalculation.js";
 
 type Fields=Record<string,unknown>;
-type Column={id:string;fields:Fields};
-type Table={id:string;fields:Fields;columns:Column[]};
+import { readVisibleSchema, type VisibleColumn as Column, type VisibleTable as Table } from "./visibleSchema.js";
 const publicId=PUBLIC_FORMULA_COLUMN_ID;
 function object(value:unknown):Fields|undefined {
   return value!==null&&typeof value==="object"&&!Array.isArray(value)?value as Fields:undefined;
 }
 function ref(value:unknown):value is number {
   return typeof value==="number"&&Number.isSafeInteger(value)&&value>0;
-}
-export function readVisibleSchema(response:unknown):Table[] {
-  const tables=object(response)?.tables;
-  if(!Array.isArray(tables)||tables.length>1000)throw Error("Native visible table inventory unavailable or excessive.");
-  const ids=new Set<string>(),tableRefs=new Set<number>(),columnRefs=new Set<number>();
-  const result:Table[]=[];
-  for(const raw of tables){
-    const row=object(raw),fields=object(row?.fields),id=row?.id;
-    if(typeof id!=="string"||!id||ids.has(id)||!fields||!ref(fields.tableRef)||tableRefs.has(fields.tableRef)||!Array.isArray(row?.columns))
-      throw Error("Native visible table inventory ambiguous.");
-    ids.add(id);tableRefs.add(fields.tableRef);
-    const columns:Column[]=[],columnIds=new Set<string>();
-    for(const entry of row.columns){
-      const col=object(entry),cf=object(col?.fields),cid=col?.id;
-      if(typeof cid!=="string"||!cid||columnIds.has(cid)||!cf||!ref(cf.colRef)||columnRefs.has(cf.colRef)||columnRefs.size>=5000)
-        throw Error("Native visible column inventory ambiguous or excessive.");
-      columnRefs.add(cf.colRef);columnIds.add(cid);columns.push({id:cid,fields:cf});
-    }
-    result.push({id,fields,columns});
-  }
-  return result;
 }
 function ordinary(table:Table|undefined):table is Table {
   return !!table&&publicId.test(table.id)&&table.fields.summarySourceTable===0&&table.fields.onDemand===false&&
