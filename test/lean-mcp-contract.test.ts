@@ -1297,7 +1297,7 @@ test("incoming dependencies accept only a closed public column target",()=>{
 });
 
 
-test("reconciliation request schemas accept only bounded native choice-list encodings",()=>{
+test("reconciliation request schemas accept bounded native choice and reference encodings",()=>{
   const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
   const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:1,
     expected:{Tags:["L","A","B"]},fields:{Tags:["L"]}};
@@ -1306,8 +1306,12 @@ test("reconciliation request schemas accept only bounded native choice-list enco
     records:[{recordId:1,expected:request.expected,fields:request.fields},
       {recordId:2,expected:{Tags:["L"]},fields:{Tags:["L","B","A"]}}]};
   assert.deepEqual(schema.parse(batch),batch);
+  const ref={...request,expected:{Tags:["R","Items",0]},fields:{Tags:["R","Items",1]}};
+  assert.deepEqual(schema.parse(ref),ref);
+  const refs={...request,expected:{Tags:["r","Items",[1,2]]},fields:{Tags:["r","Items",[]]}};
+  assert.deepEqual(schema.parse(refs),refs);
   for(const value of [null,[],["L","A","A"],["L",5],["L",["L","A"]],["L",""],["C"],["E","error"],
-    ["r","Items",[1]],["L","x".repeat(121)],["L",...Array.from({length:65},(_,i)=>String(i))]]){
+    ["r","Items",[0]],["r","Items",[1,1]],["R","Items",-1],["R","_grist_Tables",1],["L","x".repeat(121)],["L",...Array.from({length:65},(_,i)=>String(i))]]){
     assert.throws(()=>schema.parse({...request,fields:{Tags:value}}));
   }
 });
