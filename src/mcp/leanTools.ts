@@ -1161,6 +1161,14 @@ export function registerLeanTools(
             .refine(rows=>new Set(rows.flatMap(row=>Object.keys(row.fields))).size<=MAX_RECONCILIATION_COLUMNS,
               "Use at most 32 distinct columns across the request.")
         }).strict(),
+        z.object({
+          action:z.literal("delete_verified_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          records:z.array(z.object({recordId:positiveIdSchema,expected:reconcileFieldsSchema}).strict())
+            .min(1).max(limits.maxWriteRecords>0?Math.min(16,limits.maxWriteRecords):16)
+            .refine(rows=>new Set(rows.map(row=>row.recordId)).size===rows.length,"Record IDs must be unique.")
+            .refine(rows=>new Set(rows.flatMap(row=>Object.keys(row.expected))).size<=MAX_RECONCILIATION_COLUMNS,
+              "Use at most 32 distinct columns across the request.")
+        }).strict(),
         z
           .object({
             action: z.literal("delete"),
@@ -1192,6 +1200,8 @@ export function registerLeanTools(
             return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields));
           case "reconcile_records":
             return textResult(await grist.reconcileRecords(input.documentId,input.tableId,input.records));
+          case "delete_verified_records":
+            return textResult(await grist.deleteVerifiedRecords(input.documentId,input.tableId,input.records));
           case "delete":
             return textResult(
               await grist.deleteRecords(
