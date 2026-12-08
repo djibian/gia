@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  secondCell?:unknown};
+  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0;
   let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
@@ -31,7 +31,7 @@ function harness(options:Options={}){
         columns:[
           {id:"Name",fields:{colRef:10,type:"Text",isFormula:false,formula:""}},
           {id:"Qty",fields:{colRef:(options.drift==="column"&&schemaReads===2||
-            options.drift==="duringRowRead"&&reads>=2)?12:11,type:"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
+            options.drift==="duringRowRead"&&reads>=2)?12:11,type:options.cellType??"Int",isFormula:options.formula??false,formula:options.trigger?"1":""}}
         ]}]};
     },
     queryRecords:async(_id:string,_table:string,query:unknown)=>{
@@ -198,4 +198,53 @@ test("batch acknowledgement is not proof of verified postconditions; uncertainty
     return true;
   });
   assert.deepEqual(uncertain.state().writes,[[{id:7,fields:{Qty:2}}]]);
+});
+
+
+test("stored Choice and ChoiceList data share exact comparison, including list order and native empty",async()=>{
+  const choice=harness({cellType:"Choice",cell:"retired"});
+  await choice.service.reconcileRecord("doc","Items",7,{Qty:"retired"},{Qty:"active"});
+  assert.deepEqual(choice.state().writes,[[{id:7,fields:{Qty:"active"}}]]);
+  const list=harness({cellType:"ChoiceList",cell:["L","A","B"]});
+  const reconcile=(expected:unknown,desired:unknown)=>list.service.reconcileRecord(
+    "doc","Items",7,{Qty:expected},{Qty:desired});
+  assert.equal((await reconcile(["L","A","B"],["L","A","B"]) as {changed:boolean}).changed,false);
+  assert.deepEqual(list.state().writes,[]);
+  await reconcile(["L","A","B"],["L","B","A"]);
+  assert.deepEqual(list.state().writes,[[{id:7,fields:{Qty:["L","B","A"]}}]]);
+  await assert.rejects(reconcile(["L","A","B"],["L","C"]),/conflict/);
+  await reconcile(["L","B","A"],["L"]);
+  assert.deepEqual(list.state().cells.Qty,["L"]);
+  assert.equal((await reconcile(["L","B","A"],["L"]) as {changed:boolean}).changed,false);
+  await reconcile(["L"],["L","A"]);
+  assert.deepEqual(list.state().cells.Qty,["L","A"]);
+});
+
+test("reconciliation refuses noncanonical, protected, duplicate or wrong-type list cells before dispatch",async()=>{
+  for(const value of [null,[],["L","A","A"],["L",4],["L",["L","A"]],["L",""],["C"],["E","PRIVATE"],["r","Items",[7]],["L",...Array.from({length:65},(_,i)=>String(i))],["L","x".repeat(121)]]){
+    const h=harness({cellType:"ChoiceList",cell:value});
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:["L","A"]},{Qty:["L"]}));
+    assert.deepEqual(h.state().writes,[]);
+    const valid=harness({cellType:"ChoiceList",cell:["L","A"]});
+    await assert.rejects(valid.service.reconcileRecord("doc","Items",7,{Qty:["L","A"]},{Qty:value}));
+    assert.equal(valid.state().ownerProofs,0);
+    assert.deepEqual(valid.state().writes,[]);
+  }
+  for(const cellType of ["Choice","Int"] as const){
+    const h=harness({cellType,cell:cellType==="Choice"?"A":1});
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:h.state().cells.Qty},{Qty:["L"]}));
+    assert.deepEqual(h.state().writes,[]);
+  }
+});
+
+test("homogeneous lists compare by value and omit already-desired rows",async()=>{
+  const h=harness({batch:true,cellType:"ChoiceList",cell:["L","A"],secondCell:["L","B"]});
+  const rows=[
+    {recordId:9,expected:{Qty:["L","C"]},fields:{Qty:["L","B"]}},
+    {recordId:7,expected:{Qty:["L","A"]},fields:{Qty:["L"]}}
+  ];
+  assert.deepEqual(await h.service.reconcileRecords("doc","Items",rows),{
+    documentId:"doc",tableId:"Items",recordIds:[9,7],updatedRecordIds:[7],
+    changed:true,persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:7,fields:{Qty:["L"]}}]]);
 });

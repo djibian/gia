@@ -1,3 +1,4 @@
+import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH } from "../grist/recordReconcile.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -777,9 +778,13 @@ export function registerLeanTools(
     id: positiveIdSchema,
     fields: dictionarySchema(z.unknown())
   }).strict();
-  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean()]),1)
+  const reconcileListSchema=z.array(z.string().min(1).max(MAX_RECONCILIATION_LIST_LABEL_LENGTH))
+    .min(1).max(MAX_RECONCILIATION_LIST_LABELS+1)
+    .refine(value=>value[0]==="L"&&new Set(value.slice(1)).size===value.length-1,
+      "Use native L tag and distinct labels.");
+  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema]),1)
     .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=32&&
-      Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public scalar fields.");
+      Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public supported fields.");
   const reconcileRowSchema=z.object({
     recordId:positiveIdSchema,expected:reconcileFieldsSchema,fields:reconcileFieldsSchema
   }).strict();
