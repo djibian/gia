@@ -2667,12 +2667,8 @@ export class AuthorizedGristService {
         id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)
       })).filter(row=>Object.keys(row.fields).length>0);
       const changed=patches.length>0;
-      if(!single&&changed){
-        const changedKeys=Object.keys(patches[0]!.fields).sort();
-        if(patches.length>this.inner.writeBatchRecords||
-          patches.some(row=>!isDeepStrictEqual(Object.keys(row.fields).sort(),changedKeys)))
-          throw Error("Reconciliation requires one native batch with identical changed fields; split the request.");
-      }
+      if(changed&&patches.length>this.inner.writeBatchRecords)
+        throw Error("Reconciliation requires one bounded native write bundle; split the request.");
       if(changed&&!isDeepStrictEqual(values,await read()))
         throw Error("Native reconciliation values changed before writing; reconcile first.");
       if(!isDeepStrictEqual(before,await readSchema()))
@@ -2681,9 +2677,9 @@ export class AuthorizedGristService {
         ? {recordId:ids[0],persistedRecordVerified:true}
         : {recordIds:ids,updatedRecordIds:patches.map(row=>row.id),persistedRecordsVerified:true})});
       if(!changed)return result();
-      // One native homogeneous PATCH; never rewrite already-desired fields.
+      // One fixed native bundle; never pad or rewrite already-desired fields.
       try {
-        await this.inner.updateRecords(id,tableId,patches);
+        await this.inner.updateReconciledRecords(id,tableId,patches);
       } catch(error) {
         if(!single&&error instanceof UncertainWriteError)
           throw new UncertainWriteError(operation,error.completedBatches,error.completedItems,

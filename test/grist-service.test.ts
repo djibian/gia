@@ -1094,3 +1094,40 @@ test("common reference display mutation re-resolves native endpoints before disp
     }
   }
 });
+
+test("reconciled records use one closed native bundle with no padded cells or reordered row evidence",async()=>{
+  const calls:unknown[]=[];
+  const {grist}=service(1000,100,4,20,{
+    applyUserActions:async(doc:string,actions:unknown[][])=>{
+      calls.push({doc,actions});
+      return {retValues:actions.map(()=>null)};
+    }
+  });
+  const rows=[{id:9,fields:{Qty:4}},{id:7,fields:{Name:"C"}},{id:8,fields:{Qty:5}}];
+  assert.deepEqual(await grist.updateReconciledRecords("doc","Items",rows),{recordIds:[9,7,8]});
+  assert.deepEqual(calls,[{doc:"doc",actions:[
+    ["BulkUpdateRecord","Items",[9,8],{Qty:[4,5]}],
+    ["BulkUpdateRecord","Items",[7],{Name:["C"]}]
+  ]}]);
+  for(const [table,invalid] of [
+    ["_grist_Tables",rows],["Items",[{id:9,fields:{_grist_Secret:1}}]],
+    ["Items",[rows[0]!,rows[0]!]],["Items",[{id:9,fields:{}}]]
+  ] as const){
+    await assert.rejects(grist.updateReconciledRecords("doc",table,[...invalid]));
+  }
+  assert.equal(calls.length,1);
+});
+test("native bundle incomplete acknowledgement remains uncertain",async()=>{
+  for(const result of [null,{retValues:[]},{retValues:[null]},{retValues:[null,7]}]){
+    const {grist}=service(1000,100,4,20,{applyUserActions:async()=>result});
+    await assert.rejects(grist.updateReconciledRecords("doc","Items",[
+      {id:9,fields:{Qty:4}},{id:7,fields:{Name:"C"}}
+    ]),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.effectState,"UNCERTAIN");
+      assert.equal(body.uncertainItems,2);
+      assert.equal(body.retryWholeOperation,false);
+      return true;
+    });
+  }
+});

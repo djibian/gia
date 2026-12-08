@@ -102,17 +102,18 @@ acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
 Keyed seeding also shares stable expanded visible schema validation; no-op,
 creation and recovery evidence require unchanged native table/column identity.
-Bounded single-row and homogeneous multi-row record reconciliation
-share explicit expected/desired comparison, changed-only native PATCH and
+Bounded single-row and multi-row record reconciliation
+share explicit expected/desired comparison, changed-only native bulk actions and
 stable schema and typed readback verification for plain scalars and native
 Choice/ChoiceList data (including ordered lists and the typed REST empty list),
 without changing presentation options or claiming atomic CAS. The same mechanism
 supports unpaired ordinary Ref/RefList values through exact typed destination
-and ordered row-ID comparison, compact native PATCH translation and stable
+and ordered row-ID comparison, compact native data-action translation and stable
 destination schema identity verification; it does not attest referenced row
 existence or reciprocal effects.
-Multi-row plans refuse heterogeneous changed fields or more than one native
-write batch before dispatch.
+Multi-row plans group distinct changed-field sets into one bounded native
+bundle without padding cells or splitting requests. Homogeneous plans retain
+the single bulk action underlying REST PATCH.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both

@@ -935,10 +935,26 @@ async function run(): Promise<void> {
         "native_reconcile_records_replay");
       assert(scalarBatchReplay.changed===false&&isDeepStrictEqual(scalarBatchReplay.updatedRecordIds,[]),
         "native_reconcile_records_noop");
-      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...scalarBatch,records:[
+      const heteroBatch={...scalarBatch,records:[
         {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
         {recordId:1,expected:{Qty:22,Name:"B"},fields:{Qty:22,Name:"C"}}
-      ]});
+      ]};
+      const heteroResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",heteroBatch),
+        "native_reconcile_heterogeneous_bundle");
+      assert(heteroResult.changed===true&&heteroResult.persistedRecordsVerified===true&&
+        isDeepStrictEqual(heteroResult.updatedRecordIds,[2,1]),"native_reconcile_heterogeneous_verified");
+      assert(isDeepStrictEqual(await readScalars(),scalarBatchAfter.map(row=>({...row,fields:{
+        ...row.fields,...heteroBatch.records.find(item=>item.recordId===row.id)!.fields}}))),
+        "native_reconcile_heterogeneous_preservation");
+      const heteroReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",heteroBatch),
+        "native_reconcile_heterogeneous_replay");
+      assert(heteroReplay.changed===false,"native_reconcile_heterogeneous_repeated");
+      const restoreHetero={...heteroBatch,records:heteroBatch.records.map(row=>({
+        recordId:row.recordId,expected:row.fields,fields:row.expected}))};
+      const heteroRestore=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",restoreHetero),
+        "native_reconcile_heterogeneous_restore");
+      assert(heteroRestore.changed===true&&isDeepStrictEqual(await readScalars(),scalarBatchAfter),
+        "native_reconcile_heterogeneous_restoration");
       await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...scalarBatch,records:[
         {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
         {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:23,Name:"B"}}

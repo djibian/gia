@@ -113,7 +113,7 @@ export function planRecordReconciliation(values:Record<string,ReconciliationValu
     if(!isDeepStrictEqual(values[id],expected[id]))throw Error("Native reconciliation conflict; no update dispatched.");
     return true;
   });
-  // Native PATCH accepts compact references, whereas typed GET carries the destination.
+  // Native data actions accept compact references; typed GET carries the destination.
   return Object.fromEntries(patch.map(([id,value])=>[id,referenceValue(value)
     ? value[0]==="R"?value[2]:["L",...value[2]] : value]));
 }
