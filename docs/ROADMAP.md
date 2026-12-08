@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Qualify bounded native record deletion and absence on disposable Grist,
+including exact acknowledgement, filtered readback, row-ID reuse, reference
+cleanup, missing-target behavior and ACL-masked rows. Select verified deletion
+only if a bounded expected-value contract preserves existing authority and
+reports native effects without inferring durable row identity or atomicity.
+Retain ordinary deletion compatibility; remove experimental artifacts before
+integration.
 
 ## Deferred work
 
