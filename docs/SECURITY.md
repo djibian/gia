@@ -78,9 +78,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    response loss. Bounded stored-value reconciliation refuses unavailable typed cells
    and conflicting explicit expected values, distinguishes acknowledged but
    unverified updates from uncertain dispatch and never returns observed raw
-   values in its reconciliation result. Multi-row reconciliation refuses
-   heterogeneous differential plans before any dispatch and never silently
-   splits them into multiple writes. Acknowledged row IDs are not verified
+   values in its reconciliation result. Multi-row reconciliation translates
+   heterogeneous differential fields into one bounded bundle of fixed native
+   BulkUpdateRecord actions on one validated ordinary table; no arbitrary
+   actions, padded fields or implicit multi-request splits. Incomplete native
+   bundle acknowledgement is uncertain. Acknowledged row IDs are not verified
    postconditions. ChoiceList reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible
