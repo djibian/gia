@@ -4,11 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Implement bounded explicit record deletion after native absence qualification
-(#538), reusing typed expected-field comparison, stable schema, unrestricted
-bootstrap policy and exact native removal acknowledgement. Require present
-rows; verify bounded absence after dispatch, with no automatic replay or
-claim of permanent row identity, CAS or cascade preservation.
+No selected unfinished work.
 
 ## Deferred work
 
