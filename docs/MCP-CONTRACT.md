@@ -165,12 +165,14 @@ The strict native nested slot acknowledgement and unchanged stable schema,
 typed desired readback and renewed Owner/policy checks are required for
 `changed:true,nativeMatch:"matched"`. Already-desired state returns
 `changed:false,nativeMatch:"not_dispatched"` without a native match claim.
-A strict skipped slot corroborated by unchanged schema and Owner/policy yields
+Both matched and skipped slots require a uniquely visible supported typed
+cell observation, unchanged schema and renewed Owner/unrestricted policy
+before their outcome can be disclosed. A corroborated skipped slot yields
 `record_match_conflict`, `effectState:"NOT_APPLIED"`, recordId and
-retryWholeOperation:false, without disclosing why matching failed. An
-uncorroborated skip or uncertain dispatch retains attemptedRecordIds with
-uncertain_write; acknowledged match but failed verification retains
-acknowledgedRecordIds with write_verification_failed. No raw lookup values,
+retryWholeOperation:false, without disclosing why matching failed. Either
+uncorroborated slot or uncertain dispatch retains attemptedRecordIds with
+uncertain_write; a corroborated matched slot with a differing visible value
+retains acknowledgedRecordIds with write_verification_failed. No raw lookup values,
 batch CAS, permanent row incarnation, atomic schema/policy check or guarantee
 of dependent effects. Existing single/multi-row reconciliation is unchanged
 when this explicit option is not requested.
