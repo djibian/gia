@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize existing stored-value reconciliation to heterogeneous differential
-field sets in one bounded native action bundle. Translate only validated changed
-cells into fixed grouped BulkUpdateRecord actions on one ordinary table;
-preserve existing preflight, Owner, write limits, native acknowledgement and
-postcondition checks. No generic action forwarding, native CAS claim or
-implicit multi-request split. Qualify against disposable native Grist.
+No selected unfinished work.
 
 ## Deferred work
 
