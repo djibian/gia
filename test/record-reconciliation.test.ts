@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"; reverseCol?:number; targetDrift?:boolean};
+  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0;
   let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
@@ -52,6 +52,9 @@ function harness(options:Options={}){
         const fields={...row.fields};
         if(options.cellType==="Ref:Targets"&&Object.hasOwn(fields,"Qty"))fields.Qty=["R","Targets",fields.Qty];
         if(options.cellType==="RefList:Targets"&&Array.isArray(fields.Qty))fields.Qty=["r","Targets",fields.Qty.slice(1)];
+        if(typeof fields.Qty==="number"&&options.cellType==="Date")fields.Qty=["d",fields.Qty];
+        if(typeof fields.Qty==="number"&&options.cellType?.startsWith("DateTime:"))
+          fields.Qty=["D",fields.Qty,options.cellType.slice(9)];
         if(row.id===7)cells={...cells,...fields};
         else if(row.id===9)second={...second,...fields};
       }
@@ -234,7 +237,7 @@ test("reconciliation refuses noncanonical, protected, duplicate or wrong-type li
     assert.deepEqual(h.state().writes,[]);
     const valid=harness({cellType:"ChoiceList",cell:["L","A"]});
     await assert.rejects(valid.service.reconcileRecord("doc","Items",7,{Qty:["L","A"]},{Qty:value}));
-    assert.equal(valid.state().ownerProofs,0);
+    assert.equal(valid.state().ownerProofs,value===null?1:0);
     assert.deepEqual(valid.state().writes,[]);
   }
   for(const cellType of ["Choice","Int"] as const){
@@ -306,4 +309,39 @@ test("sparse reconciliation checks only row-local targets, without padding or we
     {recordId:9,expected:fields,fields},{recordId:7,expected:{Qty:1},fields:{Qty:2}}
   ]),/32-column union/);
   assert.equal(invalid.state().ownerProofs,0);
+});
+
+test("temporal reconciliation compares exact typed values and translates only numeric storage or empty null",async()=>{
+  for(const [cellType,old,next] of [
+    ["Date",["d",-86400],["d",0]],
+    ["DateTime:Europe/Paris",["D",1774744200,"Europe/Paris"],["D",1774747800.25,"Europe/Paris"]],
+    ["DateTime:UTC",["D",-1,"UTC"],["D",0,"UTC"]],
+    ["DateTime:Asia/Kolkata",["D",0,"Asia/Kolkata"],["D",1.5,"Asia/Kolkata"]]
+  ] as const){
+    const h=harness({cellType,cell:old});
+    const run=(expected:unknown,desired:unknown)=>h.service.reconcileRecord("doc","Items",7,{Qty:expected},{Qty:desired});
+    await run(old,next);
+    assert.deepEqual(h.state().writes,[[{id:7,fields:{Qty:next[1]}}]]);
+    assert.equal((await run(old,next) as {changed:boolean}).changed,false);
+    await assert.rejects(run(old,null),/conflict/);
+    await run(next,null);
+    assert.equal(h.state().cells.Qty,null);
+    assert.equal((await run(next,null) as {changed:boolean}).changed,false);
+    await run(null,old);
+    assert.deepEqual(h.state().cells.Qty,old);
+  }
+});
+test("temporal tags, null and timezone mismatch fail closed outside matching native columns",async()=>{
+  for(const [cellType,cell,desired] of [
+    ["Int",1,null],["Date",["d",0],1],["Date",["d",0],["D",1,"UTC"]],
+    ["DateTime:UTC",["D",0,"UTC"],["D",1,"Europe/Paris"]],
+    ["DateTime:UTC",["D",0,"Europe/Paris"],["D",1,"UTC"]],
+    ["Date",["C"],["d",1]],["Date",["d",0],["d",253402300800]],
+    ["Date",["d",0],["d",-62135596801]],["Date",["d",0],["d",-0]]
+  ] as const){
+    const h=harness({cellType,cell});
+    const expected=cellType==="DateTime:UTC"?["D",0,"UTC"]:cellType==="Date"?["d",0]:1;
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:expected},{Qty:desired}));
+    assert.deepEqual(h.state().writes,[]);
+  }
 });
