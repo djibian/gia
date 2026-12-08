@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Qualify native conditional stored-value updates on disposable Grist, using
+explicit row IDs and exact observed Text criteria with fixed no-add native
+actions. Establish per-row match acknowledgements, stale skips, concurrent
+competing changes, changed-only preservation, grouped bundles and access
+boundaries. Adopt only if the existing reconciliation contract can retain
+its authority, exact-value and effect distinctions with less race exposure;
+otherwise record the disposition and remove experimental artifacts.
 
 ## Deferred work
 
