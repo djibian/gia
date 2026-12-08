@@ -1,23 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords
+  acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords
 } from "../src/grist/recordEnsure.js";
 
-const schema = { columns: [
-  {id:"Name",fields:{type:"Text",isFormula:false}},
-  {id:"Qty",fields:{type:"Int",isFormula:false}},
-  {id:"Computed",fields:{type:"Text",isFormula:true}}
-]};
+const columns = [
+  {id:"Name",fields:{colRef:11,type:"Text",isFormula:false}},
+  {id:"Qty",fields:{colRef:12,type:"Int",isFormula:false}},
+  {id:"Computed",fields:{colRef:13,type:"Text",isFormula:true}}
+];
+const table = {id:"Items",fields:{tableRef:4},columns};
+const schema = {tables:[table]};
 const fields = {Name:"Synthetic-Seed",Qty:7};
 
-test("native Text key schema is complete, writable and unambiguous", () => {
-  assert.doesNotThrow(() => assertTextKeyRecordColumns(schema,"Name",fields));
-  assert.throws(() => assertTextKeyRecordColumns(schema,"Qty",{Qty:"wrong"}),/Text/);
-  assert.throws(() => assertTextKeyRecordColumns(schema,"Missing",fields),/Text/);
-  assert.throws(() => assertTextKeyRecordColumns(schema,"Name",{...fields,Computed:"no"}),/writable/);
-  assert.throws(() => assertTextKeyRecordColumns({columns:[...schema.columns,schema.columns[0]]},"Name",fields),/ambiguous/);
-  assert.throws(() => assertTextKeyRecordColumns({columns:[]},"Name",fields),/missing/);
+test("native Text key schema binds the complete visible table, writable columns and stable refs", () => {
+  const read=(response:unknown,key:string,fields:Record<string,unknown>)=>
+    readKeyedRecordSchema(response,"Items",key,[{fields}]);
+  assert.deepEqual(read(schema,"Name",fields),table);
+  assert.throws(() => read(schema,"Qty",{Qty:"wrong"}),/Text/);
+  assert.throws(() => read(schema,"Missing",fields),/Text/);
+  assert.throws(() => read(schema,"Name",{...fields,Computed:"no"}),/writable/);
+  assert.throws(() => read({tables:[{...table,columns:[...columns,columns[0]]}]},"Name",fields),/ambiguous/);
+  assert.throws(() => read({tables:[{...table,columns:[]}]},"Name",fields),/missing/);
+  assert.throws(() => read({tables:[{...table,fields:{tableRef:0}}]},"Name",fields),/ambiguous/);
+  assert.throws(() => read({tables:[{...table,columns:[{id:"Name",fields:{colRef:11,type:"Text"}},columns[1]]}]},"Name",fields),/Text/);
 });
 
 test("unique native row replay is a no-op only when every submitted field matches", () => {
