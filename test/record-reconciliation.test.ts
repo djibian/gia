@@ -43,7 +43,7 @@ function harness(options:Options={}){
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
-    updateRecords:async(_id:string,_table:string,records:{id:number;fields:Record<string,unknown>}[])=>{
+    updateReconciledRecords:async(_id:string,_table:string,records:{id:number;fields:Record<string,unknown>}[])=>{
       writes.push(records);
       if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
       if(options.dispatch==="uncertain")throw new UncertainWriteError("updateRecords",0,0,1,records.length,0,0,[],
@@ -163,7 +163,7 @@ test("homogeneous reconciliation verifies request-order rows with one differenti
   assert.deepEqual(partlyDone.state().writes,[[{id:7,fields:{Qty:2}}]]);
 });
 
-test("whole batch planning refuses conflicts, heterogeneous diffs and deployment bounds",async()=>{
+test("whole batch planning refuses conflicts and deployment bounds, preserves heterogeneous diffs",async()=>{
   for(const options of [{batchLimit:1},{writeLimit:1},{secondCell:99},{secondCell:["C"]},
     {missing:true},{duplicate:true},{unexpected:true},{ownerDenied:true},{grantDenied:true},
     {drift:"duringRowRead"}] as Options[]){
@@ -172,10 +172,14 @@ test("whole batch planning refuses conflicts, heterogeneous diffs and deployment
     assert.deepEqual(h.state().writes,[]);
   }
   const h=harness({batch:true});
-  await assert.rejects(runBatch(h,[batchRows[0]!,{recordId:7,expected:{Name:"A",Qty:1},
-    fields:{Name:"C",Qty:1}}]),/identical changed fields/);
+  const heterogeneous=[batchRows[0]!,{recordId:7,expected:{Name:"A",Qty:1},
+    fields:{Name:"C",Qty:1}}];
+  assert.deepEqual(await runBatch(h,heterogeneous),{documentId:"doc",tableId:"Items",
+    recordIds:[9,7],updatedRecordIds:[9,7],changed:true,persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:9,fields:{Qty:4}},{id:7,fields:{Name:"C"}}]]);
+  assert.equal((await runBatch(h,heterogeneous) as {changed:boolean}).changed,false);
   await assert.rejects(runBatch(h,[batchRows[0]!,batchRows[0]!]),/distinct/);
-  assert.deepEqual(h.state().writes,[]);
+  assert.equal(h.state().writes.length,1);
 });
 
 test("batch acknowledgement is not proof of verified postconditions; uncertainty retains native count",async()=>{
