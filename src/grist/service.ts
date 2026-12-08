@@ -8,6 +8,7 @@ import { AccessPolicy } from "./accessPolicy.js";
 import {
   GristApiError,
   GristClient,
+  GristTransportError,
   isUncertainGristEffect,
   type GristColumnSpec,
   type GristColumnUpdate,
@@ -1256,6 +1257,42 @@ export class GristService {
         return projectCreatedItems(result, "records", batch.length, "positiveInteger");
       }
     );
+  }
+
+  /** Closed native data-only bundle for validated differential record plans.
+   * Group identical changed-field sets so ordinary homogeneous plans retain
+   * the native BulkUpdateRecord semantics of REST PATCH. */
+  async updateReconciledRecords(
+    documentIdOrUrl: string, tableId: string, records: UpdateGristRecord[]
+  ): Promise<unknown> {
+    const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    this.assertWriteCount(records.length);
+    this.assertRecordIds(records.map(row=>row.id));
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||records.length>16||
+      records.length>this.options.writeBatchRecords)
+      throw Error("Invalid or oversized native reconciliation bundle.");
+    const groups = new Map<string,{keys:string[];rows:UpdateGristRecord[]}>();
+    for(const row of records){
+      const keys=Object.keys(row.fields).sort();
+      if(!Number.isSafeInteger(row.id)||keys.length<1||keys.length>32||
+        keys.some(key=>!PUBLIC_FORMULA_COLUMN_ID.test(key)))
+        throw Error("Invalid native reconciliation target.");
+      const key=JSON.stringify(keys);
+      const group=groups.get(key)??{keys,rows:[]};
+      group.rows.push(row);
+      groups.set(key,group);
+    }
+    const actions=[...groups.values()].map(({keys,rows})=>[
+      "BulkUpdateRecord",tableId,rows.map(row=>row.id),
+      Object.fromEntries(keys.map(key=>[key,rows.map(row=>row.fields[key])]))
+    ]);
+    return this.executeBatches("updateRecords",[records],async()=>{
+      const response=jsonRecord(await this.client.applyUserActions(documentId,actions));
+      if(!Array.isArray(response?.retValues)||response.retValues.length!==actions.length||
+        response.retValues.some(value=>value!==null))
+        throw new GristTransportError("Native reconciliation bundle acknowledgement is incomplete.","UNCERTAIN");
+      return {recordIds:records.map(row=>row.id)};
+    });
   }
 
   async updateRecords(
