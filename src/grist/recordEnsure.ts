@@ -142,7 +142,7 @@ export function createOnlyRecordsSupported(key:string,records:readonly {fields:R
 
 export function useNativeCreateOnly(table:VisibleTable,key:string,
   records:readonly {fields:Record<string,unknown>}[],batchLimit:number):boolean {
-  if(table.fields.summarySourceTable!==0||table.fields.onDemand!==false||
+  if(!PUBLIC_FORMULA_COLUMN_ID.test(table.id)||table.fields.summarySourceTable!==0||table.fields.onDemand!==false||
     (table.fields.locked!==undefined&&table.fields.locked!==false)||
     records.length>batchLimit||!createOnlyRecordsSupported(key,records))return false;
   const byId=new Map(table.columns.map(c=>[c.id,c.fields]));
