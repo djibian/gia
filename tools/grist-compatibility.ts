@@ -5830,6 +5830,24 @@ async function run(): Promise<void> {
       await observe(ACL_TABLE_ID, deniedPrincipal.id, "not_returned");
       await observe(ACL_TABLE_ID, Math.max(...principals.records.map(row => row.id)) + 1, "not_returned");
       await observe(patchTable, 1, "http_403");
+      // Projection is local to the already authorized native REST response.
+      // Compare against the same viewer's actual typed masked/omitted cell.
+      const projected=resultJson(await callTool(observationBase,"grist_query",{
+        documentId,tableId:observationTable,filter:{id:[1,2]},sort:"-id",limit:1,
+        cellFormat:"typed",columnIds:["Payload","Unknown"]
+      }),"native_record_projection");
+      const projectedFields=Object.hasOwn(viewerMasked!.fields,"Payload")?
+        {Payload:viewerMasked!.fields.Payload}:{};
+      assert(isDeepStrictEqual(projected,{records:[{id:2,fields:projectedFields}],
+        projection:{columnIds:["Payload","Unknown"],limit:1,limitReached:true}}),
+        "native_record_projection_masked_or_limit_mismatch");
+      const projectedIds=resultJson(await callTool(observationBase,"grist_query",{
+        documentId,tableId:ACL_TABLE_ID,filter:{id:[allowedPrincipal.id,deniedPrincipal.id]},
+        limit:3,columnIds:[]
+      }),"native_record_projection_ids");
+      assert(isDeepStrictEqual(projectedIds,{records:[{id:allowedPrincipal.id,fields:{}}],
+        projection:{columnIds:[],limit:3,limitReached:false}}),
+        "native_record_projection_acl_row_visibility");
       const paired = resultJson(await callTool(observationBase, "grist_query", {
         action: "observe_record_access", documentId, tableId: ACL_TABLE_ID,
         recordId: deniedPrincipal.id, controlRecordId: allowedPrincipal.id
