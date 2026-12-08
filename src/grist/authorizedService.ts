@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
   planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation } from "./recordReconcile.js";
-import { acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -2535,36 +2535,46 @@ export class AuthorizedGristService {
       const before = await read();
       const missing = records.map((record, index) => ({record, index}))
         .filter(item => before[item.index] === undefined);
-      const result = (ids: (number | undefined)[], changed: boolean) => ({
+      const result = (ids: (number | undefined)[], createdIndices: number[]) => ({
         documentId: id, tableId,
         ...(single ? { recordId: ids[0], persistedRecordVerified: true } : {
-          recordIds: ids, createdIndices: changed ? missing.map(item => item.index) : [],
+          recordIds: ids, createdIndices,
           persistedRecordsVerified: true
         }),
-        changed
+        changed: createdIndices.length>0
       });
       if ((missing.length > 0 && !isDeepStrictEqual(before, await read())) ||
           !isDeepStrictEqual(schema, await readSchema())) {
         throw new Error(single ? "Native record or schema changed before creation; reconcile first."
           : "Native schema or keyed batch changed before creation; reconcile first.");
       }
-      if (!missing.length) return result(before, false);
+      if (!missing.length) return result(before, []);
+      const seeds=missing.map(item=>item.record);
+      const createOnly=useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords);
       let acknowledged = false;
-      let createdIds: number[] | undefined;
+      let createdIds: (number|null)[] | undefined;
       try {
-        const response = await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        const response = createOnly
+          ? await this.inner.createMissingKeyedRecords(id,tableId,keyColumnId,seeds)
+          : await this.inner.createRecords(id,tableId,seeds);
         acknowledged = true;
-        createdIds = acknowledgedRecordIds(response, missing.length);
+        createdIds = createOnly ? acknowledgedCreateOnlyIds(response,missing.length)
+          : acknowledgedRecordIds(response,missing.length);
         const after = await read();
         if (after.some((recordId, index) =>
           recordId === undefined ||
           (before[index] !== undefined && before[index] !== recordId)) ||
-          missing.some(({index}, position) => after[index] !== createdIds![position]) ||
+          missing.some(({index}, position) => createdIds![position]!==null&&after[index] !== createdIds![position]) ||
           !isDeepStrictEqual(schema, await readSchema())) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
-        return result(after, true);
+        return result(after,missing.filter((_item,position)=>createdIds![position]!==null).map(item=>item.index));
       } catch (error) {
+        const skipped=createdIds?.filter(rowId=>rowId===null).length??0;
+        // Exact skipped slots prove no creation, even when subsequent readback
+        // is conflicting or unavailable. Never promote them to created effects.
+        if(acknowledged&&skipped===missing.length)
+          throw Error("Native create-only skipped all requested keys; matching rows could not be verified.");
         // A single native creation has no completed prefix or remaining suffix.
         // Retain its original error envelope and no extra recovery read.
         if (single) {
@@ -2585,7 +2595,7 @@ export class AuthorizedGristService {
           ? innerBatch.uncertainItems : innerBatch ? 0 : missing.length;
         const remainingItems = innerBatch?.remainingItems ?? 0;
         const remainingBatches = innerBatch?.remainingBatches ?? 0;
-        const notAppliedItems = innerBatch instanceof PartialBatchError ? innerBatch.failedItems : 0;
+        const notAppliedItems = skipped+(innerBatch instanceof PartialBatchError ? innerBatch.failedItems : 0);
         if (innerBatch && acknowledgedPrefix > 0) {
           try {
             createdIds = acknowledgedRecordIds({
