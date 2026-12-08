@@ -6,11 +6,15 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 Qualify native conditional stored-value updates on disposable Grist, using
 explicit row IDs and exact observed Text criteria with fixed no-add native
-actions. Establish per-row match acknowledgements, stale skips, concurrent
-competing changes, changed-only preservation, grouped bundles and access
-boundaries. Adopt only if the existing reconciliation contract can retain
-its authority, exact-value and effect distinctions with less race exposure;
-otherwise record the disposition and remove experimental artifacts.
+actions. Establish per-row match acknowledgements, stale skips, competing
+changes, changed-only preservation, grouped bundles and access boundaries.
+Bound adoption to one selected and changed Text column per request (linear
+native lookup-key shapes); first distinguish null and stored errors from
+strings in the actual native lookup and typed readback. Reuse the current
+reconciliation, policy and effect mechanisms; never silently fall back
+after dispatch or imply atomic batch CAS. Adopt only if the resulting useful
+guarantee justifies intrinsic complexity; otherwise record the disposition
+and remove experimental artifacts.
 
 ## Deferred work
 

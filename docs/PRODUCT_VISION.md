@@ -124,6 +124,11 @@ Multi-row plans accept independently selected fields per row, validate the
 bounded union of stable column identities and group changed-field sets into one bounded native
 bundle without padding cells or splitting requests. Homogeneous plans retain
 the single bulk action underlying REST PATCH.
+Explicit verified record deletion composes the same sparse typed expected
+field checks with unrestricted bootstrap policy, one native removal and
+bounded native absence observation under unchanged schema. It refuses already
+absent targets rather than treating a reusable row ID as permanent identity;
+native cascade effects are not attested by absence.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both

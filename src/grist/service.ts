@@ -1341,6 +1341,22 @@ export class GristService {
     };
   }
 
+  /** One fixed native delete request; null is the native acknowledgement,
+   * not proof that any row existed or is now absent. */
+  async deleteReconciledRecords(documentIdOrUrl:string,tableId:string,recordIds:number[]):Promise<void> {
+    const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    this.assertWriteCount(recordIds.length);
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||recordIds.length>16||
+      recordIds.length>this.options.writeBatchRecords||
+      recordIds.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(recordIds).size!==recordIds.length)
+      throw Error("Invalid or oversized native record deletion.");
+    await this.executeBatches("deleteRecords",[recordIds],async()=>{
+      if(await this.client.deleteRecords(documentId,tableId,recordIds,true)!==null)
+        throw new GristTransportError("Native deletion acknowledgement is incomplete.","UNCERTAIN");
+      return {recordIds:[...recordIds]};
+    });
+  }
+
   async deleteRecords(
     documentIdOrUrl: string,
     tableId: string,

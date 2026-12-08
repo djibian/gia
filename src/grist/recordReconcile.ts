@@ -3,7 +3,8 @@ import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
 
-export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
+export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
+export type RecordReconciliation=RecordExpectation&{fields:Record<string,unknown>};
 type ReferenceValue=["R",string,number]|["r",string,number[]];
 type TemporalValue=["d",number]|["D",number,string];
 type ReconciliationValue=string|number|boolean|string[]|ReferenceValue|TemporalValue|null;
@@ -31,9 +32,9 @@ export const MAX_RECONCILIATION_REFERENCE_IDS=64;
 type Schema={tableRef:number;columns:{id:string;colRef:number;type:string;targetTableRef?:number}[]};
 
 export class RecordReconciliationVerificationError extends Error {
-  constructor(public readonly operation:"reconcile_record"|"reconcile_records"="reconcile_record",
+  constructor(public readonly operation:"reconcile_record"|"reconcile_records"|"delete_verified_records"="reconcile_record",
     public readonly acknowledgedRecordIds?:number[]) {
-    super("Acknowledged native record update could not be verified; reconcile before retrying.");
+    super("Acknowledged native record change could not be verified; reconcile before retrying.");
     this.name="RecordReconciliationVerificationError";
   }
 }
