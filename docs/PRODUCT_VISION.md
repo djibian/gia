@@ -128,8 +128,10 @@ Explicit native conditional matching on one stored Text cell moves the
 decisive observed-value and row-ID predicate into the native no-add update,
 using the existing single-row reconciliation and strict native acknowledgement.
 It bounds lookup-key shapes to one column and separates verified match,
-corroborated skip, no dispatch and uncertain effects under unrestricted policy,
-without claiming atomic schema/policy or row-incarnation guarantees.
+corroborated skip, no dispatch and uncertain effects under unrestricted policy.
+Either native slot requires corroborating visible typed readback before its
+outcome is disclosed, without claiming atomic schema/policy or row-incarnation
+guarantees.
 Explicit verified record deletion composes the same sparse typed expected
 field checks with unrestricted bootstrap policy, one native removal and
 bounded native absence observation under unchanged schema. It refuses already
