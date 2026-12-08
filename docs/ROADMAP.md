@@ -4,11 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Qualify and preserve bounded record reads whose encoded filter exceeds practical
-request-target limits. Use the fixed native JSON POST records/list read route
-only for long filters, preserve GET semantics and current credential/limits,
-keep read failures distinct from uncertain writes, and prove equivalence on
-supported Grist versions including long Unicode keyed seed readback.
+No selected unfinished work.
 
 ## Deferred work
 
