@@ -15,6 +15,7 @@ type RowSeed = { fields: { Name: string; Qty: number } };
 function harness(options: {
   initial?: Row[];
   createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift";
+  policy?: "restricted"|"drift";
   ownerDenied?: boolean;
   grantDenied?: boolean;
   partialWrite?: boolean;
@@ -34,6 +35,7 @@ function harness(options: {
   let writes = 0;
   let ownerProofs = 0;
   let schemaReads = 0;
+  let policyReads=0;
   const operations: string[] = [];
   const columns = [
     { id: "Name", fields: { colRef:11,type: "Text", isFormula: false, formula:"" } },
@@ -42,6 +44,10 @@ function harness(options: {
   const service = {
     maxReadRecords: options.maxReadRecords ?? 100,
     writeBatchRecords:16,
+    hasUnrestrictedBootstrapPolicy:async()=>{
+      policyReads++;
+      return options.policy!=="restricted"&&(options.policy!=="drift"||policyReads===1);
+    },
     assertDocumentOwner: async () => {
       ownerProofs++;
       if (options.ownerDenied) throw new Error("Owner required");
@@ -88,7 +94,7 @@ function harness(options: {
       return {recordIds,addRecordIds:recordIds.flat(),updateRecordIds:[]};
     },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
-      assert.equal(options.createOnly,undefined,"unexpected legacy dispatch");
+      assert.ok(!options.createOnly||options.policy==="restricted","unexpected legacy dispatch");
       if (options.firstFailure) {
         // A concurrent writer creates matching rows; the attempted operation
         // does not necessarily create any of them.
@@ -149,7 +155,7 @@ function harness(options: {
   return {
     service: new AuthorizedGristService(service, auth, audit, principal,
       {} as GristUiActionsAdapter),
-    state: () => ({ rows, reads, writes, ownerProofs, schemaReads, operations })
+    state: () => ({ rows, reads, writes, ownerProofs, schemaReads, policyReads, operations })
   };
 }
 
@@ -462,6 +468,26 @@ test("native create-only skips, malformed acknowledgements and lost dispatch ret
     assert.equal(body.notAppliedItems,1);
     assert.equal(body.uncertainItems,1);
     assert.deepEqual(body.confirmedEffects,[]);
+    return true;
+  });
+});
+
+test("native create-only lookup is never selected on protected or unknown bootstrap policy",async()=>{
+  const h=harness({createOnly:"mixed",policy:"restricted"});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[0,1],
+    changed:true,persistedRecordsVerified:true});
+  assert.equal(h.state().policyReads,1);
+});
+test("policy drift suppresses native lookup outcomes and confirmed creation evidence",async()=>{
+  const h=harness({createOnly:"mixed",policy:"drift"});
+  await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.notAppliedItems,0);
+    assert.equal(body.uncertainItems,2);
+    assert.deepEqual(body.confirmedEffects,[]);
+    assert.deepEqual(body.recoveryObservations,[]);
     return true;
   });
 });
