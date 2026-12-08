@@ -137,6 +137,11 @@ Expanded visible schema identity validation is shared by relation and dependency
 inspection, widget mappings and table seed reconciliation, preserving the
 different consumer budgets and semantic checks. Flat and hidden inventories
 retain their distinct native visibility semantics.
+Bounded native record queries can explicitly project public columns, including
+ID-only reads, retaining native typed values and omissions with a limit
+saturation observation. Projection reduces model-facing data without
+additional native reads or a query engine, and does not claim global
+completeness or upstream bandwidth reduction.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded
