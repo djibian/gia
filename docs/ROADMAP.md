@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Expose an explicit bounded public-column projection for native record queries,
+including ID-only reads and exact native row-limit saturation. Preserve native
+cell encoding, omissions, current-credential access and unprojected query
+compatibility. No query engine, pagination or inference of inaccessible rows.
 
 ## Deferred work
 
