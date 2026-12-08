@@ -867,6 +867,89 @@ async function run(): Promise<void> {
       row.fields.Name==="Gia-Batch-C-MustNotExist-295"),
       "native_batch_wrote_despite_preflight_conflict");
 
+    // Native create-only matching regression; disposable synthetic document.
+    {
+      const table="Compat_CreateOnly";
+      const root="/api/docs/"+encodeURIComponent(documentId);
+      const path=root+"/tables/"+table+"/records";
+      const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,root+"/apply",
+        {method:"POST",body:JSON.stringify(actions)});
+      const read=async()=>(await gristApi(gristBaseUrl,apiKey,path) as MetaRecords).records;
+      const put=(records:{require:Record<string,string>;fields:Record<string,unknown>}[],key=apiKey)=>
+        gristApi(gristBaseUrl,key,path+"?noupdate=true&onmany=none",
+          {method:"PUT",body:JSON.stringify({records})}) as Promise<{
+            recordIds:number[][];addRecordIds:number[];updateRecordIds:number[]
+          }>;
+      const seed=(name:string,qty:number)=>({require:{Name:name},fields:{Qty:qty}});
+      const ack=(result:Awaited<ReturnType<typeof put>>,count:number)=>{
+        assert(Array.isArray(result.recordIds)&&result.recordIds.length===count&&
+          result.recordIds.every(ids=>Array.isArray(ids)&&ids.length<=1&&
+            ids.every(id=>Number.isSafeInteger(id)&&id>0))&&
+          isDeepStrictEqual(result.updateRecordIds,[])&&
+          isDeepStrictEqual([...result.addRecordIds].sort((a,b)=>a-b),
+            result.recordIds.flat().sort((a,b)=>a-b))&&
+          new Set(result.addRecordIds).size===result.addRecordIds.length,
+          "native_create_only_ack_shape");
+        return result.recordIds;
+      };
+      await apply([["AddTable",table,[
+        {id:"Name",type:"Text"},{id:"Qty",type:"Int"}
+      ]]]);
+      try {
+        const keys=["A","a"," A","A ","é","e\u0301","001","1","true"];
+        const first=ack(await put(keys.map((key,i)=>seed(key,i+1))),keys.length);
+        const initial=await read();
+        assert(initial.length===keys.length&&keys.every((key,i)=>
+          initial.some(row=>row.id===first[i]![0]&&row.fields.Name===key&&row.fields.Qty===i+1)),
+          "native_create_only_exact_text");
+        const repeated=ack(await put(keys.map(key=>seed(key,999))),keys.length);
+        assert(repeated.every(ids=>ids.length===0)&&isDeepStrictEqual(await read(),initial),
+          "native_create_only_no_update");
+        const mixed=ack(await put([seed("A",999),seed("new",55),seed("a",999)]),3);
+        assert(mixed[0]!.length===0&&mixed[1]!.length===1&&mixed[2]!.length===0,
+          "native_create_only_mixed_ack");
+        const afterMixed=await read();
+        assert(afterMixed.length===initial.length+1&&initial.every(row=>
+          afterMixed.some(item=>isDeepStrictEqual(item,row)))&&
+          afterMixed.some(row=>row.id===mixed[1]![0]&&row.fields.Name==="new"&&row.fields.Qty===55),
+          "native_create_only_mixed_preservation");
+        for(let i=0;i<4;i++){
+          const a="race-A-"+i,b="race-B-"+i,c="race-C-"+i;
+          const [left,right]=await Promise.all([
+            put([seed(a,10),seed(b,11)]),put([seed(b,21),seed(c,22)])
+          ]);
+          const l=ack(left,2),r=ack(right,2);
+          const rows=await read(), shared=rows.filter(row=>row.fields.Name===b);
+          assert(l[0]!.length===1&&r[1]!.length===1&&l[1]!.length+r[0]!.length===1&&
+            shared.length===1&&shared[0]!.id===(l[1]![0]??r[0]![0])&&
+            shared[0]!.fields.Qty===(l[1]!.length?11:21)&&
+            rows.filter(row=>row.fields.Name===a&&row.id===l[0]![0]&&row.fields.Qty===10).length===1&&
+            rows.filter(row=>row.fields.Name===c&&row.id===r[1]![0]&&row.fields.Qty===22).length===1,
+            "native_create_only_concurrent_overlap");
+        }
+        await gristApi(gristBaseUrl,apiKey,path,{method:"POST",body:JSON.stringify({records:[
+          {fields:{Name:"duplicate",Qty:31}},{fields:{Name:"duplicate",Qty:32}}
+        ]})});
+        const duplicatesBefore=await read();
+        const duplicate=ack(await put([seed("duplicate",99)]),1);
+        assert(duplicate[0]!.length===0&&isDeepStrictEqual(await read(),duplicatesBefore),
+          "native_create_only_duplicate_existing");
+        const viewer="compat-create-only-viewer@example.invalid";
+        const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Create-only viewer");
+        const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
+          method:"PATCH",body:JSON.stringify({delta:{users:{[viewer]:role}}})});
+        await access("viewers");
+        try {
+          const before=await read();
+          const denied=await gristStatus(gristBaseUrl,viewerKey,path+"?noupdate=true&onmany=none",{
+            method:"PUT",body:JSON.stringify({records:[seed("viewer-must-not-create",1)]})
+          });
+          assert(denied===403&&isDeepStrictEqual(await read(),before),"native_create_only_viewer_refusal");
+        } finally { await access(null); }
+        console.log("native create-only regression: exact Text, mixed ack, no update, overlapping concurrent requests, duplicates and viewer refusal PASS");
+      } finally { await apply([["RemoveTable",table]]); }
+    }
+
     // Qualify all advertised scalar types, mixed desired state, conflict
     // refusal and unrelated data preservation in an isolated native fixture.
     {

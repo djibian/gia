@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
+import { createOnlyRecordsSupported } from "./recordEnsure.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1257,6 +1258,29 @@ export class GristService {
         return projectCreatedItems(result, "records", batch.length, "positiveInteger");
       }
     );
+  }
+
+  /** Internal bounded policy observation. Native Owner alone does not establish
+   * complete row visibility under custom ACLs or shares. No metadata leaves Gia. */
+  async hasUnrestrictedBootstrapPolicy(documentIdOrUrl:string):Promise<boolean> {
+    try {
+      const policy=await Promise.all(["_grist_ACLResources","_grist_ACLRules","_grist_Shares"].map(
+        table=>this.queryRecords(documentIdOrUrl,table,{limit:2,hidden:true})));
+      return bootstrapPolicyUnrestricted(policy[0],policy[1],policy[2]);
+    } catch { return false; }
+  }
+
+  /** Fixed create-only route, called after Owner and stable schema preflight.
+   * Do not change the legacy POST batch semantics for nonqualified plans. */
+  async createMissingKeyedRecords(
+    documentIdOrUrl:string,tableId:string,keyColumnId:string,records:NewGristRecord[]
+  ):Promise<unknown> {
+    const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    this.assertWriteCount(records.length);
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||records.length>this.options.writeBatchRecords||
+      !createOnlyRecordsSupported(keyColumnId,records))
+      throw Error("Invalid or oversized native create-only plan.");
+    return this.client.createMissingKeyedRecords(documentId,tableId,keyColumnId,records);
   }
 
   /** Closed native data-only bundle for validated differential record plans.

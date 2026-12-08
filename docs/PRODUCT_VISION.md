@@ -102,6 +102,12 @@ acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
 Keyed seeding also shares stable expanded visible schema validation; no-op,
 creation and recovery evidence require unchanged native table/column identity.
+A qualified one-batch homogeneous plain scalar seed uses native create-only
+Text matching on ordinary tables in verified unrestricted bootstrap documents
+to reduce the concurrent duplicate window without exposing hidden lookup results.
+Explicit skipped slots require corroborating visible readback and are never
+counted as creation; uncorroborated outcomes remain uncertain. Other seeds
+retain legacy native creation semantics and limitations.
 Bounded single-row and multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native bulk actions and
 stable schema and typed readback verification for plain scalars and native

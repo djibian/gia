@@ -14,6 +14,8 @@ type RowSeed = { fields: { Name: string; Qty: number } };
 
 function harness(options: {
   initial?: Row[];
+  createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift"|"hiddenSkip";
+  policy?: "restricted"|"drift"|"recoveryDrift";
   ownerDenied?: boolean;
   grantDenied?: boolean;
   partialWrite?: boolean;
@@ -33,13 +35,20 @@ function harness(options: {
   let writes = 0;
   let ownerProofs = 0;
   let schemaReads = 0;
+  let policyReads=0;
   const operations: string[] = [];
   const columns = [
-    { id: "Name", fields: { colRef:11,type: "Text", isFormula: false } },
-    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false } }
+    { id: "Name", fields: { colRef:11,type: "Text", isFormula: false, formula:"" } },
+    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false, formula:"" } }
   ];
   const service = {
     maxReadRecords: options.maxReadRecords ?? 100,
+    writeBatchRecords:16,
+    hasUnrestrictedBootstrapPolicy:async()=>{
+      policyReads++;
+      return options.policy!=="restricted"&&(options.policy!=="drift"||policyReads===1)&&
+        (options.policy!=="recoveryDrift"||policyReads<3);
+    },
     assertDocumentOwner: async () => {
       ownerProofs++;
       if (options.ownerDenied) throw new Error("Owner required");
@@ -55,7 +64,7 @@ function harness(options: {
         : drift&&options.preflightChange==="colRef"
           ? [{...columns[0]!,fields:{...columns[0]!.fields,colRef:13}},columns[1]!]
           : columns;
-      return {tables:[{id:"Stages",fields:{tableRef},columns:currentColumns}]};
+      return {tables:[{id:"Stages",fields:{tableRef,...(options.createOnly?{summarySourceTable:0,onDemand:false}:{})},columns:currentColumns}]};
     },
     queryRecords: async (_id: string, _table: string, query: {
       filter: { Name: string[] }; limit: number
@@ -69,7 +78,25 @@ function harness(options: {
         id: row.id, fields: { ...row.fields }
       })) };
     },
+    createMissingKeyedRecords:async(_id:string,_table:string,key:string,records:RowSeed[])=>{
+      assert.equal(key,"Name");
+      assert.ok(options.createOnly);
+      writes++;
+      const recordIds=records.map((item,index)=>{
+        const id=100+index;
+        const skip=options.createOnly==="skipped"||options.createOnly==="conflict"||index===0;
+        if(!(skip&&options.createOnly==="hiddenSkip"))
+          rows.push({id,fields:{...item.fields,...(options.createOnly==="conflict"?{Qty:999}:{})}});
+        return skip?[]:[id];
+      });
+      if(options.createOnly==="uncertain")
+        throw new GristTransportError("Native response lost","UNCERTAIN");
+      if(options.createOnly==="malformed")return {recordIds,addRecordIds:[],updateRecordIds:[[1]]};
+      if(options.createOnly==="mixedDrift")rows=rows.map(row=>row.id===101?{...row,id:999}:row);
+      return {recordIds,addRecordIds:recordIds.flat(),updateRecordIds:[]};
+    },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
+      assert.ok(!options.createOnly||options.policy==="restricted","unexpected legacy dispatch");
       if (options.firstFailure) {
         // A concurrent writer creates matching rows; the attempted operation
         // does not necessarily create any of them.
@@ -130,7 +157,7 @@ function harness(options: {
   return {
     service: new AuthorizedGristService(service, auth, audit, principal,
       {} as GristUiActionsAdapter),
-    state: () => ({ rows, reads, writes, ownerProofs, schemaReads, operations })
+    state: () => ({ rows, reads, writes, ownerProofs, schemaReads, policyReads, operations })
   };
 }
 
@@ -404,5 +431,79 @@ test("keyed creation and uncertain recovery cannot attest matching rows under re
       });
       assert.equal(h.state().writes,1);
     }
+  }
+});
+
+test("native create-only skips matching concurrent rows without claiming their creation",async()=>{
+  for(const single of [true,false]){
+    const h=harness({single,createOnly:single?"skipped":"mixed"});
+    const result=single?await h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+      await h.service.ensureRecords("doc","Stages","Name",inputs);
+    assert.deepEqual(result,single?{documentId:"doc",tableId:"Stages",recordId:100,
+      changed:false,persistedRecordVerified:true}:{documentId:"doc",tableId:"Stages",
+      recordIds:[100,101],createdIndices:[1],changed:true,persistedRecordsVerified:true});
+    assert.equal(h.state().writes,1);
+  }
+});
+test("native create-only skips, malformed acknowledgements and lost dispatch retain causal distinctions",async()=>{
+  for(const single of [true,false]){
+    for(const createOnly of ["conflict","malformed","uncertain","hiddenSkip"] as const){
+      const h=harness({single,createOnly});
+      await assert.rejects(single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+        h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.code,"uncertain_write");
+        assert.deepEqual(body.confirmedEffects,createOnly==="hiddenSkip"&&!single?
+          [{requestIndex:1,recordId:101}]:[]);
+        assert.equal(body.uncertainItems,single||createOnly==="hiddenSkip"?1:2);
+        assert.equal(body.notAppliedItems??0,0);
+        return true;
+      });
+      assert.equal(h.state().writes,1);
+    }
+  }
+  const h=harness({createOnly:"mixedDrift"});
+  await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.notAppliedItems,1);
+    assert.equal(body.uncertainItems,1);
+    assert.deepEqual(body.confirmedEffects,[]);
+    return true;
+  });
+});
+
+test("native create-only lookup is never selected on protected or unknown bootstrap policy",async()=>{
+  const h=harness({createOnly:"mixed",policy:"restricted"});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[0,1],
+    changed:true,persistedRecordsVerified:true});
+  assert.equal(h.state().policyReads,1);
+});
+test("policy drift suppresses native lookup outcomes and confirmed creation evidence",async()=>{
+  const h=harness({createOnly:"mixed",policy:"drift"});
+  await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.notAppliedItems,0);
+    assert.equal(body.uncertainItems,2);
+    assert.deepEqual(body.confirmedEffects,[]);
+    assert.deepEqual(body.recoveryObservations,[]);
+    return true;
+  });
+});
+
+test("create-only recovery rechecks policy after observation, including lost dispatch",async()=>{
+  for(const [createOnly,policy] of [["mixedDrift","recoveryDrift"],["uncertain","drift"]] as const){
+    const h=harness({createOnly,policy});
+    await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,"uncertain_write");
+      assert.equal(body.notAppliedItems,0);
+      assert.equal(body.uncertainItems,2);
+      assert.deepEqual(body.confirmedEffects,[]);
+      assert.deepEqual(body.recoveryObservations,[]);
+      return true;
+    });
   }
 });

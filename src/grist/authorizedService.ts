@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
   planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation } from "./recordReconcile.js";
-import { acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -2535,36 +2535,49 @@ export class AuthorizedGristService {
       const before = await read();
       const missing = records.map((record, index) => ({record, index}))
         .filter(item => before[item.index] === undefined);
-      const result = (ids: (number | undefined)[], changed: boolean) => ({
+      const result = (ids: (number | undefined)[], createdIndices: number[]) => ({
         documentId: id, tableId,
         ...(single ? { recordId: ids[0], persistedRecordVerified: true } : {
-          recordIds: ids, createdIndices: changed ? missing.map(item => item.index) : [],
+          recordIds: ids, createdIndices,
           persistedRecordsVerified: true
         }),
-        changed
+        changed: createdIndices.length>0
       });
+      const seeds=missing.map(item=>item.record);
+      const createOnly=missing.length>0&&useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
+        await this.inner.hasUnrestrictedBootstrapPolicy(id);
       if ((missing.length > 0 && !isDeepStrictEqual(before, await read())) ||
           !isDeepStrictEqual(schema, await readSchema())) {
         throw new Error(single ? "Native record or schema changed before creation; reconcile first."
           : "Native schema or keyed batch changed before creation; reconcile first.");
       }
-      if (!missing.length) return result(before, false);
+      if (!missing.length) return result(before, []);
       let acknowledged = false;
-      let createdIds: number[] | undefined;
+      let createdIds: (number|null)[] | undefined;
       try {
-        const response = await this.inner.createRecords(id, tableId, missing.map(item => item.record));
+        const response = createOnly
+          ? await this.inner.createMissingKeyedRecords(id,tableId,keyColumnId,seeds)
+          : await this.inner.createRecords(id,tableId,seeds);
         acknowledged = true;
-        createdIds = acknowledgedRecordIds(response, missing.length);
+        createdIds = createOnly ? acknowledgedCreateOnlyIds(response,missing.length)
+          : acknowledgedRecordIds(response,missing.length);
         const after = await read();
+        const schemaAfter=await readSchema();
+        if(createOnly&&!await this.inner.hasUnrestrictedBootstrapPolicy(id)){
+          createdIds=undefined;
+          throw Error("Native create-only policy changed during reconciliation.");
+        }
         if (after.some((recordId, index) =>
           recordId === undefined ||
           (before[index] !== undefined && before[index] !== recordId)) ||
-          missing.some(({index}, position) => after[index] !== createdIds![position]) ||
-          !isDeepStrictEqual(schema, await readSchema())) {
+          missing.some(({index}, position) => createdIds![position]!==null&&after[index] !== createdIds![position]) ||
+          !isDeepStrictEqual(schema, schemaAfter)) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
-        return result(after, true);
+        return result(after,missing.filter((_item,position)=>createdIds![position]!==null).map(item=>item.index));
       } catch (error) {
+        // A skipped slot alone can disclose a hidden key after concurrent
+        // policy drift. Only report skips corroborated by visible readback.
         // A single native creation has no completed prefix or remaining suffix.
         // Retain its original error envelope and no extra recovery read.
         if (single) {
@@ -2585,7 +2598,7 @@ export class AuthorizedGristService {
           ? innerBatch.uncertainItems : innerBatch ? 0 : missing.length;
         const remainingItems = innerBatch?.remainingItems ?? 0;
         const remainingBatches = innerBatch?.remainingBatches ?? 0;
-        const notAppliedItems = innerBatch instanceof PartialBatchError ? innerBatch.failedItems : 0;
+        let notAppliedItems = innerBatch instanceof PartialBatchError ? innerBatch.failedItems : 0;
         if (innerBatch && acknowledgedPrefix > 0) {
           try {
             createdIds = acknowledgedRecordIds({
@@ -2598,13 +2611,15 @@ export class AuthorizedGristService {
         const recoveryObservations: { requestIndex: number; recordId: number }[] = [];
         try {
           const after = await read();
-          if (isDeepStrictEqual(schema, await readSchema()) && after.every((recordId, index) =>
-            before[index] === undefined || before[index] === recordId)) {
+          if (isDeepStrictEqual(schema, await readSchema()) &&
+            (!createOnly||await this.inner.hasUnrestrictedBootstrapPolicy(id)) &&
+            after.every((recordId, index) => before[index] === undefined || before[index] === recordId)) {
             missing.forEach(({index}, position) => {
               const recordId = after[index];
               if (recordId === undefined) return;
               if (position < acknowledgedPrefix) {
                 if (createdIds?.[position] === recordId) confirmed.push({requestIndex:index,recordId});
+                else if (createdIds?.[position] === null) notAppliedItems++;
               } else if (position < acknowledgedPrefix + uncertainDispatchItems) {
                 // A matching row may have been inserted by a concurrent writer.
                 // This is observation only, never a confirmed write effect.
@@ -2613,6 +2628,8 @@ export class AuthorizedGristService {
             });
           }
         } catch { /* Ambiguous post-state remains uncertain, never assume no effect. */ }
+        if(createOnly&&notAppliedItems===missing.length)
+          throw Error("Native keyed reconciliation could not verify the original operation.");
         if (innerBatch instanceof PartialBatchError && confirmed.length === acknowledgedPrefix) {
           throw new PartialBatchError(operation, innerBatch.completedBatches,
             confirmed.length, innerBatch.failedBatch, innerBatch.cause, confirmed,

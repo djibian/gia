@@ -1131,3 +1131,40 @@ test("native bundle incomplete acknowledgement remains uncertain",async()=>{
     });
   }
 });
+
+test("fixed create-only service bounds and validates the closed native request",async()=>{
+  const calls:unknown[]=[];
+  const {grist}=service(1000,100,2,20,{
+    createMissingKeyedRecords:async(...args:unknown[])=>{
+      calls.push(args);
+      return {recordIds:[[3],[]],addRecordIds:[3],updateRecordIds:[]};
+    }
+  });
+  const rows=[{fields:{Name:"A",Qty:1}},{fields:{Name:"B",Qty:2}}];
+  await grist.createMissingKeyedRecords("doc","Items","Name",rows);
+  assert.deepEqual(calls,[["doc","Items","Name",rows]]);
+  for(const invalid of [[rows[0]!,rows[0]!],[rows[0]!,{fields:{Name:"B"}}],
+    [...rows,{fields:{Name:"C",Qty:3}}],[{fields:{Name:"A",Qty:["C"]}}]]){
+    await assert.rejects(grist.createMissingKeyedRecords("doc","Items","Name",invalid));
+  }
+  await assert.rejects(grist.createMissingKeyedRecords("doc","_grist_Tables","Name",rows));
+  await assert.rejects(grist.createMissingKeyedRecords("doc","Items","sort_by",[{fields:{sort_by:"A"}}]));
+  assert.equal(calls.length,1);
+});
+
+test("create-only policy observation recognizes only unrestricted bootstrap metadata",async()=>{
+  for(const mode of ["empty","rules","shares","unavailable"] as const){
+    const reads:string[]=[];
+    const {grist}=service(1000,100,2,20,{
+      queryRecords:async(_doc:string,table:string,options:unknown)=>{
+        reads.push(table);
+        assert.deepEqual(options,{limit:2,hidden:true});
+        if(mode==="unavailable")throw Error("private metadata");
+        return {records:(mode==="rules"&&table==="_grist_ACLRules"||
+          mode==="shares"&&table==="_grist_Shares")?[{id:7,fields:{}}]:[]};
+      }
+    });
+    assert.equal(await grist.hasUnrestrictedBootstrapPolicy("doc"),mode==="empty");
+    assert.deepEqual(reads.sort(),["_grist_ACLResources","_grist_ACLRules","_grist_Shares"].sort());
+  }
+});

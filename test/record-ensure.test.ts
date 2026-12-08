@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords
+  acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords
 } from "../src/grist/recordEnsure.js";
 
 const columns = [
@@ -65,4 +65,34 @@ test("creation acknowledgement maps ordered native IDs across Gia batches and re
     {batches:2,results:[{records:[{id:13}]},{records:[{id:13}]}]},
     {batches:2,results:[{records:[{id:13}]},{records:[{id:4}],resultNormalizationIncomplete:true}]}
   ]) assert.throws(()=>acknowledgedRecordIds(bad,2),/acknowledgement/);
+});
+
+test("native create-only acknowledgements distinguish skipped and created slots",()=>{
+  assert.deepEqual(acknowledgedCreateOnlyIds({recordIds:[[],[5],[],[2]],addRecordIds:[2,5],updateRecordIds:[]},4),
+    [null,5,null,2]);
+  assert.deepEqual(acknowledgedCreateOnlyIds({recordIds:[[]],addRecordIds:[],updateRecordIds:[]},1),[null]);
+  for(const response of [
+    {recordIds:[[],[5]],addRecordIds:[],updateRecordIds:[]},
+    {recordIds:[[5],[5]],addRecordIds:[5,5],updateRecordIds:[]},
+    {recordIds:[[5],[]],addRecordIds:[5],updateRecordIds:[[7]]},
+    {recordIds:[[5,6],[]],addRecordIds:[5,6],updateRecordIds:[]},
+    {recordIds:[["5"],[]],addRecordIds:[5],updateRecordIds:[]},
+    {recordIds:[[0],[]],addRecordIds:[0],updateRecordIds:[]}
+  ])assert.throws(()=>acknowledgedCreateOnlyIds(response,2),/acknowledgement/);
+});
+test("native create-only is selected only for ordinary one-batch homogeneous plain scalar seeds",()=>{
+  const ordinary={...table,fields:{tableRef:4,summarySourceTable:0,onDemand:false},
+    columns:columns.map(c=>({...c,fields:{...c.fields,formula:""}}))};
+  const rows=[{fields:{Name:"A",Qty:1}},{fields:{Name:"B",Qty:2}}];
+  assert.equal(useNativeCreateOnly(ordinary,"Name",rows,2),true);
+  assert.equal(useNativeCreateOnly(ordinary,"Name",rows,1),false);
+  assert.equal(useNativeCreateOnly(ordinary,"Name",[rows[0]!,{fields:{Name:"B"}}],2),false);
+  assert.equal(useNativeCreateOnly(ordinary,"Name",[{fields:{Name:"A",Qty:"1"}}],2),false);
+  assert.equal(useNativeCreateOnly({...ordinary,fields:{...ordinary.fields,onDemand:true}},"Name",rows,2),false);
+  assert.equal(useNativeCreateOnly({...ordinary,columns:ordinary.columns.map(c=>c.id==="Name"?
+    {...c,fields:{...c.fields,formula:"'changed'"}}:c)},"Name",rows,2),false);
+  for(const key of ["self","sort_by","order_by"]){
+    const renamed={...ordinary,columns:ordinary.columns.map(c=>c.id==="Name"?{...c,id:key}:c)};
+    assert.equal(useNativeCreateOnly(renamed,key,[{fields:{[key]:"A",Qty:1}}],2),false);
+  }
 });
