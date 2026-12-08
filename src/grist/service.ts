@@ -1260,6 +1260,16 @@ export class GristService {
     );
   }
 
+  /** Internal bounded policy observation. Native Owner alone does not establish
+   * complete row visibility under custom ACLs or shares. No metadata leaves Gia. */
+  async hasUnrestrictedBootstrapPolicy(documentIdOrUrl:string):Promise<boolean> {
+    try {
+      const policy=await Promise.all(["_grist_ACLResources","_grist_ACLRules","_grist_Shares"].map(
+        table=>this.queryRecords(documentIdOrUrl,table,{limit:2,hidden:true})));
+      return bootstrapPolicyUnrestricted(policy[0],policy[1],policy[2]);
+    } catch { return false; }
+  }
+
   /** Fixed create-only route, called after Owner and stable schema preflight.
    * Do not change the legacy POST batch semantics for nonqualified plans. */
   async createMissingKeyedRecords(
