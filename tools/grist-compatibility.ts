@@ -1036,7 +1036,7 @@ async function run(): Promise<void> {
       assert(clearReplayRefs.changed===false,"native_reconcile_reference_clear_repeated");
       assert(isDeepStrictEqual(await readChoiceColumns(),choiceColumnsBefore),"native_reconcile_choice_changed_options");
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
-        body:JSON.stringify([["RemoveTable",scalarTable]])});
+        body:JSON.stringify([["RemoveTable",scalarTable],["RemoveTable",targetTable]])});
     }
 
     // #295 restart-safe typed bootstrap: create on a new document, repeat after
