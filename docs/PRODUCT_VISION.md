@@ -124,6 +124,12 @@ Multi-row plans accept independently selected fields per row, validate the
 bounded union of stable column identities and group changed-field sets into one bounded native
 bundle without padding cells or splitting requests. Homogeneous plans retain
 the single bulk action underlying REST PATCH.
+Explicit native conditional matching on one stored Text cell moves the
+decisive observed-value and row-ID predicate into the native no-add update,
+using the existing single-row reconciliation and strict native acknowledgement.
+It bounds lookup-key shapes to one column and separates verified match,
+corroborated skip, no dispatch and uncertain effects under unrestricted policy,
+without claiming atomic schema/policy or row-incarnation guarantees.
 Explicit verified record deletion composes the same sparse typed expected
 field checks with unrestricted bootstrap policy, one native removal and
 bounded native absence observation under unchanged schema. It refuses already

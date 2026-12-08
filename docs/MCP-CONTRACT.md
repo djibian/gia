@@ -152,6 +152,29 @@ native dependent effects. After acknowledged update but failed readback, report
 and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
+Optional `requireNativeMatch:true` on `reconcile_record` restricts the
+request to one selected stored Text column (not Choice or a formula/trigger),
+excluding native lookup keyword names self, sort_by and order_by. It additionally
+requires verified unrestricted bootstrap ACL/share policy and fresh Owner checks.
+A changed plan uses one fixed native BulkAddOrUpdateRecord with row ID and the
+freshly observed exact Text as the required match, add=false, update=true and
+on_many=none; only the selected cell is written. This moves the decisive cell
+condition into the native update rather than merely comparing before dispatch.
+It neither adds a missing row nor falls back to unconditional update.
+The strict native nested slot acknowledgement and unchanged stable schema,
+typed desired readback and renewed Owner/policy checks are required for
+`changed:true,nativeMatch:"matched"`. Already-desired state returns
+`changed:false,nativeMatch:"not_dispatched"` without a native match claim.
+A strict skipped slot corroborated by unchanged schema and Owner/policy yields
+`record_match_conflict`, `effectState:"NOT_APPLIED"`, recordId and
+retryWholeOperation:false, without disclosing why matching failed. An
+uncorroborated skip or uncertain dispatch retains attemptedRecordIds with
+uncertain_write; acknowledged match but failed verification retains
+acknowledgedRecordIds with write_verification_failed. No raw lookup values,
+batch CAS, permanent row incarnation, atomic schema/policy check or guarantee
+of dependent effects. Existing single/multi-row reconciliation is unchanged
+when this explicit option is not requested.
+
 `grist_change_records(action="reconcile_records")` generalizes the same
 mechanism to `records:[{recordId,expected,fields}]` with 2–16 distinct positive
 safe row IDs and independently selected fields per row. Each row has identical

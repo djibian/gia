@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, nativeTextMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2648,8 +2648,8 @@ export class AuthorizedGristService {
 
   /** Reconcile explicitly named supported stored cells; never infer a missing row or overwrite a conflict. */
   async reconcileRecord(documentIdOrUrl:string,tableId:string,recordId:number,
-    expected:Record<string,unknown>,fields:Record<string,unknown>):Promise<unknown> {
-    return this.reconcileStoredRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}]);
+    expected:Record<string,unknown>,fields:Record<string,unknown>,requireNativeMatch=false):Promise<unknown> {
+    return this.reconcileStoredRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}],requireNativeMatch);
   }
 
   async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
@@ -2663,8 +2663,9 @@ export class AuthorizedGristService {
   }
 
   private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records"|"delete_verified_records",
-    documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
+    documentIdOrUrl:string,tableId:string,records:RecordReconciliation[],requireNativeMatch=false):Promise<unknown> {
     const single=operation==="reconcile_record",deletion=operation==="delete_verified_records";
+    const requiresPolicy=deletion||requireNativeMatch;
     assertPublicTableId(tableId);
     if(!Array.isArray(records)||records.length<(single||deletion?1:2)||records.length>(single?1:16))
       throw Error("Provide one reconciliation row, 2–16 batch rows or 1–16 deletion targets.");
@@ -2672,26 +2673,32 @@ export class AuthorizedGristService {
       validateRecordReconciliation(row.recordId,row.expected,row.fields)))].sort();
     if(keys.length>MAX_RECONCILIATION_COLUMNS)
       throw Error("Record reconciliation exceeds the 32-column union bound.");
+    if(requireNativeMatch&&(!single||!nativeTextMatchSupported(records[0]!.expected,records[0]!.fields)))
+      throw Error("Native conditional matching requires one selected Text field.");
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
     return this.execute(operation,documentIdOrUrl,records.length,async id=>{
       await this.inner.assertDocumentOwner(id);
       if(!single&&this.inner.maxWriteRecords>0&&records.length>this.inner.maxWriteRecords)
         throw Error("Record reconciliation exceeds the configured write limit.");
-      const assertDeletionPolicy=async()=>{
-        await this.inner.assertDocumentOwner(id);
+      const assertPolicy=async()=>{
         if(!await this.inner.hasUnrestrictedBootstrapPolicy(id))
-          throw Error("Verified deletion requires unrestricted native bootstrap policy.");
+          throw Error("Verified deletion or native conditional matching requires unrestricted native bootstrap policy.");
       };
-      if(deletion){
+      const assertOwnerPolicy=async()=>{
+        await this.inner.assertDocumentOwner(id);
+        await assertPolicy();
+      };
+      if(requiresPolicy){
         if(records.length>this.inner.writeBatchRecords)
-          throw Error("Verified deletion requires one bounded native write batch.");
-        if(!await this.inner.hasUnrestrictedBootstrapPolicy(id))
-          throw Error("Verified deletion requires unrestricted native bootstrap policy.");
+          throw Error("Operation requires one bounded native write batch.");
+        await assertPolicy();
       }
       const readSchema=async()=>recordReconciliationSchema(
         await this.inner.listTables(id,{expandColumns:true}),tableId,keys,records);
       const before=await readSchema();
+      if(requireNativeMatch&&before.columns[0]?.type!=="Text")
+        throw Error("Native conditional matching requires a plain Text column.");
       const readRows=()=>this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"});
       const read=async()=>readReconciliationValues(await readRows(),records,before);
       const values=await read();
@@ -2699,7 +2706,7 @@ export class AuthorizedGristService {
         id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)
       })).filter(row=>Object.keys(row.fields).length>0);
       const changed=deletion||patches.length>0;
-      if(deletion)await assertDeletionPolicy();
+      if(requiresPolicy)await assertOwnerPolicy();
       if(changed&&patches.length>this.inner.writeBatchRecords)
         throw Error("Reconciliation requires one bounded native write bundle; split the request.");
       if(changed&&!isDeepStrictEqual(values,await read()))
@@ -2707,33 +2714,50 @@ export class AuthorizedGristService {
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
       const writeIds=deletion?ids:patches.map(row=>row.id);
-      const result=()=>({documentId:id,tableId,changed,...(deletion?
+      const result=()=>({documentId:id,tableId,changed,
+        ...(requireNativeMatch?{nativeMatch:changed?"matched":"not_dispatched"}:{}),...(deletion?
         {recordIds:ids,deletedRecordIds:ids,persistedAbsenceVerified:true}:single
         ? {recordId:ids[0],persistedRecordVerified:true}
         : {recordIds:ids,updatedRecordIds:patches.map(row=>row.id),persistedRecordsVerified:true})});
       if(!changed)return result();
       // One fixed native bundle; never pad or rewrite already-desired fields.
+      let matched=true;
+      const uncertainNativeMatch=(cause:unknown)=>new UncertainWriteError(operation,0,0,1,1,0,0,[],cause,undefined,ids);
       try {
         if(deletion)await this.inner.deleteReconciledRecords(id,tableId,ids);
+        else if(requireNativeMatch)matched=await this.inner.updateConditionallyReconciledText(id,tableId,ids[0]!,
+          keys[0]!,values[0]![keys[0]!] as string,patches[0]!.fields[keys[0]!] as string);
         else await this.inner.updateReconciledRecords(id,tableId,patches);
       } catch(error) {
+        if(requireNativeMatch&&isUncertainGristEffect(error))throw uncertainNativeMatch(error);
         if(!single&&error instanceof UncertainWriteError)
           throw new UncertainWriteError(operation,error.completedBatches,error.completedItems,
             error.uncertainBatch,error.uncertainItems,error.remainingBatches,error.remainingItems,
             error.confirmedResults,error.cause,undefined,writeIds);
         throw error;
       }
+      if(!matched){
+        // Do not expose a lookup outcome if identity or policy cannot be corroborated.
+        try {
+          if(!isDeepStrictEqual(before,await readSchema()))throw Error("Native reconciliation schema changed.");
+          await assertOwnerPolicy();
+        } catch { throw uncertainNativeMatch(undefined); }
+        throw new NativeRecordMatchConflictError(ids[0]!);
+      }
       try {
         if(deletion){
           if(selectNativeRows(await readRows(),ids)?.size!==0||
             !isDeepStrictEqual(before,await readSchema()))
             throw Error("Native record absence could not be verified.");
-          await assertDeletionPolicy();
-        }else if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
-          !isDeepStrictEqual(before,await readSchema()))
-          throw Error("Native record postcondition differs.");
+          await assertOwnerPolicy();
+        }else{
+          if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
+            !isDeepStrictEqual(before,await readSchema()))
+            throw Error("Native record postcondition differs.");
+          if(requireNativeMatch)await assertOwnerPolicy();
+        }
       } catch {
-        throw new RecordReconciliationVerificationError(operation,single?undefined:writeIds);
+        throw new RecordReconciliationVerificationError(operation,single&&!requireNativeMatch?undefined:writeIds);
       }
       return result();
     });

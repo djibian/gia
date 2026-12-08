@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
+  nativeMatch?:"matched"|"skipped";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
   secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0,policyReads=0;
@@ -53,6 +53,13 @@ function harness(options:Options={}){
         [{id:7,fields:{...cells}},...(options.batch?[{id:9,fields:{...second}}]:[])].filter(row=>!removed.has(row.id))};
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
+    },
+    updateConditionallyReconciledText:async(_id:string,_table:string,recordId:number,columnId:string,old:string,desired:string)=>{
+      writes.push([recordId,columnId,old,desired]);
+      if(options.dispatch==="uncertain")throw new GristTransportError("Response lost","UNCERTAIN");
+      if(options.nativeMatch==="skipped"){cells.Name="concurrent";return false;}
+      if(options.drift!=="postValues")cells[columnId]=desired;
+      return true;
     },
     deleteReconciledRecords:async(_id:string,_table:string,ids:number[])=>{
       writes.push(ids);
@@ -400,5 +407,51 @@ test("verified deletion distinguishes native acknowledgement from uncertain disp
       return true;
     });
     assert.deepEqual(h.state().writes,[[7]]);
+  }
+});
+
+test("explicit native Text match shares reconciliation and does not fall back",async()=>{
+  const h=harness();
+  const match=()=>h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true);
+  assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
+    persistedRecordVerified:true,nativeMatch:"matched"});
+  assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+  assert.equal(h.state().policyReads,3);
+  assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:false,
+    persistedRecordVerified:true,nativeMatch:"not_dispatched"});
+  assert.equal(h.state().writes.length,1);
+  assert.equal(h.state().cells.Untouched,"sentinel");
+  for(const options of [{policy:"restricted"},{policy:"preDrift"},{ownerDenied:true},{grantDenied:true},
+    {missing:true},{duplicate:true},{drift:"schema"}] as Options[]){
+    const q=harness(options);
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true));
+    assert.deepEqual(q.state().writes,[]);
+  }
+  const q=harness();
+  for(const [expected,fields] of [[{Name:"A",Qty:1},{Name:"B",Qty:2}],
+    [{Qty:1},{Qty:2}],[{self:"A"},{self:"B"}]] as [Record<string,unknown>,Record<string,unknown>][])
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,fields,true));
+  assert.deepEqual(q.state().writes,[]);
+});
+
+test("native Text match preserves skipped, acknowledged-unverified and uncertain distinctions",async()=>{
+  for(const options of [{nativeMatch:"skipped"},{nativeMatch:"skipped",policy:"postDrift"},
+    {nativeMatch:"skipped",drift:"postSchema"},{dispatch:"uncertain"},{policy:"postDrift"},
+    {drift:"postValues"},{drift:"postRead"}] as Options[]){
+    const h=harness(options);
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      const skipped=options.nativeMatch==="skipped";
+      const uncertain=options.dispatch==="uncertain"||skipped&&(options.policy==="postDrift"||options.drift==="postSchema");
+      assert.equal(body.code,uncertain?"uncertain_write":skipped?"record_match_conflict":"write_verification_failed");
+      assert.equal(body.effectState,uncertain?"UNCERTAIN":skipped?"NOT_APPLIED":"APPLIED");
+      assert.equal(body.retryWholeOperation,false);
+      assert.equal(body.operation,"reconcile_record");
+      if(uncertain)assert.deepEqual(body.attemptedRecordIds,[7]);
+      else if(!skipped)assert.deepEqual(body.acknowledgedRecordIds,[7]);
+      else assert.equal(body.recordId,7);
+      return true;
+    });
+    assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
   }
 });

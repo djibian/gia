@@ -102,6 +102,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    for supported temporal columns, never a substitute for missing or censored
    cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
+   Explicit native conditional Text matching reuses fresh Owner, unrestricted
+   bootstrap policy and stable schema checks. Only one selected stored Text
+   column and known row ID may form the fixed native no-add condition; reserved
+   lookup names are refused. Native acknowledgement must distinguish exactly
+   matched and skipped slots, and any skip is withheld if schema or policy
+   cannot be corroborated. No raw match data, fallback after dispatch, atomic
+   schema/policy or row-incarnation claim.
    Verified record deletion reuses exact typed expectations and stable schema
    with fresh Owner and unrestricted bootstrap policy before dispatch and
    after native absence observation. A missing or censored precondition never

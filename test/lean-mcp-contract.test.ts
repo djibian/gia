@@ -1342,3 +1342,17 @@ test("verified deletion exposes only bounded exact expected fields and known row
     [{recordId:1,expected:Object.fromEntries(Array.from({length:32},(_,i)=>["Col"+i,i]))},{recordId:2,expected:{Extra:1}}]])
     assert.equal(schema.safeParse({...request,records}).success,false);
 });
+
+test("native conditional matching is explicit and bounded to one Text field",()=>{
+  const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
+  const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:7,
+    expected:{Name:"A"},fields:{Name:"B"},requireNativeMatch:true};
+  assert.deepEqual(schema.parse(request),request);
+  for(const invalid of [{...request,requireNativeMatch:false},{...request,expected:{Name:1},fields:{Name:2}},
+    {...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:"D"}},
+    {...request,expected:{sort_by:"A"},fields:{sort_by:"B"}},
+    {action:"reconcile_records",documentId:"doc",tableId:"Items",records:[
+      {recordId:7,expected:{Name:"A"},fields:{Name:"B"}},{recordId:8,expected:{Name:"C"},fields:{Name:"D"}}],
+      requireNativeMatch:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

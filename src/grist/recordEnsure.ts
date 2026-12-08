@@ -121,14 +121,13 @@ export function acknowledgedRecordIds(response: unknown, expectedCount: number):
   return [...ids];
 }
 
-/** Native lookup_records reserves these keyword arguments. Keep legacy creation
- * for these names and for plans outside the qualified plain scalar subset. */
-export function createOnlyKeySupported(key:string):boolean {
+/** Native lookup_records reserves these keyword arguments. */
+export function nativeLookupKeySupported(key:string):boolean {
   return PUBLIC_FORMULA_COLUMN_ID.test(key)&&!["self","sort_by","order_by"].includes(key);
 }
 
 export function createOnlyRecordsSupported(key:string,records:readonly {fields:Record<string,unknown>}[]):boolean {
-  if(!createOnlyKeySupported(key)||records.length<1||records.length>16)return false;
+  if(!nativeLookupKeySupported(key)||records.length<1||records.length>16)return false;
   const keys=Object.keys(records[0]!.fields).sort();
   const values=records.map(row=>row.fields[key]);
   return keys.length>=1&&keys.length<=32&&keys.includes(key)&&
