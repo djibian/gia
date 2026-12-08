@@ -200,9 +200,10 @@ fields with exact scalar values, Gia uses fixed native create-only PUT
 generic caller-provided upsert. Keys self, sort_by and order_by, nonqualified
 metadata/values, differing field sets or multi-batch plans retain the legacy
 POST path and its race limitations, as do restricted or unknown policies.
-Gia rechecks unrestricted policy after dispatch and withholds native lookup
-outcome evidence if policy is no longer verified. A skipped slot is definitely not created;
-it requires unique matching readback under unchanged schema for success.
+Gia rechecks unrestricted policy after dispatch and recovery and withholds
+native lookup outcome evidence unless corroborated by unique matching visible
+readback under unchanged schema. An uncorroborated skip is reported conservatively
+as uncertain, not as evidence of a hidden key.
 No global uniqueness or safety against arbitrary concurrent writers is claimed.
 Native coercion of submitted values that changes readback causes an uncertain
 outcome instead of a false success. This is useful for synthetic application
@@ -223,9 +224,10 @@ a complete, ordered creation acknowledgement (including Gia's internal batches)
 must correlate with the native readback for every created key; native skipped
 slots are separately verified as matching existing rows and never contribute to
 createdIndices or changed. Incomplete, duplicate or contradictory
-acknowledgements cannot establish verified creation. On failure, a valid native
-skip counts as not applied, not an uncertain creation; all-skipped conflicts
-fail without reporting a write effect.
+acknowledgements cannot establish verified creation. On batch recovery, a
+native skip counts as not applied only if corroborated by unique exact visible
+readback under unchanged schema and verified unrestricted policy. Otherwise
+the effect remains uncertain, including all-skipped conflicts.
 Replaying identical rows is a no-op. On a failed reconciliation after a received
 acknowledgement, only matching acknowledged and observed row IDs count as
 confirmed created indices/IDs. For keyed batch errors, `confirmedEffects`
