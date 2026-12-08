@@ -111,7 +111,8 @@ supports unpaired ordinary Ref/RefList values through exact typed destination
 and ordered row-ID comparison, compact native data-action translation and stable
 destination schema identity verification; it does not attest referenced row
 existence or reciprocal effects.
-Multi-row plans group distinct changed-field sets into one bounded native
+Multi-row plans accept independently selected fields per row, validate the
+bounded union of stable column identities and group changed-field sets into one bounded native
 bundle without padding cells or splitting requests. Homogeneous plans retain
 the single bulk action underlying REST PATCH.
 Ordinary table and column PATCH share the explicit rename's bounded fresh

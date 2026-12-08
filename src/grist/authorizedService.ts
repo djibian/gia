@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError, type RecordReconciliation } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2645,11 +2645,10 @@ export class AuthorizedGristService {
     assertPublicTableId(tableId);
     if(!Array.isArray(records)||records.length<(single?1:2)||records.length>(single?1:16))
       throw Error("Provide one reconciliation row or 2–16 batch rows.");
-    const keys=validateRecordReconciliation(records[0]!.recordId,records[0]!.expected,records[0]!.fields);
-    for(const row of records.slice(1)){
-      if(!isDeepStrictEqual(keys,validateRecordReconciliation(row.recordId,row.expected,row.fields)))
-        throw Error("Batch reconciliation requires the same requested fields for every row.");
-    }
+    const keys=[...new Set(records.flatMap(row=>
+      validateRecordReconciliation(row.recordId,row.expected,row.fields)))].sort();
+    if(keys.length>MAX_RECONCILIATION_COLUMNS)
+      throw Error("Record reconciliation exceeds the 32-column union bound.");
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
     return this.execute(operation,documentIdOrUrl,records.length,async id=>{
@@ -2661,7 +2660,7 @@ export class AuthorizedGristService {
       const before=await readSchema();
       const read=async()=>readReconciliationValues(
         await this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"}),
-        ids,before);
+        records,before);
       const values=await read();
       const patches=records.map(({recordId,expected,fields},index)=>({
         id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)

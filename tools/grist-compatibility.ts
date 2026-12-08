@@ -955,6 +955,26 @@ async function run(): Promise<void> {
         "native_reconcile_heterogeneous_restore");
       assert(heteroRestore.changed===true&&isDeepStrictEqual(await readScalars(),scalarBatchAfter),
         "native_reconcile_heterogeneous_restoration");
+      const sparseBatch={...scalarBatch,records:[
+        {recordId:2,expected:{Qty:6},fields:{Qty:7}},
+        {recordId:1,expected:{Name:"B"},fields:{Name:"C"}}
+      ]};
+      const sparseResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",sparseBatch),
+        "native_reconcile_sparse_bundle");
+      assert(sparseResult.changed===true&&sparseResult.persistedRecordsVerified===true&&
+        isDeepStrictEqual(sparseResult.updatedRecordIds,[2,1]),"native_reconcile_sparse_verified");
+      assert(isDeepStrictEqual(await readScalars(),scalarBatchAfter.map(row=>({...row,fields:{
+        ...row.fields,...sparseBatch.records.find(item=>item.recordId===row.id)!.fields}}))),
+        "native_reconcile_sparse_preservation");
+      const sparseReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",sparseBatch),
+        "native_reconcile_sparse_replay");
+      assert(sparseReplay.changed===false,"native_reconcile_sparse_repeated");
+      const sparseRestore=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{
+        ...sparseBatch,records:sparseBatch.records.map(row=>({
+          recordId:row.recordId,expected:row.fields,fields:row.expected}))}),
+        "native_reconcile_sparse_restore");
+      assert(sparseRestore.changed===true&&isDeepStrictEqual(await readScalars(),scalarBatchAfter),
+        "native_reconcile_sparse_restoration");
       await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...scalarBatch,records:[
         {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
         {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:23,Name:"B"}}

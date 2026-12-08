@@ -6,6 +6,7 @@ import { selectNativeRows } from "./nativeCalculation.js";
 export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
 type ReferenceValue=["R",string,number]|["r",string,number[]];
 type ReconciliationValue=string|number|boolean|string[]|ReferenceValue;
+export const MAX_RECONCILIATION_COLUMNS=32;
 export const MAX_RECONCILIATION_LIST_LABELS=64;
 export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
 export const MAX_RECONCILIATION_REFERENCE_IDS=64;
@@ -59,7 +60,7 @@ export function validateRecordReconciliation(recordId:number,expected:Record<str
     !expected||typeof expected!=="object"||Array.isArray(expected))
     throw Error("Record reconciliation requires one safe positive ID and explicit supported field maps.");
   const keys=Object.keys(fields);
-  if(keys.length<1||keys.length>32||Object.keys(expected).length!==keys.length||
+  if(keys.length<1||keys.length>MAX_RECONCILIATION_COLUMNS||Object.keys(expected).length!==keys.length||
     keys.some(key=>!PUBLIC_FORMULA_COLUMN_ID.test(key)||!Object.hasOwn(expected,key)||
       !supportedValue(fields[key])||!supportedValue(expected[key])))
     throw Error("Record reconciliation requires matching sets of 1–32 public supported fields.");
@@ -79,7 +80,8 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
     const col=table.columns.find(c=>c.id===id);
     const type=col?.fields.type;
     if(!col||col.fields.isFormula!==false||col.fields.formula!==""||
-      typeof type!=="string"||!records.every(({expected,fields})=>matchesType(expected[id],type)&&matchesType(fields[id],type)))
+      typeof type!=="string"||!records.every(({expected,fields})=>!Object.hasOwn(fields,id)||
+        matchesType(expected[id],type)&&matchesType(fields[id],type)))
       throw Error("Record reconciliation requires plain writable supported columns with exact native types.");
     const targetId=/^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
     if(targetId!==undefined){
@@ -93,12 +95,12 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
   });
   return {tableRef:table.fields.tableRef,columns};
 }
-export function readReconciliationValues(response:unknown,recordIds:readonly number[],schema:Schema):Record<string,ReconciliationValue>[] {
-  const rows=selectNativeRows(response,recordIds);
-  return recordIds.map(recordId=>{
+export function readReconciliationValues(response:unknown,records:readonly RecordReconciliation[],schema:Schema):Record<string,ReconciliationValue>[] {
+  const rows=selectNativeRows(response,records.map(record=>record.recordId));
+  return records.map(({recordId,fields})=>{
     const row=rows?.get(recordId);
     if(!row)throw Error("Native reconciliation row is not uniquely visible.");
-    return Object.fromEntries(schema.columns.map(({id,type})=>{
+    return Object.fromEntries(schema.columns.filter(({id})=>Object.hasOwn(fields,id)).map(({id,type})=>{
       const value=row[id];
       if(!Object.hasOwn(row,id)||!matchesType(value,type))
         throw Error("Native reconciliation field is unavailable or not an exact supported value.");

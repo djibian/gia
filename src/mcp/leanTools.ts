@@ -1,4 +1,4 @@
-import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS } from "../grist/recordReconcile.js";
+import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS } from "../grist/recordReconcile.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -789,7 +789,7 @@ export function registerLeanTools(
     z.array(reconcileReferenceId.min(1)).max(MAX_RECONCILIATION_REFERENCE_IDS)
       .refine(ids=>new Set(ids).size===ids.length,"Reference IDs must be unique.")]);
   const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema,reconcileRefSchema,reconcileRefListSchema]),1)
-    .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=32&&
+    .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=MAX_RECONCILIATION_COLUMNS&&
       Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public supported fields.");
   const reconcileRowSchema=z.object({
     recordId:positiveIdSchema,expected:reconcileFieldsSchema,fields:reconcileFieldsSchema
@@ -1153,6 +1153,8 @@ export function registerLeanTools(
           records:z.array(reconcileRowSchema.refine(matchingReconcileFields,"Expected and desired field sets must match."))
             .min(2).max(limits.maxWriteRecords>0?Math.min(16,limits.maxWriteRecords):16)
             .refine(rows=>new Set(rows.map(row=>row.recordId)).size===rows.length,"Record IDs must be unique.")
+            .refine(rows=>new Set(rows.flatMap(row=>Object.keys(row.fields))).size<=MAX_RECONCILIATION_COLUMNS,
+              "Use at most 32 distinct columns across the request.")
         }).strict(),
         z
           .object({

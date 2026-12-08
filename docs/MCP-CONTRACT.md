@@ -142,8 +142,11 @@ without automatic retry. Ordinary update and delete remain unchanged.
 
 `grist_change_records(action="reconcile_records")` generalizes the same
 mechanism to `records:[{recordId,expected,fields}]` with 2–16 distinct positive
-safe row IDs and identical requested column sets across rows. Every row must
-be uniquely visible with exact supported stored types. All targets are planned
+safe row IDs and independently selected fields per row. Each row has identical
+expected/desired column sets; the union across the request is limited to 32
+distinct public columns. Every row must be uniquely visible with exact
+supported stored types for its own requested cells; untargeted cells are not
+compared or written. Stable schema checks cover the union. All targets are planned
 before dispatch; fully desired rows are omitted. All remaining changed rows
 must fit one configured native write bundle. Different changed-field sets are
 grouped by identical sets into fixed native bulk actions, ordered by first
