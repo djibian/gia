@@ -102,6 +102,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    for supported temporal columns, never a substitute for missing or censored
    cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
+   Verified record deletion reuses exact typed expectations and stable schema
+   with fresh Owner and unrestricted bootstrap policy before dispatch and
+   after native absence observation. A missing or censored precondition never
+   authorizes deletion. Native null acknowledgement alone is not absence;
+   unverified or uncertain outcomes forbid replay. No permanent row identity,
+   atomicity or native cascade-preservation claim is made.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
