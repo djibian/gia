@@ -2550,7 +2550,8 @@ export class AuthorizedGristService {
       }
       if (!missing.length) return result(before, []);
       const seeds=missing.map(item=>item.record);
-      const createOnly=useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords);
+      const createOnly=useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
+        await this.inner.hasUnrestrictedBootstrapPolicy(id);
       let acknowledged = false;
       let createdIds: (number|null)[] | undefined;
       try {
@@ -2561,15 +2562,23 @@ export class AuthorizedGristService {
         createdIds = createOnly ? acknowledgedCreateOnlyIds(response,missing.length)
           : acknowledgedRecordIds(response,missing.length);
         const after = await read();
+        const schemaAfter=await readSchema();
+        if(createOnly&&!await this.inner.hasUnrestrictedBootstrapPolicy(id)){
+          createdIds=undefined;
+          throw Error("Native create-only policy changed during reconciliation.");
+        }
         if (after.some((recordId, index) =>
           recordId === undefined ||
           (before[index] !== undefined && before[index] !== recordId)) ||
           missing.some(({index}, position) => createdIds![position]!==null&&after[index] !== createdIds![position]) ||
-          !isDeepStrictEqual(schema, await readSchema())) {
+          !isDeepStrictEqual(schema, schemaAfter)) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
         return result(after,missing.filter((_item,position)=>createdIds![position]!==null).map(item=>item.index));
       } catch (error) {
+        // Do not expose native lookup outcomes if visibility may have changed.
+        if(createOnly&&createdIds&&!await this.inner.hasUnrestrictedBootstrapPolicy(id))
+          createdIds=undefined;
         const skipped=createdIds?.filter(rowId=>rowId===null).length??0;
         // Exact skipped slots prove no creation, even when subsequent readback
         // is conflicting or unavailable. Never promote them to created effects.
