@@ -14,6 +14,7 @@ type RowSeed = { fields: { Name: string; Qty: number } };
 
 function harness(options: {
   initial?: Row[];
+  createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift";
   ownerDenied?: boolean;
   grantDenied?: boolean;
   partialWrite?: boolean;
@@ -35,11 +36,12 @@ function harness(options: {
   let schemaReads = 0;
   const operations: string[] = [];
   const columns = [
-    { id: "Name", fields: { colRef:11,type: "Text", isFormula: false } },
-    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false } }
+    { id: "Name", fields: { colRef:11,type: "Text", isFormula: false, formula:"" } },
+    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false, formula:"" } }
   ];
   const service = {
     maxReadRecords: options.maxReadRecords ?? 100,
+    writeBatchRecords:16,
     assertDocumentOwner: async () => {
       ownerProofs++;
       if (options.ownerDenied) throw new Error("Owner required");
@@ -55,7 +57,7 @@ function harness(options: {
         : drift&&options.preflightChange==="colRef"
           ? [{...columns[0]!,fields:{...columns[0]!.fields,colRef:13}},columns[1]!]
           : columns;
-      return {tables:[{id:"Stages",fields:{tableRef},columns:currentColumns}]};
+      return {tables:[{id:"Stages",fields:{tableRef,...(options.createOnly?{summarySourceTable:0,onDemand:false}:{})},columns:currentColumns}]};
     },
     queryRecords: async (_id: string, _table: string, query: {
       filter: { Name: string[] }; limit: number
@@ -69,7 +71,24 @@ function harness(options: {
         id: row.id, fields: { ...row.fields }
       })) };
     },
+    createMissingKeyedRecords:async(_id:string,_table:string,key:string,records:RowSeed[])=>{
+      assert.equal(key,"Name");
+      assert.ok(options.createOnly);
+      writes++;
+      const recordIds=records.map((item,index)=>{
+        const id=100+index;
+        const skip=options.createOnly==="skipped"||options.createOnly==="conflict"||index===0;
+        rows.push({id,fields:{...item.fields,...(options.createOnly==="conflict"?{Qty:999}:{})}});
+        return skip?[]:[id];
+      });
+      if(options.createOnly==="uncertain")
+        throw new GristTransportError("Native response lost","UNCERTAIN");
+      if(options.createOnly==="malformed")return {recordIds,addRecordIds:[],updateRecordIds:[[1]]};
+      if(options.createOnly==="mixedDrift")rows=rows.map(row=>row.id===101?{...row,id:999}:row);
+      return {recordIds,addRecordIds:recordIds.flat(),updateRecordIds:[]};
+    },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
+      assert.equal(options.createOnly,undefined,"unexpected legacy dispatch");
       if (options.firstFailure) {
         // A concurrent writer creates matching rows; the attempted operation
         // does not necessarily create any of them.
@@ -405,4 +424,44 @@ test("keyed creation and uncertain recovery cannot attest matching rows under re
       assert.equal(h.state().writes,1);
     }
   }
+});
+
+test("native create-only skips matching concurrent rows without claiming their creation",async()=>{
+  for(const single of [true,false]){
+    const h=harness({single,createOnly:single?"skipped":"mixed"});
+    const result=single?await h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+      await h.service.ensureRecords("doc","Stages","Name",inputs);
+    assert.deepEqual(result,single?{documentId:"doc",tableId:"Stages",recordId:100,
+      changed:false,persistedRecordVerified:true}:{documentId:"doc",tableId:"Stages",
+      recordIds:[100,101],createdIndices:[1],changed:true,persistedRecordsVerified:true});
+    assert.equal(h.state().writes,1);
+  }
+});
+test("native create-only skips, malformed acknowledgements and lost dispatch retain causal distinctions",async()=>{
+  for(const single of [true,false]){
+    for(const createOnly of ["conflict","malformed","uncertain"] as const){
+      const h=harness({single,createOnly});
+      await assert.rejects(single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+        h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        if(createOnly==="conflict")assert.equal(body.code,"operation_failed");
+        else{
+          assert.equal(body.code,"uncertain_write");
+          assert.deepEqual(body.confirmedEffects,[]);
+          assert.equal(body.uncertainItems,single?1:2);
+        }
+        return true;
+      });
+      assert.equal(h.state().writes,1);
+    }
+  }
+  const h=harness({createOnly:"mixedDrift"});
+  await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.notAppliedItems,1);
+    assert.equal(body.uncertainItems,1);
+    assert.deepEqual(body.confirmedEffects,[]);
+    return true;
+  });
 });
