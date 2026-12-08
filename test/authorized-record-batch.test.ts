@@ -19,7 +19,8 @@ function harness(options: {
   partialWrite?: boolean;
   firstFailure?: "definite" | "predispatch" | "uncertain";
   definitePartial?: boolean;
-  preflightChange?: "schema" | "rows";
+  preflightChange?: "schema" | "rows" | "tableRef" | "colRef";
+  postSchemaChange?: boolean;
   maxReadRecords?: number;
   single?: boolean;
   requestedCount?: number;
@@ -33,21 +34,28 @@ function harness(options: {
   let ownerProofs = 0;
   let schemaReads = 0;
   const operations: string[] = [];
-  const columns = { columns: [
-    { id: "Name", fields: { type: "Text", isFormula: false } },
-    { id: "Qty", fields: { type: "Int", isFormula: false } }
-  ] };
+  const columns = [
+    { id: "Name", fields: { colRef:11,type: "Text", isFormula: false } },
+    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false } }
+  ];
   const service = {
     maxReadRecords: options.maxReadRecords ?? 100,
     assertDocumentOwner: async () => {
       ownerProofs++;
       if (options.ownerDenied) throw new Error("Owner required");
     },
-    listColumns: async () => {
+    listTables: async (_id:string,optionsArg:{expandColumns:boolean}) => {
+      assert.equal(optionsArg.expandColumns,true);
       schemaReads++;
-      return options.preflightChange==="schema" && schemaReads===2
-        ? {columns:[...columns.columns,{id:"Other",fields:{type:"Text",isFormula:false}}]}
-        : columns;
+      const drift=schemaReads>=2;
+      const tableRef=(drift&&options.preflightChange==="tableRef"||
+        schemaReads>=3&&options.postSchemaChange)?5:4;
+      const currentColumns=drift&&options.preflightChange==="schema"
+        ? [...columns,{id:"Other",fields:{colRef:13,type:"Text",isFormula:false}}]
+        : drift&&options.preflightChange==="colRef"
+          ? [{...columns[0]!,fields:{...columns[0]!.fields,colRef:13}},columns[1]!]
+          : columns;
+      return {tables:[{id:"Stages",fields:{tableRef},columns:currentColumns}]};
     },
     queryRecords: async (_id: string, _table: string, query: {
       filter: { Name: string[] }; limit: number
@@ -339,9 +347,9 @@ test("shared keyed reconciliation retains action-specific authorization, read bu
       : h.service.ensureRecords("doc","Stages","Name",inputs);
     const h=harness({single,maxReadRecords:limit});
     await run(h);
-    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[1,2,3,1]);
+    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[1,3,3,1]);
     await run(h);
-    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[2,3,4,1]);
+    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[2,5,4,1]);
     assert.deepEqual(h.state().operations,Array(2).fill(single?"ensure_record":"ensure_records"));
     for(const options of [{ownerDenied:true},{grantDenied:true},{maxReadRecords:limit-1}]){
       const denied=harness({single,...options});
@@ -350,12 +358,12 @@ test("shared keyed reconciliation retains action-specific authorization, read bu
       assert.equal(denied.state().reads,0);
       assert.equal(denied.state().ownerProofs,options.grantDenied?0:1);
     }
-    for(const preflightChange of ["schema","rows"] as const){
+    for(const preflightChange of ["schema","rows","tableRef","colRef"] as const){
       const changed=harness({single,preflightChange});
       await assert.rejects(run(changed),/changed before creation/);
       assert.equal(changed.state().writes,0);
-      assert.equal(changed.state().reads,preflightChange==="schema"?1:2);
-      assert.equal(changed.state().schemaReads,2);
+      assert.equal(changed.state().reads,2);
+      assert.equal(changed.state().schemaReads,preflightChange==="rows"?1:2);
     }
   }
 });
@@ -367,4 +375,34 @@ test("shared keyed reconciliation retains separate public cardinality and reject
   await assert.rejects(h.service.ensureRecord("doc","Stages","Name",{fields}),/Text reconciliation key/);
   assert.equal(h.state().ownerProofs,0);
   assert.equal(h.state().writes,0);
+});
+
+
+test("keyed no-op refuses same-name native identity drift after row observation",async()=>{
+  for(const single of [true,false]){
+    for(const preflightChange of ["tableRef","colRef"] as const){
+      const h=harness({single,preflightChange,initial:inputs.map((r,i)=>({id:i+1,fields:r.fields}))});
+      await assert.rejects(single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+        h.service.ensureRecords("doc","Stages","Name",inputs),/changed before creation/);
+      assert.equal(h.state().writes,0);
+    }
+  }
+});
+
+test("keyed creation and uncertain recovery cannot attest matching rows under replaced native schema",async()=>{
+  for(const single of [true,false]){
+    for(const firstFailure of [undefined,"uncertain"] as const){
+      const h=harness({single,postSchemaChange:true,...(firstFailure?{firstFailure}:{})});
+      await assert.rejects(single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
+        h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+        assert.ok(error instanceof UncertainWriteError);
+        assert.equal(error.completedItems,0);
+        assert.deepEqual(error.confirmedResults,[]);
+        assert.equal(error.uncertainItems,single?1:2);
+        if(!single)assert.deepEqual(error.keyedRecovery?.recoveryObservations,[]);
+        return true;
+      });
+      assert.equal(h.state().writes,1);
+    }
+  }
 });

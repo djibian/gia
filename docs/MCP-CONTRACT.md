@@ -166,6 +166,11 @@ it returns its stable numeric ID without writing; otherwise it creates exactly
 one record and verifies the unique exact persisted values and acknowledged
 native row ID on readback.
 Unrelated native columns are not updated. Formula columns cannot be written.
+Both keyed actions require a complete bounded expanded visible schema with stable
+native table/column identities and explicitly non-formula submitted columns.
+The selected table's visible metadata must remain unchanged after the row read
+on a no-op, before creation, and during post-write verification or recovery.
+A matching row in a replaced table or column cannot establish an effect.
 Native coercion of submitted values that changes readback causes an uncertain
 outcome instead of a false success. This is useful for synthetic application
 seeding and safe sequential restarts, **not** a Grist uniqueness constraint,

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
   planRecordReconciliation, RecordReconciliationVerificationError, type RecordReconciliation } from "./recordReconcile.js";
-import { acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -2522,10 +2522,9 @@ export class AuthorizedGristService {
         throw new Error(single ? "Record reconciliation requires a read limit of at least two."
           : "Keyed batch requires complete native read capacity.");
       }
-      const columns = await this.inner.listColumns(id, tableId);
-      for (const record of records) {
-        assertTextKeyRecordColumns(columns, keyColumnId, record.fields);
-      }
+      const readSchema = async () => readKeyedRecordSchema(
+        await this.inner.listTables(id, {expandColumns:true}), tableId, keyColumnId, records);
+      const schema = await readSchema();
       const read = async () => {
         const response = await this.inner.queryRecords(id, tableId, {
           filter: { [keyColumnId]: keys }, limit, hidden: false, cellFormat: "normal"
@@ -2544,12 +2543,12 @@ export class AuthorizedGristService {
         }),
         changed
       });
-      if (!missing.length) return result(before, false);
-      if (!isDeepStrictEqual(columns, await this.inner.listColumns(id, tableId)) ||
-          !isDeepStrictEqual(before, await read())) {
+      if ((missing.length > 0 && !isDeepStrictEqual(before, await read())) ||
+          !isDeepStrictEqual(schema, await readSchema())) {
         throw new Error(single ? "Native record or schema changed before creation; reconcile first."
           : "Native schema or keyed batch changed before creation; reconcile first.");
       }
+      if (!missing.length) return result(before, false);
       let acknowledged = false;
       let createdIds: number[] | undefined;
       try {
@@ -2560,7 +2559,8 @@ export class AuthorizedGristService {
         if (after.some((recordId, index) =>
           recordId === undefined ||
           (before[index] !== undefined && before[index] !== recordId)) ||
-          missing.some(({index}, position) => after[index] !== createdIds![position])) {
+          missing.some(({index}, position) => after[index] !== createdIds![position]) ||
+          !isDeepStrictEqual(schema, await readSchema())) {
           throw new Error("Native keyed batch did not persist all expected stable rows.");
         }
         return result(after, true);
@@ -2598,7 +2598,7 @@ export class AuthorizedGristService {
         const recoveryObservations: { requestIndex: number; recordId: number }[] = [];
         try {
           const after = await read();
-          if (after.every((recordId, index) =>
+          if (isDeepStrictEqual(schema, await readSchema()) && after.every((recordId, index) =>
             before[index] === undefined || before[index] === recordId)) {
             missing.forEach(({index}, position) => {
               const recordId = after[index];
