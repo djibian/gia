@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize existing stored-value reconciliation to native ordinary unpaired
+Ref/RefList columns. Use exact typed REST references, stable source and target
+schema identities, bounded native row-ID values and changed-only compact native
+PATCH translation. Refuse reciprocal or ambiguous ownership; qualify native
+readback, replay, conflicts and preservation on disposable Grist. No relation
+engine, new authority, tool or claim of target-row existence.
 
 ## Deferred work
 
