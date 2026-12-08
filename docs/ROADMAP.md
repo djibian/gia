@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Bind keyed record reconciliation to stable native table/column identity using the shared visible schema validator; verify no-op, creation and recovery against unchanged schema, preserving existing key/value and effect semantics.
 
 ## Deferred work
 
