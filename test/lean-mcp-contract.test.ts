@@ -1330,3 +1330,15 @@ test("reconciliation request schemas accept bounded native choice, reference and
     assert.throws(()=>schema.parse({...request,fields:{Tags:value}}));
   }
 });
+
+test("verified deletion exposes only bounded exact expected fields and known row IDs",()=>{
+  const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
+  const request={action:"delete_verified_records",documentId:"doc",tableId:"Items",records:[
+    {recordId:9,expected:{Date:["d",0]}},{recordId:7,expected:{Name:"A"}}]};
+  assert.deepEqual(schema.parse(request),request);
+  for(const records of [[],[{recordId:1,expected:{}}],[{recordId:1,expected:{Name:["C"]}}],
+    [{recordId:1,expected:{Name:"A"},fields:{Name:"B"}}],[request.records[0],request.records[0]],
+    Array.from({length:17},(_,i)=>({recordId:i+1,expected:{Name:"A"}})),
+    [{recordId:1,expected:Object.fromEntries(Array.from({length:32},(_,i)=>["Col"+i,i]))},{recordId:2,expected:{Extra:1}}]])
+    assert.equal(schema.safeParse({...request,records}).success,false);
+});
