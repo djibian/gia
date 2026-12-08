@@ -123,7 +123,10 @@ write must be explicitly reconciled before repetition. No new MCP tool.
 on one existing table in a single bounded request. The Owner-gated, complete
 multi-key read rejects duplicate requested or persisted keys, conflicting values,
 non-writable columns and truncated results before creating missing rows.
-The adapter validates schema and prior records again, creates only missing keys,
+Both keyed actions share Owner-gated preflight, fresh schema/row comparison
+and acknowledged-identity verification, with their respective read bounds,
+result shapes and error evidence. The adapter validates schema and prior
+records again, creates only missing keys,
 then verifies all stable row IDs in input order. For both keyed actions,
 a complete, ordered creation acknowledgement (including Gia's internal batches)
 must correlate with the native readback for every missing key; incomplete,
