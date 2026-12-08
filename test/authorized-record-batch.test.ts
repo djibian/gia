@@ -14,8 +14,8 @@ type RowSeed = { fields: { Name: string; Qty: number } };
 
 function harness(options: {
   initial?: Row[];
-  createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift";
-  policy?: "restricted"|"drift";
+  createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift"|"hiddenSkip";
+  policy?: "restricted"|"drift"|"recoveryDrift";
   ownerDenied?: boolean;
   grantDenied?: boolean;
   partialWrite?: boolean;
@@ -46,7 +46,8 @@ function harness(options: {
     writeBatchRecords:16,
     hasUnrestrictedBootstrapPolicy:async()=>{
       policyReads++;
-      return options.policy!=="restricted"&&(options.policy!=="drift"||policyReads===1);
+      return options.policy!=="restricted"&&(options.policy!=="drift"||policyReads===1)&&
+        (options.policy!=="recoveryDrift"||policyReads<3);
     },
     assertDocumentOwner: async () => {
       ownerProofs++;
@@ -84,7 +85,8 @@ function harness(options: {
       const recordIds=records.map((item,index)=>{
         const id=100+index;
         const skip=options.createOnly==="skipped"||options.createOnly==="conflict"||index===0;
-        rows.push({id,fields:{...item.fields,...(options.createOnly==="conflict"?{Qty:999}:{})}});
+        if(!(skip&&options.createOnly==="hiddenSkip"))
+          rows.push({id,fields:{...item.fields,...(options.createOnly==="conflict"?{Qty:999}:{})}});
         return skip?[]:[id];
       });
       if(options.createOnly==="uncertain")
@@ -445,17 +447,16 @@ test("native create-only skips matching concurrent rows without claiming their c
 });
 test("native create-only skips, malformed acknowledgements and lost dispatch retain causal distinctions",async()=>{
   for(const single of [true,false]){
-    for(const createOnly of ["conflict","malformed","uncertain"] as const){
+    for(const createOnly of ["conflict","malformed","uncertain","hiddenSkip"] as const){
       const h=harness({single,createOnly});
       await assert.rejects(single?h.service.ensureRecord("doc","Stages","Name",inputs[0]!):
         h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
         const body=JSON.parse(errorResult(error).content[0]!.text);
-        if(createOnly==="conflict")assert.equal(body.code,"operation_failed");
-        else{
-          assert.equal(body.code,"uncertain_write");
-          assert.deepEqual(body.confirmedEffects,[]);
-          assert.equal(body.uncertainItems,single?1:2);
-        }
+        assert.equal(body.code,"uncertain_write");
+        assert.deepEqual(body.confirmedEffects,createOnly==="hiddenSkip"&&!single?
+          [{requestIndex:1,recordId:101}]:[]);
+        assert.equal(body.uncertainItems,single||createOnly==="hiddenSkip"?1:2);
+        assert.equal(body.notAppliedItems??0,0);
         return true;
       });
       assert.equal(h.state().writes,1);
@@ -490,4 +491,19 @@ test("policy drift suppresses native lookup outcomes and confirmed creation evid
     assert.deepEqual(body.recoveryObservations,[]);
     return true;
   });
+});
+
+test("create-only recovery rechecks policy after observation, including lost dispatch",async()=>{
+  for(const [createOnly,policy] of [["mixedDrift","recoveryDrift"],["uncertain","drift"]] as const){
+    const h=harness({createOnly,policy});
+    await assert.rejects(h.service.ensureRecords("doc","Stages","Name",inputs),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,"uncertain_write");
+      assert.equal(body.notAppliedItems,0);
+      assert.equal(body.uncertainItems,2);
+      assert.deepEqual(body.confirmedEffects,[]);
+      assert.deepEqual(body.recoveryObservations,[]);
+      return true;
+    });
+  }
 });
