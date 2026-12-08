@@ -120,12 +120,15 @@ positive safe integers in exact order. The visible destination table must be
 ordinary and its stable native identity must remain unchanged in preflight and
 readback. Only explicit native `reverseCol:0` is accepted; reciprocal or opaque
 ownership is refused. Gia translates changed reference values to native compact
-PATCH values (row ID or `["L", ...rowIds]`); readback compares exact typed values.
+data-action values (row ID or `["L", ...rowIds]`); readback compares exact typed values.
 This verifies stored values, not referenced row existence or effective access.
 Formula/trigger columns, summary/on-demand tables, reciprocal references,
 other list/object types, unknown or censored cells are not supported. The adapter checks stable visible table/column refs and typed native
 readback, refuses any value matching neither expected nor desired, and sends
-only fields not already desired through the existing native PATCH. It compares
+only fields not already desired through a fixed native `BulkUpdateRecord`
+bundle on the one validated ordinary table. A homogeneous plan maps to one
+native bulk action, as in REST PATCH. Acknowledgement requires one native
+null return per action; missing or inconsistent acknowledgement is uncertain. It compares
 fresh schema and targeted values before dispatch. Already-desired state returns
 `changed:false` without dispatch; successful acknowledged updates verify exact
 targeted values and stable schema and return `changed:true`. Both success shapes
@@ -141,9 +144,11 @@ without automatic retry. Ordinary update and delete remain unchanged.
 mechanism to `records:[{recordId,expected,fields}]` with 2–16 distinct positive
 safe row IDs and identical requested column sets across rows. Every row must
 be uniquely visible with exact supported stored types. All targets are planned
-before dispatch; fully desired rows are omitted. All remaining patches must
-have identical changed-field sets and fit one configured native write batch;
-heterogeneous or oversized plans are refused, not padded or split implicitly.
+before dispatch; fully desired rows are omitted. All remaining changed rows
+must fit one configured native write bundle. Different changed-field sets are
+grouped by identical sets into fixed native bulk actions, ordered by first
+occurrence of each set. No cell padding, implicit multi-request splits or
+arbitrary user-action input; oversized plans are refused.
 Existing deployment read/write bounds apply. Fresh typed row and stable-schema
 checks cover all requested rows. Success returns documentId, tableId,
 recordIds (request order), updatedRecordIds (dispatched rows in request order),
