@@ -124,7 +124,8 @@ export class UncertainWriteError extends Error {
     public readonly keyedRecovery?: {
       recoveryObservations: readonly {requestIndex:number;recordId:number}[];
       notAppliedItems: number;
-    }
+    },
+    public readonly attemptedRecordIds?: readonly number[]
   ) {
     super(
       `${operation} has an uncertain write outcome for batch ${uncertainBatch}. Do not retry the whole operation until the uncertain effect is reconciled.`

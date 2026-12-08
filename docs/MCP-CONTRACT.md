@@ -122,6 +122,23 @@ native dependent effects. After acknowledged update but failed readback, report
 and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
+`grist_change_records(action="reconcile_records")` generalizes the same
+mechanism to `records:[{recordId,expected,fields}]` with 2–16 distinct positive
+safe row IDs and identical requested column sets across rows. Every row must
+be uniquely visible with exact supported scalar types. All targets are planned
+before dispatch; fully desired rows are omitted. All remaining patches must
+have identical changed-field sets and fit one configured native write batch;
+heterogeneous or oversized plans are refused, not padded or split implicitly.
+Existing deployment read/write bounds apply. Fresh typed row and stable-schema
+checks cover all requested rows. Success returns documentId, tableId,
+recordIds (request order), updatedRecordIds (dispatched rows in request order),
+changed and persistedRecordsVerified:true. On acknowledged but unverified
+write, the same verification error names reconcile_records and includes
+acknowledgedRecordIds (only dispatched rows, not verified effects). Dispatch
+uncertainty retains native batch evidence with attemptedRecordIds identifying
+the dispatched subset, never the already-desired rows.
+No automatic retry, extra authority, CAS or guarantee of dependent effects.
+
 The bounded `grist_add_records(action="ensure_record")` reconciles **one**
 explicit keyed record on a caller-authorized document. A fresh native Owner
 check prevents partially visible row sets from silently duplicating data.

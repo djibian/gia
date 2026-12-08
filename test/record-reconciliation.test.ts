@@ -12,13 +12,17 @@ import { errorResult } from "../src/mcp/results.js";
 type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplicate?:boolean;
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
-  dispatch?:"refusal"|"uncertain"};
+  dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
+  secondCell?:unknown};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0;
   let cells:Record<string,unknown>={Name:"A",Qty:1,Untouched:"sentinel"};
   if(Object.hasOwn(options,"cell"))cells.Qty=options.cell;
+  let second:Record<string,unknown>={Name:"B",Qty:3,Untouched:"other"};
+  if(Object.hasOwn(options,"secondCell"))second.Qty=options.secondCell;
   const writes:unknown[]=[];
   const inner={
+    maxWriteRecords:options.writeLimit??16,writeBatchRecords:options.batchLimit??16,
     assertDocumentOwner:async()=>{ownerProofs++;if(options.ownerDenied)throw Error("Owner required");},
     listTables:async()=>{
       schemaReads++;
@@ -32,20 +36,23 @@ function harness(options:Options={}){
     },
     queryRecords:async(_id:string,_table:string,query:unknown)=>{
       reads++;
-      assert.deepEqual(query,{filter:{id:[7]},limit:1,hidden:false,cellFormat:"typed"});
+      assert.deepEqual(query,{filter:{id:options.batch?[9,7]:[7]},limit:options.batch?2:1,hidden:false,cellFormat:"typed"});
       if(options.drift==="values"&&reads===2)cells.Qty=3;
       if(options.drift==="postRead"&&reads===3)throw Error("PRIVATE_READ");
       if(options.missing)return {records:[]};
       const row={id:options.unexpected?8:7,fields:{...cells}};
-      return {records:options.duplicate?[row,row]:[row]};
+      return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
     updateRecords:async(_id:string,_table:string,records:{id:number;fields:Record<string,unknown>}[])=>{
       writes.push(records);
       if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
-      if(options.dispatch==="uncertain")throw new UncertainWriteError("updateRecords",0,0,1,1,0,0,[],
+      if(options.dispatch==="uncertain")throw new UncertainWriteError("updateRecords",0,0,1,records.length,0,0,[],
         new GristTransportError("Response lost","UNCERTAIN"));
-      if(options.drift!=="postValues")cells={...cells,...records[0]!.fields};
-      return {tableId:"Items",recordIds:[7],updated:true};
+      if(options.drift!=="postValues")for(const row of records){
+        if(row.id===7)cells={...cells,...row.fields};
+        else if(row.id===9)second={...second,...row.fields};
+      }
+      return {tableId:"Items",recordIds:records.map(row=>row.id),updated:true};
     }
   } as unknown as GristService;
   const auth={assertDocumentAllowed:async(_principal:Principal,id:string,capability:string)=>{
@@ -56,7 +63,7 @@ function harness(options:Options={}){
   const audit={nextRequestId:()=>"request",record:()=>undefined} as unknown as AuditLogger;
   const principal={id:"synthetic",transport:"mcp",grants:[]} as unknown as Principal;
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
-  return {service,state:()=>({reads,schemaReads,ownerProofs,writes,cells})};
+  return {service,state:()=>({reads,schemaReads,ownerProofs,writes,cells,second})};
 }
 const expected={Name:"A",Qty:1},desired={Name:"A",Qty:2};
 const run=(h:ReturnType<typeof harness>)=>h.service.reconcileRecord("doc","Items",7,expected,desired);
@@ -128,4 +135,67 @@ test("partly desired state patches only remaining values; one third value refuse
   const noop=harness({cell:2,drift:"column"});
   await assert.rejects(run(noop),/schema changed/);
   assert.deepEqual(noop.state().writes,[]);
+});
+
+
+const batchRows=[
+  {recordId:9,expected:{Name:"B",Qty:3},fields:{Name:"B",Qty:4}},
+  {recordId:7,expected:{Name:"A",Qty:1},fields:{Name:"A",Qty:2}}
+];
+const runBatch=(h:ReturnType<typeof harness>,rows=batchRows)=>h.service.reconcileRecords("doc","Items",rows);
+
+test("homogeneous reconciliation verifies request-order rows with one differential native patch",async()=>{
+  const h=harness({batch:true});
+  assert.deepEqual(await runBatch(h),{documentId:"doc",tableId:"Items",recordIds:[9,7],
+    updatedRecordIds:[9,7],changed:true,persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:9,fields:{Qty:4}},{id:7,fields:{Qty:2}}]]);
+  assert.equal(h.state().cells.Untouched,"sentinel");
+  assert.equal(h.state().second.Untouched,"other");
+  assert.deepEqual(await runBatch(h),{documentId:"doc",tableId:"Items",recordIds:[9,7],
+    updatedRecordIds:[],changed:false,persistedRecordsVerified:true});
+  assert.equal(h.state().writes.length,1);
+  const partlyDone=harness({batch:true,secondCell:4,batchLimit:1});
+  assert.deepEqual(await runBatch(partlyDone),{documentId:"doc",tableId:"Items",recordIds:[9,7],
+    updatedRecordIds:[7],changed:true,persistedRecordsVerified:true});
+  assert.deepEqual(partlyDone.state().writes,[[{id:7,fields:{Qty:2}}]]);
+});
+
+test("whole batch planning refuses conflicts, heterogeneous diffs and deployment bounds",async()=>{
+  for(const options of [{batchLimit:1},{writeLimit:1},{secondCell:99},{secondCell:["C"]},
+    {missing:true},{duplicate:true},{unexpected:true},{ownerDenied:true},{grantDenied:true},
+    {drift:"duringRowRead"}] as Options[]){
+    const h=harness({batch:true,...options});
+    await assert.rejects(runBatch(h));
+    assert.deepEqual(h.state().writes,[]);
+  }
+  const h=harness({batch:true});
+  await assert.rejects(runBatch(h,[batchRows[0]!,{recordId:7,expected:{Name:"A",Qty:1},
+    fields:{Name:"C",Qty:1}}]),/identical changed fields/);
+  await assert.rejects(runBatch(h,[batchRows[0]!,batchRows[0]!]),/distinct/);
+  assert.deepEqual(h.state().writes,[]);
+});
+
+test("batch acknowledgement is not proof of verified postconditions; uncertainty retains native count",async()=>{
+  const h=harness({batch:true,drift:"postValues"});
+  await assert.rejects(runBatch(h),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.operation,"reconcile_records");
+    assert.equal(body.effectState,"APPLIED");
+    assert.equal(body.postconditionVerified,false);
+    assert.deepEqual(body.acknowledgedRecordIds,[9,7]);
+    assert.equal(body.retryWholeOperation,false);
+    return true;
+  });
+  const uncertain=harness({batch:true,secondCell:4,dispatch:"uncertain"});
+  await assert.rejects(runBatch(uncertain),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.uncertainItems,1);
+    assert.equal(body.operation,"reconcile_records");
+    assert.deepEqual(body.attemptedRecordIds,[7]);
+    assert.equal(body.retryWholeOperation,false);
+    assert.equal(body.acknowledgedRecordIds,undefined);
+    return true;
+  });
+  assert.deepEqual(uncertain.state().writes,[[{id:7,fields:{Qty:2}}]]);
 });

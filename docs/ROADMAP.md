@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize scalar record reconciliation to 2–16 explicitly identified rows
-with common requested fields and homogeneous changed-field sets, within one
-native PATCH dispatch and existing deployment bounds. Share single-row logic,
-retain action-specific results and refuse heterogeneous plans before dispatch.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, type RecordReconciliation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, assertTextKeyRecordColumns, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2632,37 +2632,73 @@ export class AuthorizedGristService {
   /** Reconcile explicitly named scalar cells; never infer a missing row or overwrite a conflict. */
   async reconcileRecord(documentIdOrUrl:string,tableId:string,recordId:number,
     expected:Record<string,unknown>,fields:Record<string,unknown>):Promise<unknown> {
+    return this.reconcileScalarRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}]);
+  }
+
+  async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
+    return this.reconcileScalarRows("reconcile_records",documentIdOrUrl,tableId,records);
+  }
+
+  private async reconcileScalarRows(operation:"reconcile_record"|"reconcile_records",
+    documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
+    const single=operation==="reconcile_record";
     assertPublicTableId(tableId);
-    const keys=validateRecordReconciliation(recordId,expected,fields);
-    return this.execute("reconcile_record",documentIdOrUrl,1,async id=>{
+    if(!Array.isArray(records)||records.length<(single?1:2)||records.length>(single?1:16))
+      throw Error("Provide one scalar reconciliation row or 2–16 batch rows.");
+    const keys=validateRecordReconciliation(records[0]!.recordId,records[0]!.expected,records[0]!.fields);
+    for(const row of records.slice(1)){
+      if(!isDeepStrictEqual(keys,validateRecordReconciliation(row.recordId,row.expected,row.fields)))
+        throw Error("Batch reconciliation requires the same requested fields for every row.");
+    }
+    const ids=records.map(row=>row.recordId);
+    if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
+    return this.execute(operation,documentIdOrUrl,records.length,async id=>{
       await this.inner.assertDocumentOwner(id);
+      if(!single&&this.inner.maxWriteRecords>0&&records.length>this.inner.maxWriteRecords)
+        throw Error("Record reconciliation exceeds the configured write limit.");
       const readSchema=async()=>recordReconciliationSchema(
-        await this.inner.listTables(id,{expandColumns:true}),tableId,keys,expected,fields);
+        await this.inner.listTables(id,{expandColumns:true}),tableId,keys,records);
       const before=await readSchema();
       const read=async()=>readReconciliationValues(
-        await this.inner.queryRecords(id,tableId,{filter:{id:[recordId]},limit:1,hidden:false,cellFormat:"typed"}),
-        recordId,before);
+        await this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"}),
+        ids,before);
       const values=await read();
-      const patch=planRecordReconciliation(values,expected,fields);
-      const changed=Object.keys(patch).length>0;
+      const patches=records.map(({recordId,expected,fields},index)=>({
+        id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)
+      })).filter(row=>Object.keys(row.fields).length>0);
+      const changed=patches.length>0;
+      if(!single&&changed){
+        const changedKeys=Object.keys(patches[0]!.fields).sort();
+        if(patches.length>this.inner.writeBatchRecords||
+          patches.some(row=>!isDeepStrictEqual(Object.keys(row.fields).sort(),changedKeys)))
+          throw Error("Reconciliation requires one native batch with identical changed fields; split the request.");
+      }
       if(changed&&!isDeepStrictEqual(values,await read()))
         throw Error("Native reconciliation values changed before writing; reconcile first.");
-      // Re-resolve native endpoints after the last value observation, including
-      // the no-op path. This catches replacement during the fresh row GET.
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
-      const result=(changed:boolean)=>({documentId:id,tableId,recordId,changed,persistedRecordVerified:true});
-      if(!changed)return result(false);
-      // Existing bounded native PATCH owns dispatch, permission enforcement and
-      // uncertain effect reporting. Only explicitly changed scalar fields go upstream.
-      await this.inner.updateRecords(id,tableId,[{id:recordId,fields:patch}]);
+      const result=()=>({documentId:id,tableId,changed,...(single
+        ? {recordId:ids[0],persistedRecordVerified:true}
+        : {recordIds:ids,updatedRecordIds:patches.map(row=>row.id),persistedRecordsVerified:true})});
+      if(!changed)return result();
+      // One native homogeneous PATCH; never rewrite already-desired fields.
       try {
-        if(!isDeepStrictEqual(await read(),fields)||!isDeepStrictEqual(before,await readSchema()))
+        await this.inner.updateRecords(id,tableId,patches);
+      } catch(error) {
+        if(!single&&error instanceof UncertainWriteError)
+          throw new UncertainWriteError(operation,error.completedBatches,error.completedItems,
+            error.uncertainBatch,error.uncertainItems,error.remainingBatches,error.remainingItems,
+            error.confirmedResults,error.cause,undefined,patches.map(row=>row.id));
+        throw error;
+      }
+      try {
+        if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
+          !isDeepStrictEqual(before,await readSchema()))
           throw Error("Native record postcondition differs.");
       } catch {
-        throw new RecordReconciliationVerificationError();
+        throw new RecordReconciliationVerificationError(operation,single?undefined:patches.map(row=>row.id));
       }
-      return result(true);
+      return result();
     });
   }
 

@@ -11,6 +11,7 @@ const OPERATION_CAPABILITIES = new Map<string, GristCapability>([
   ["ensure_records", "doc:write"],
   ["update_records", "doc:write"],
   ["reconcile_record", "doc:write"],
+  ["reconcile_records", "doc:write"],
   ["delete_records", "doc:write"],
   ["create_document", "doc.schema:write"],
   ["update_document", "doc.schema:write"],

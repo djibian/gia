@@ -51,6 +51,7 @@ export function errorResult(error: unknown) {
       uncertainBatch: error.uncertainBatch,
       uncertainItems: error.uncertainItems,
       confirmedEffects: error.confirmedResults,
+      ...(error.attemptedRecordIds!==undefined?{attemptedRecordIds:error.attemptedRecordIds}:{}),
       ...(error.keyedRecovery !== undefined ? {
         recoveryObservations: error.keyedRecovery.recoveryObservations,
         notAppliedItems: error.keyedRecovery.notAppliedItems
@@ -77,7 +78,8 @@ export function errorResult(error: unknown) {
   } else if (error instanceof RecordReconciliationVerificationError) {
     body = {
       code:"write_verification_failed",error:"Grist record write verification failed",
-      operation:"reconcile_record",effectState:"APPLIED",postconditionVerified:false,
+      operation:error.operation,effectState:"APPLIED",postconditionVerified:false,
+      ...(error.acknowledgedRecordIds!==undefined?{acknowledgedRecordIds:error.acknowledgedRecordIds}:{}),
       retryWholeOperation:false
     };
   } else if (error instanceof SchemaWriteVerificationError) {

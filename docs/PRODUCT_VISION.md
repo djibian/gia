@@ -100,9 +100,11 @@ acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
 Keyed record seeding binds unique matching native readback to ordered creation
 acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
-Bounded single-row scalar record reconciliation compares explicit expected and
-desired values, writes only changed plain stored fields, and verifies stable
-native schema and typed readback without claiming atomic compare-and-swap.
+Bounded single-row and homogeneous multi-row scalar record reconciliation
+share explicit expected/desired comparison, changed-only native PATCH and
+stable schema and typed readback verification without claiming atomic CAS.
+Multi-row plans refuse heterogeneous changed fields or more than one native
+write batch before dispatch.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both
