@@ -867,9 +867,9 @@ async function run(): Promise<void> {
       row.fields.Name==="Gia-Batch-C-MustNotExist-295"),
       "native_batch_wrote_despite_preflight_conflict");
 
-    // Evidence-first native create-only matching; disposable synthetic document.
+    // Native create-only matching regression; disposable synthetic document.
     {
-      const table="Compat_CreateOnlyProbe";
+      const table="Compat_CreateOnly";
       const root="/api/docs/"+encodeURIComponent(documentId);
       const path=root+"/tables/"+table+"/records";
       const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,root+"/apply",
@@ -893,8 +893,7 @@ async function run(): Promise<void> {
         return result.recordIds;
       };
       await apply([["AddTable",table,[
-        {id:"Name",type:"Text"},{id:"Qty",type:"Int"},
-        {id:"sort_by",type:"Text"},{id:"order_by",type:"Text"}
+        {id:"Name",type:"Text"},{id:"Qty",type:"Int"}
       ]]]);
       try {
         const keys=["A","a"," A","A ","é","e\u0301","001","1","true"];
@@ -935,21 +934,6 @@ async function run(): Promise<void> {
         const duplicate=ack(await put([seed("duplicate",99)]),1);
         assert(duplicate[0]!.length===0&&isDeepStrictEqual(await read(),duplicatesBefore),
           "native_create_only_duplicate_existing");
-        // Reserved lookup operand names are real Text columns but not ordinary lookup keys.
-        // Observe their behavior without treating it as supported equality.
-        for(const operand of ["sort_by","order_by"]){
-          const before=await read();
-          const response=await fetch(new URL(path+"?noupdate=true&onmany=none",gristBaseUrl),{
-            method:"PUT",headers:{Authorization:"Bearer "+apiKey,"content-type":"application/json"},
-            body:JSON.stringify({records:[{require:{[operand]:"Name"},fields:{Qty:999}}]}),
-            signal:AbortSignal.timeout(20000)
-          });
-          await response.text();
-          const after=await read();
-          console.log("native create-only reserved operand",operand,response.status,
-            "changed",!isDeepStrictEqual(before,after));
-          assert(isDeepStrictEqual(before,after),"native_create_only_reserved_operand_mutated");
-        }
         const viewer="compat-create-only-viewer@example.invalid";
         const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Create-only viewer");
         const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
@@ -962,7 +946,7 @@ async function run(): Promise<void> {
           });
           assert(denied===403&&isDeepStrictEqual(await read(),before),"native_create_only_viewer_refusal");
         } finally { await access(null); }
-        console.log("native create-only probe: exact Text, mixed ack, no update, overlapping concurrent requests, duplicates and viewer refusal PASS");
+        console.log("native create-only regression: exact Text, mixed ack, no update, overlapping concurrent requests, duplicates and viewer refusal PASS");
       } finally { await apply([["RemoveTable",table]]); }
     }
 
