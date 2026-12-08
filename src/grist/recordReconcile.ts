@@ -4,10 +4,12 @@ import { readVisibleSchema } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
 
 export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
-type ReconciliationValue=string|number|boolean|string[];
+type ReferenceValue=["R",string,number]|["r",string,number[]];
+type ReconciliationValue=string|number|boolean|string[]|ReferenceValue;
 export const MAX_RECONCILIATION_LIST_LABELS=64;
 export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
-type Schema={tableRef:number;columns:{id:string;colRef:number;type:string}[]};
+export const MAX_RECONCILIATION_REFERENCE_IDS=64;
+type Schema={tableRef:number;columns:{id:string;colRef:number;type:string;targetTableRef?:number}[]};
 
 export class RecordReconciliationVerificationError extends Error {
   constructor(public readonly operation:"reconcile_record"|"reconcile_records"="reconcile_record",
@@ -28,18 +30,28 @@ function choiceList(value:unknown):value is string[] {
       label.length<=MAX_RECONCILIATION_LIST_LABEL_LENGTH)&&
     new Set(value.slice(1)).size===value.length-1;
 }
+function referenceValue(value:unknown):value is ReferenceValue {
+  if(!Array.isArray(value)||value.length!==3||typeof value[1]!=="string"||
+    !PUBLIC_FORMULA_COLUMN_ID.test(value[1]))return false;
+  const positive=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0;
+  if(value[0]==="R")return positive(value[2])||Object.is(value[2],0);
+  return value[0]==="r"&&Array.isArray(value[2])&&
+    value[2].length<=MAX_RECONCILIATION_REFERENCE_IDS&&Array.from(value[2]).every(positive)&&
+    new Set(value[2]).size===value[2].length;
+}
 function supportedValue(value:unknown):value is ReconciliationValue {
   return typeof value==="string"&&value.length<=4096||
     typeof value==="boolean"||
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
-    choiceList(value);
+    choiceList(value)||referenceValue(value);
 }
 function matchesType(value:unknown,type:string):value is ReconciliationValue {
   return supportedValue(value)&&(type==="Text"||type==="Choice"?typeof value==="string":
     type==="Bool"?typeof value==="boolean":
     type==="Int"?Number.isSafeInteger(value):
     type==="Numeric"?typeof value==="number":
-    type==="ChoiceList"?choiceList(value):false);
+    type==="ChoiceList"?choiceList(value):
+    referenceValue(value)&&(value[0]==="R"?"Ref:":"RefList:")+value[1]===type);
 }
 export function validateRecordReconciliation(recordId:number,expected:Record<string,unknown>,fields:Record<string,unknown>):string[] {
   if(!Number.isSafeInteger(recordId)||recordId<1||
@@ -54,11 +66,12 @@ export function validateRecordReconciliation(recordId:number,expected:Record<str
   return keys.sort();
 }
 
-/** Stable visible endpoints only; stored plain scalar and choice columns,
- * not formulas, triggers, summaries, external/on-demand tables or references. */
+/** Stable visible endpoints only; no formulas, triggers, summaries, on-demand
+ * tables or reciprocal references. Bind unpaired reference destination identity. */
 export function recordReconciliationSchema(response:unknown,tableId:string,keys:string[],
   records:readonly RecordReconciliation[]):Schema {
-  const table=readVisibleSchema(response).find(t=>t.id===tableId);
+  const tables=readVisibleSchema(response);
+  const table=tables.find(t=>t.id===tableId);
   if(!table||!PUBLIC_FORMULA_COLUMN_ID.test(table.id)||table.fields.summarySourceTable!==0||
     table.fields.onDemand!==false||(table.fields.locked!==undefined&&table.fields.locked!==false))
     throw Error("Record reconciliation requires an existing ordinary native table.");
@@ -68,6 +81,14 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
     if(!col||col.fields.isFormula!==false||col.fields.formula!==""||
       typeof type!=="string"||!records.every(({expected,fields})=>matchesType(expected[id],type)&&matchesType(fields[id],type)))
       throw Error("Record reconciliation requires plain writable supported columns with exact native types.");
+    const targetId=/^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
+    if(targetId!==undefined){
+      const target=tables.find(t=>t.id===targetId);
+      if(!target||target.fields.summarySourceTable!==0||target.fields.onDemand!==false||
+        (target.fields.locked!==undefined&&target.fields.locked!==false)||col.fields.reverseCol!==0)
+        throw Error("Record reconciliation requires an ordinary visible unpaired reference destination.");
+      return {id,colRef:col.fields.colRef,type,targetTableRef:target.fields.tableRef};
+    }
     return {id,colRef:col.fields.colRef,type};
   });
   return {tableRef:table.fields.tableRef,columns};
@@ -92,5 +113,7 @@ export function planRecordReconciliation(values:Record<string,ReconciliationValu
     if(!isDeepStrictEqual(values[id],expected[id]))throw Error("Native reconciliation conflict; no update dispatched.");
     return true;
   });
-  return Object.fromEntries(patch);
+  // Native PATCH accepts compact references, whereas typed GET carries the destination.
+  return Object.fromEntries(patch.map(([id,value])=>[id,referenceValue(value)
+    ? value[0]==="R"?value[2]:["L",...value[2]] : value]));
 }

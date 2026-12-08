@@ -871,18 +871,22 @@ async function run(): Promise<void> {
     // refusal and unrelated data preservation in an isolated native fixture.
     {
       const scalarTable="Compat_ScalarReconciliation";
+      const targetTable="Compat_ReconciliationTargets";
       const applyPath=`/api/docs/${encodeURIComponent(documentId)}/apply`;
       const scalarPath=`/api/docs/${encodeURIComponent(documentId)}/tables/${scalarTable}/records`;
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",body:JSON.stringify([
+        ["AddTable",targetTable,[{id:"Name",type:"Text"}]],
+        ["AddRecord",targetTable,1,{Name:"one"}],["AddRecord",targetTable,2,{Name:"two"}],
         ["AddTable",scalarTable,[
           {id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Ratio",type:"Numeric"},
           {id:"Flag",type:"Bool"},{id:"Ready",type:"Text"},{id:"Untouched",type:"Text"},
-          {id:"Status",type:"Choice"},{id:"Tags",type:"ChoiceList"}
+          {id:"Status",type:"Choice"},{id:"Tags",type:"ChoiceList"},
+          {id:"Target",type:"Ref:"+targetTable},{id:"Targets",type:"RefList:"+targetTable}
         ]],
         ["AddRecord",scalarTable,1,{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"yes",Untouched:"sentinel",
-          Status:"Open",Tags:["L","A","B"]}],
+          Status:"Open",Tags:["L","A","B"],Target:1,Targets:["L",1,2]}],
         ["AddRecord",scalarTable,2,{Name:"Control",Qty:5,Ratio:0.75,Flag:true,Ready:"no",Untouched:"control",
-          Status:"Closed",Tags:null}]
+          Status:"Closed",Tags:null,Target:2,Targets:["L",2]}]
       ])});
       for(const [columnId,values] of [["Status",["Open","Closed"]],["Tags",["A","B"]]] as const){
         await callTool(bridgeBaseUrl,"grist_change_structure",{
@@ -1003,9 +1007,36 @@ async function run(): Promise<void> {
       const refillReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",refillTags),
         "native_reconcile_choice_refill_replay");
       assert(refillReplay.changed===false,"native_reconcile_choice_refill_repeated");
+      const refsBefore=await readScalars();
+      const refBatch={action:"reconcile_records",documentId,tableId:scalarTable,records:[
+        {recordId:1,expected:{Target:["R",targetTable,1],Targets:["r",targetTable,[1,2]]},
+          fields:{Target:["R",targetTable,2],Targets:["r",targetTable,[2,1]]}},
+        {recordId:2,expected:{Target:["R",targetTable,2],Targets:["r",targetTable,[2]]},
+          fields:{Target:["R",targetTable,1],Targets:["r",targetTable,[1,2]]}}
+      ]};
+      const refsResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",refBatch),
+        "native_reconcile_reference_batch");
+      assert(refsResult.changed===true&&refsResult.persistedRecordsVerified===true,"native_reconcile_reference_verified");
+      const refsAfter=await readScalars();
+      assert(isDeepStrictEqual(refsAfter,refsBefore.map(row=>({...row,fields:{
+        ...row.fields,...refBatch.records.find(item=>item.recordId===row.id)!.fields}}))),
+        "native_reconcile_reference_values_or_preservation");
+      const refsReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",refBatch),"native_reconcile_reference_replay");
+      assert(refsReplay.changed===false,"native_reconcile_reference_replay_wrote");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...refBatch,records:[
+        {...refBatch.records[0],expected:{Target:["R",targetTable,1],Targets:["r",targetTable,[1,2]]},
+          fields:{Target:["R",targetTable,0],Targets:["r",targetTable,[]]}},refBatch.records[1]
+      ]});
+      assert(isDeepStrictEqual(await readScalars(),refsAfter),"native_reconcile_reference_conflict_wrote");
+      const clearRefs={action:"reconcile_record",documentId,tableId:scalarTable,recordId:1,
+        expected:refBatch.records[0]!.fields,fields:{Target:["R",targetTable,0],Targets:["r",targetTable,[]]}};
+      const cleared=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",clearRefs),"native_reconcile_reference_clear");
+      assert(cleared.changed===true&&cleared.persistedRecordVerified===true,"native_reconcile_reference_clear_verified");
+      const clearReplayRefs=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",clearRefs),"native_reconcile_reference_clear_replay");
+      assert(clearReplayRefs.changed===false,"native_reconcile_reference_clear_repeated");
       assert(isDeepStrictEqual(await readChoiceColumns(),choiceColumnsBefore),"native_reconcile_choice_changed_options");
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
-        body:JSON.stringify([["RemoveTable",scalarTable]])});
+        body:JSON.stringify([["RemoveTable",scalarTable],["RemoveTable",targetTable]])});
     }
 
     // #295 restart-safe typed bootstrap: create on a new document, repeat after

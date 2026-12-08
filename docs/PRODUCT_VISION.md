@@ -104,7 +104,11 @@ Bounded single-row and homogeneous multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native PATCH and
 stable schema and typed readback verification for plain scalars and native
 Choice/ChoiceList data (including ordered lists and the typed REST empty list),
-without changing presentation options or claiming atomic CAS.
+without changing presentation options or claiming atomic CAS. The same mechanism
+supports unpaired ordinary Ref/RefList values through exact typed destination
+and ordered row-ID comparison, compact native PATCH translation and stable
+destination schema identity verification; it does not attest referenced row
+existence or reciprocal effects.
 Multi-row plans refuse heterogeneous changed fields or more than one native
 write batch before dispatch.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
