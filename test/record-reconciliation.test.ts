@@ -280,3 +280,30 @@ test("reference reconciliation refuses wrong destination, reciprocal ownership a
   await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:["R","Targets",1]},{Qty:["R","Other",2]}));
   assert.deepEqual(h.state().writes,[]);
 });
+
+
+test("sparse reconciliation checks only row-local targets, without padding or weakening conflicts",async()=>{
+  const rows=[
+    {recordId:9,expected:{Name:"B"},fields:{Name:"C"}},
+    {recordId:7,expected:{Qty:1},fields:{Qty:2}}
+  ];
+  const h=harness({batch:true,secondCell:["C"]});
+  const run=()=>h.service.reconcileRecords("doc","Items",rows);
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",recordIds:[9,7],
+    updatedRecordIds:[9,7],changed:true,persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:9,fields:{Name:"C"}},{id:7,fields:{Qty:2}}]]);
+  assert.deepEqual(h.state().second.Qty,["C"]);
+  assert.equal(h.state().cells.Name,"A");
+  assert.equal((await run() as {changed:boolean}).changed,false);
+  for(const options of [{cell:["C"]},{cell:99},{drift:"column"},{drift:"duringRowRead"}] as Options[]){
+    const blocked=harness({batch:true,...options});
+    await assert.rejects(blocked.service.reconcileRecords("doc","Items",rows));
+    assert.deepEqual(blocked.state().writes,[]);
+  }
+  const invalid=harness({batch:true});
+  const fields=Object.fromEntries(Array.from({length:32},(_,i)=>["Col"+i,i]));
+  await assert.rejects(invalid.service.reconcileRecords("doc","Items",[
+    {recordId:9,expected:fields,fields},{recordId:7,expected:{Qty:1},fields:{Qty:2}}
+  ]),/32-column union/);
+  assert.equal(invalid.state().ownerProofs,0);
+});
