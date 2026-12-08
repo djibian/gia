@@ -4,7 +4,7 @@ import test from "node:test";
 import type { AccessPolicy } from "../src/grist/accessPolicy.js";
 import { GristApiError, GristTransportError, type GristClient } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
-import { GristService, PartialBatchError } from "../src/grist/service.js";
+import { GristService, PartialBatchError, UncertainWriteError } from "../src/grist/service.js";
 
 function service(
   maxReadRecords = 1000,
@@ -1166,5 +1166,23 @@ test("create-only policy observation recognizes only unrestricted bootstrap meta
     });
     assert.equal(await grist.hasUnrestrictedBootstrapPolicy("doc"),mode==="empty");
     assert.deepEqual(reads.sort(),["_grist_ACLResources","_grist_ACLRules","_grist_Shares"].sort());
+  }
+});
+
+test("verified native deletion requires one batch and exact null acknowledgement",async()=>{
+  const calls:unknown[]=[];
+  const {grist}=service(1000,100,2,20,{deleteRecords:async(...args:unknown[])=>{calls.push(args);return null;}});
+  await grist.deleteReconciledRecords("doc","Items",[9,7]);
+  assert.deepEqual(calls,[["doc","Items",[9,7]]]);
+  for(const ids of [[],[1,1],[0],[1,2,3],[Number.MAX_SAFE_INTEGER+1]])
+    await assert.rejects(grist.deleteReconciledRecords("doc","Items",ids));
+  assert.equal(calls.length,1);
+  for(const ack of [undefined,{},[],true]){
+    const {grist}=service(1000,100,2,20,{deleteRecords:async()=>ack});
+    await assert.rejects(grist.deleteReconciledRecords("doc","Items",[1]),error=>{
+      assert.ok(error instanceof UncertainWriteError);
+      assert.equal(error.uncertainItems,1);
+      return true;
+    });
   }
 });
