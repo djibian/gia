@@ -950,6 +950,123 @@ async function run(): Promise<void> {
       } finally { await apply([["RemoveTable",table]]); }
     }
 
+    // Evidence-first native conditional update; disposable synthetic data.
+    // The fixed no-add action must not be confused with general batch CAS.
+    {
+      const table="Compat_ConditionalUpdateProbe";
+      const root="/api/docs/"+encodeURIComponent(documentId);
+      const path=root+"/tables/"+table+"/records";
+      const applyPath=root+"/apply";
+      const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,applyPath,
+        {method:"POST",body:JSON.stringify(actions)});
+      const read=async()=>(await gristApi(gristBaseUrl,apiKey,path+"?cellFormat=typed") as MetaRecords).records;
+      const readColumns=()=>gristApi(gristBaseUrl,apiKey,path.replace(/\/records$/,"/columns"));
+      const conditional=(require:Record<string,unknown[]>,fields:Record<string,unknown[]>)=>
+        ["BulkAddOrUpdateRecord",table,require,fields,{add:false,update:true,on_many:"none"}];
+      const slots=(value:unknown,ids:number[]):number[][]=>{
+        const result=value as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:number[][]};
+        assert(Array.isArray(result?.recordIds)&&result.recordIds.length===ids.length&&
+          result.recordIds.every((slot,i)=>Array.isArray(slot)&&(slot.length===0||
+            slot.length===1&&slot[0]===ids[i]))&&
+          isDeepStrictEqual(result.addRecordIds,[])&&
+          isDeepStrictEqual(result.updateRecordIds,result.recordIds.filter(slot=>slot.length===1)),
+          "native_conditional_update_ack_shape");
+        return result.recordIds;
+      };
+      const run=async(require:Record<string,unknown[]>,fields:Record<string,unknown[]>)=>{
+        const ids=require.id as number[];
+        const result=await apply([conditional(require,fields)]) as {retValues:unknown[]};
+        assert(Array.isArray(result.retValues)&&result.retValues.length===1,
+          "native_conditional_update_bundle_ack");
+        return slots(result.retValues[0],ids);
+      };
+      const keys=["A","a"," A","A ","é","e\u0301","001","1","true",""," "];
+      const ids=keys.map((_key,i)=>i+1);
+      const old=ids.map(()=> "initial");
+      const next=ids.map(i=>i%2===0?" 00"+i:"é-"+i);
+      await apply([["AddTable",table,[
+        {id:"Name",type:"Text"},{id:"Value",type:"Text"},{id:"Ready",type:"Text"},
+        {id:"Untouched",type:"Text"},{id:"Qty",type:"Int"}
+      ]],...keys.map((key,i)=>["AddRecord",table,i+1,{
+        Name:key,Value:"initial",Ready:"yes",Untouched:"sentinel-"+i,Qty:i
+      }])]);
+      try {
+        const before=await read(),columns=await readColumns();
+        assert(before.length===ids.length&&before.every(row=>row.fields.Name===keys[row.id-1]&&
+          row.fields.Value==="initial"),"native_conditional_update_fixture");
+        // Even when another row has that exact Text, the explicit ID prevents a false match.
+        const wrong=keys.map((_key,i)=>keys[(i+1)%keys.length]!);
+        assert((await run({id:ids,Name:wrong,Value:old},{Value:next})).every(slot=>slot.length===0)&&
+          isDeepStrictEqual(await read(),before),"native_conditional_update_wrong_text");
+        const exact=await run({id:ids,Name:keys,Value:old,Ready:ids.map(()=> "yes")},{Value:next});
+        assert(isDeepStrictEqual(exact,ids.map(id=>[id]))&&
+          isDeepStrictEqual(await read(),before.map(row=>({...row,fields:{...row.fields,Value:next[row.id-1]}}))),
+          "native_conditional_update_exact_text");
+        const afterExact=await read();
+        // Stale expectations, a missing ID and a stale already-desired guard all skip.
+        const mixedIds=[3,1,999,2];
+        const mixed=await run({id:mixedIds,Name:[keys[2]!,keys[0]!,"missing",keys[1]!],
+          Value:[next[2]!,"initial","missing",next[1]!],Ready:["yes","yes","yes","stale"]},
+          {Value:["three","bad","bad","bad"]});
+        assert(isDeepStrictEqual(mixed,[[3],[],[],[]])&&
+          isDeepStrictEqual(await read(),afterExact.map(row=>row.id===3?
+            {...row,fields:{...row.fields,Value:"three"}}:row)),"native_conditional_update_mixed_slots");
+        // Multiple fixed actions may coexist in one native bundle, with independent
+        // projections and changed-only columns. No all-or-nothing matching claim.
+        const beforeGrouped=await read();
+        const grouped=await apply([
+          conditional({id:[4],Name:[keys[3]!],Value:[next[3]!]}, {Value:["four"]}),
+          conditional({id:[5],Ready:["yes"]}, {Ready:["done"]}),
+          conditional({id:[6],Name:["wrong"]}, {Ready:["must-not-write"]})
+        ]) as {retValues:unknown[]};
+        assert(Array.isArray(grouped.retValues)&&grouped.retValues.length===3&&
+          isDeepStrictEqual(slots(grouped.retValues[0],[4]),[[4]])&&
+          isDeepStrictEqual(slots(grouped.retValues[1],[5]),[[5]])&&
+          isDeepStrictEqual(slots(grouped.retValues[2],[6]),[[]])&&
+          isDeepStrictEqual(await read(),beforeGrouped.map(row=>row.id===4?
+            {...row,fields:{...row.fields,Value:"four"}}:row.id===5?
+            {...row,fields:{...row.fields,Ready:"done"}}:row)),"native_conditional_update_grouped_bundle");
+        // Concurrent requests compete over the same observed value: only the
+        // request whose predicate still matches may write the target row.
+        for(let i=0;i<4;i++){
+          const start="race-"+i;
+          await apply([["UpdateRecord",table,1,{Value:start}]]);
+          const snapshot=await read();
+          const [left,right]=await Promise.all([
+            run({id:[1],Name:[keys[0]!],Value:[start],Ready:["yes"]},{Value:[start+"-left"]}),
+            run({id:[1],Name:[keys[0]!],Value:[start],Ready:["yes"]},{Value:[start+"-right"]})
+          ]);
+          assert(left[0]!.length+right[0]!.length===1&&
+            isDeepStrictEqual(await read(),snapshot.map(row=>row.id===1?{...row,fields:{
+              ...row.fields,Value:start+(left[0]!.length?"-left":"-right")}}:row)),
+            "native_conditional_update_concurrent_winner");
+        }
+        // Native row identity is reusable. A different replacement is refused by
+        // the selected expected fields, not by an incarnation token.
+        const last=ids[ids.length-1]!;
+        await apply([["RemoveRecord",table,last],["AddRecord",table,last,{
+          Name:"replacement",Value:"new",Ready:"yes",Untouched:"replacement",Qty:99
+        }]]);
+        const replaced=await read();
+        assert(isDeepStrictEqual(await run({id:[last],Name:[keys[last-1]!],Value:[next[last-1]!]},
+          {Value:["must-not-write"]}),[[]])&&isDeepStrictEqual(await read(),replaced),
+          "native_conditional_update_reused_id");
+        assert(isDeepStrictEqual(await readColumns(),columns),"native_conditional_update_schema_preservation");
+        const viewer="compat-conditional-update-viewer@example.invalid";
+        const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Conditional update viewer");
+        const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
+          method:"PATCH",body:JSON.stringify({delta:{users:{[viewer]:role}}})});
+        await access("viewers");
+        try{
+          const snapshot=await read();
+          const denied=await gristStatus(gristBaseUrl,viewerKey,applyPath,{
+            method:"POST",body:JSON.stringify([conditional({id:[last],Name:["replacement"]},{Value:["denied"]})])});
+          assert(denied===403&&isDeepStrictEqual(await read(),snapshot),"native_conditional_update_viewer_refusal");
+        }finally{await access(null);}
+        console.log("native conditional update probe: exact Text and ID, stale skips, ordered mixed slots, grouped bundles, concurrent winner, ID reuse and viewer refusal PASS");
+      }finally{await apply([["RemoveTable",table]]);}
+    }
+
     // Qualify all advertised scalar types, mixed desired state, conflict
     // refusal and unrelated data preservation in an isolated native fixture.
     {
