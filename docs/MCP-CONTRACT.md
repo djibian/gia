@@ -182,19 +182,29 @@ at-most-128-character string value supplied in `record.fields`. At most 32
 explicit writable fields are accepted. Gia queries up to two native records
 for that key and rejects duplicates, conflicting field values, malformed
 metadata and unverified persistence. If one row matches every supplied field,
-it returns its stable numeric ID without writing; otherwise it creates exactly
-one record and verifies the unique exact persisted values and acknowledged
-native row ID on readback.
+it returns its stable numeric ID without writing; otherwise it attempts creation
+and verifies the unique exact persisted values and acknowledged native row ID
+on readback. A native create-only skip can instead return a verified matching
+row with `changed:false`, without claiming creation.
 Unrelated native columns are not updated. Formula columns cannot be written.
 Both keyed actions require a complete bounded expanded visible schema with stable
 native table/column identities and explicitly non-formula submitted columns.
 The selected table's visible metadata must remain unchanged after the row read
 on a no-op, before creation, and during post-write verification or recovery.
 A matching row in a replaced table or column cannot establish an effect.
+For ordinary unlocked native tables, non-reserved public Text keys and one
+configured write batch of homogeneous plain stored Text/Int/Numeric/Bool
+fields with exact scalar values, Gia uses fixed native create-only PUT
+(`noupdate=true&onmany=none`). The native key is a lookup criterion, not a
+generic caller-provided upsert. Keys self, sort_by and order_by, nonqualified
+metadata/values, differing field sets or multi-batch plans retain the legacy
+POST path and its race limitations. A skipped slot is definitely not created;
+it requires unique matching readback under unchanged schema for success.
+No global uniqueness or safety against arbitrary concurrent writers is claimed.
 Native coercion of submitted values that changes readback causes an uncertain
 outcome instead of a false success. This is useful for synthetic application
 seeding and safe sequential restarts, **not** a Grist uniqueness constraint,
-atomic compare-and-swap or safe concurrent upsert. A failed or uncertain
+atomic compare-and-swap or general safe concurrent upsert. A failed or uncertain
 write must be explicitly reconciled before repetition. No new MCP tool.
 
 `grist_add_records(action="ensure_records")` reconciles 2–16 distinct Text-keyed rows
@@ -207,8 +217,12 @@ result shapes and error evidence. The adapter validates schema and prior
 records again, creates only missing keys,
 then verifies all stable row IDs in input order. For both keyed actions,
 a complete, ordered creation acknowledgement (including Gia's internal batches)
-must correlate with the native readback for every missing key; incomplete,
-duplicate or contradictory acknowledgements cannot establish verified creation.
+must correlate with the native readback for every created key; native skipped
+slots are separately verified as matching existing rows and never contribute to
+createdIndices or changed. Incomplete, duplicate or contradictory
+acknowledgements cannot establish verified creation. On failure, a valid native
+skip counts as not applied, not an uncertain creation; all-skipped conflicts
+fail without reporting a write effect.
 Replaying identical rows is a no-op. On a failed reconciliation after a received
 acknowledgement, only matching acknowledged and observed row IDs count as
 confirmed created indices/IDs. For keyed batch errors, `confirmedEffects`
