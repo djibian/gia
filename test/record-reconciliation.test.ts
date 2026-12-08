@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  nativeMatch?:"matched"|"skipped";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
+  nativeMatch?:"matched"|"skipped";nativePostRead?:"missing"|"censored"|"malformed"|"duplicate"|"error"|"null";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
   secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0,policyReads=0;
@@ -46,6 +46,17 @@ function harness(options:Options={}){
       assert.deepEqual(query,{filter:{id:options.batch?[9,7]:[7]},limit:options.batch?2:1,hidden:false,cellFormat:"typed"});
       if(options.drift==="values"&&reads===2)cells.Qty=3;
       if(options.drift==="postRead"&&reads===3)throw Error("PRIVATE_READ");
+      if(reads===3&&options.nativePostRead){
+        const row={id:7,fields:{...cells}};
+        switch(options.nativePostRead){
+          case "missing":return {records:[]};
+          case "malformed":return {records:null};
+          case "duplicate":return {records:[row,row]};
+          case "censored":return {records:[{...row,fields:{Name:["C"]}}]};
+          case "error":return {records:[{...row,fields:{Name:["E","Private"]}}]};
+          case "null":return {records:[{...row,fields:{Name:null}}]};
+        }
+      }
       if(options.missing)return {records:[]};
       if(options.deleteMode==="malformed"&&reads===3)return {records:null};
       if(options.deleteMode&&removed.size>0)return {records:options.deleteMode==="reused"?
@@ -435,14 +446,12 @@ test("explicit native Text match shares reconciliation and does not fall back",a
 });
 
 test("native Text match preserves skipped, acknowledged-unverified and uncertain distinctions",async()=>{
-  for(const options of [{nativeMatch:"skipped"},{nativeMatch:"skipped",policy:"postDrift"},
-    {nativeMatch:"skipped",drift:"postSchema"},{dispatch:"uncertain"},{policy:"postDrift"},
-    {drift:"postValues"},{drift:"postRead"}] as Options[]){
+  for(const options of [{nativeMatch:"skipped"},{dispatch:"uncertain"},{drift:"postValues"}] as Options[]){
     const h=harness(options);
     await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true),error=>{
       const body=JSON.parse(errorResult(error).content[0]!.text);
       const skipped=options.nativeMatch==="skipped";
-      const uncertain=options.dispatch==="uncertain"||skipped&&(options.policy==="postDrift"||options.drift==="postSchema");
+      const uncertain=options.dispatch==="uncertain";
       assert.equal(body.code,uncertain?"uncertain_write":skipped?"record_match_conflict":"write_verification_failed");
       assert.equal(body.effectState,uncertain?"UNCERTAIN":skipped?"NOT_APPLIED":"APPLIED");
       assert.equal(body.retryWholeOperation,false);
@@ -453,5 +462,27 @@ test("native Text match preserves skipped, acknowledged-unverified and uncertain
       return true;
     });
     assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+  }
+});
+
+test("native Text match withholds both acknowledgement outcomes when visibility is not corroborated",async()=>{
+  for(const options of [{policy:"postDrift"},{drift:"postSchema"},{drift:"postRead"},
+    ...(["missing","censored","malformed","duplicate","error","null"] as const).map(nativePostRead=>({nativePostRead}))] as Options[]){
+    const bodies:unknown[]=[];
+    for(const nativeMatch of ["matched","skipped"] as const){
+      const h=harness({...options,nativeMatch});
+      await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true),error=>{
+        const body=JSON.parse(errorResult(error).content[0]!.text);
+        assert.equal(body.code,"uncertain_write");
+        assert.equal(body.effectState,"UNCERTAIN");
+        assert.deepEqual(body.attemptedRecordIds,[7]);
+        assert.equal(body.acknowledgedRecordIds,undefined);
+        assert.equal(body.retryWholeOperation,false);
+        bodies.push(body);
+        return true;
+      });
+      assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+    }
+    assert.deepEqual(bodies[0],bodies[1]);
   }
 });
