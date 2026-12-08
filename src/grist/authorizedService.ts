@@ -2736,13 +2736,20 @@ export class AuthorizedGristService {
             error.confirmedResults,error.cause,undefined,writeIds);
         throw error;
       }
-      if(!matched){
-        // Do not expose a lookup outcome if identity or policy cannot be corroborated.
+      if(requireNativeMatch){
+        // Neither native slot is a current-credential observation. Do not
+        // distinguish matched from skipped if visibility cannot be corroborated.
+        let observed:Awaited<ReturnType<typeof read>>;
         try {
-          if(!isDeepStrictEqual(before,await readSchema()))throw Error("Native reconciliation schema changed.");
+          observed=await read();
+          if(!isDeepStrictEqual(before,await readSchema()))
+            throw Error("Native reconciliation schema changed.");
           await assertOwnerPolicy();
         } catch { throw uncertainNativeMatch(undefined); }
-        throw new NativeRecordMatchConflictError(ids[0]!);
+        if(!matched)throw new NativeRecordMatchConflictError(ids[0]!);
+        if(!isDeepStrictEqual(observed,records.map(row=>row.fields)))
+          throw new RecordReconciliationVerificationError(operation,writeIds);
+        return result();
       }
       try {
         if(deletion){
@@ -2754,10 +2761,9 @@ export class AuthorizedGristService {
           if(!isDeepStrictEqual(await read(),records.map(row=>row.fields))||
             !isDeepStrictEqual(before,await readSchema()))
             throw Error("Native record postcondition differs.");
-          if(requireNativeMatch)await assertOwnerPolicy();
         }
       } catch {
-        throw new RecordReconciliationVerificationError(operation,single&&!requireNativeMatch?undefined:writeIds);
+        throw new RecordReconciliationVerificationError(operation,single?undefined:writeIds);
       }
       return result();
     });
