@@ -1297,7 +1297,7 @@ test("incoming dependencies accept only a closed public column target",()=>{
 });
 
 
-test("reconciliation request schemas accept bounded native choice and reference encodings",()=>{
+test("reconciliation request schemas accept bounded native choice, reference and temporal encodings",()=>{
   const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
   const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:1,
     expected:{Tags:["L","A","B"]},fields:{Tags:["L"]}};
@@ -1317,7 +1317,15 @@ test("reconciliation request schemas accept bounded native choice and reference 
   assert.deepEqual(schema.parse(ref),ref);
   const refs={...request,expected:{Tags:["r","Items",[1,2]]},fields:{Tags:["r","Items",[]]}};
   assert.deepEqual(schema.parse(refs),refs);
-  for(const value of [null,[],["L","A","A"],["L",5],["L",["L","A"]],["L",""],["C"],["E","error"],
+  const date={...request,expected:{Tags:["d",-86400]},fields:{Tags:null}};
+  assert.deepEqual(schema.parse(date),date);
+  const time={...request,expected:{Tags:null},fields:{Tags:["D",1774747800.25,"Europe/Paris"]}};
+  assert.deepEqual(schema.parse(time),time);
+  for(const value of [["d",253402300800],["d",-62135596801],["d",0,"UTC"],
+    ["D",0,""],["D",0,"Europe/Paris "],["D",0],["D",0,"A".repeat(129)]]){
+    assert.throws(()=>schema.parse({...request,fields:{Tags:value}}));
+  }
+  for(const value of [[],["L","A","A"],["L",5],["L",["L","A"]],["L",""],["C"],["E","error"],
     ["r","Items",[0]],["r","Items",[1,1]],["R","Items",-1],["R","_grist_Tables",1],["L","x".repeat(121)],["L",...Array.from({length:65},(_,i)=>String(i))]]){
     assert.throws(()=>schema.parse({...request,fields:{Tags:value}}));
   }

@@ -881,12 +881,13 @@ async function run(): Promise<void> {
           {id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Ratio",type:"Numeric"},
           {id:"Flag",type:"Bool"},{id:"Ready",type:"Text"},{id:"Untouched",type:"Text"},
           {id:"Status",type:"Choice"},{id:"Tags",type:"ChoiceList"},
-          {id:"Target",type:"Ref:"+targetTable},{id:"Targets",type:"RefList:"+targetTable}
+          {id:"Target",type:"Ref:"+targetTable},{id:"Targets",type:"RefList:"+targetTable},
+          {id:"Day",type:"Date"},{id:"When",type:"DateTime:Europe/Paris"},{id:"UTC",type:"DateTime:UTC"}
         ]],
         ["AddRecord",scalarTable,1,{Name:"A",Qty:11,Ratio:1.25,Flag:false,Ready:"yes",Untouched:"sentinel",
-          Status:"Open",Tags:["L","A","B"],Target:1,Targets:["L",1,2]}],
+          Status:"Open",Tags:["L","A","B"],Target:1,Targets:["L",1,2],Day:-86400,When:1774744200,UTC:0}],
         ["AddRecord",scalarTable,2,{Name:"Control",Qty:5,Ratio:0.75,Flag:true,Ready:"no",Untouched:"control",
-          Status:"Closed",Tags:null,Target:2,Targets:["L",2]}]
+          Status:"Closed",Tags:null,Target:2,Targets:["L",2],Day:null,When:null,UTC:null}]
       ])});
       for(const [columnId,values] of [["Status",["Open","Closed"]],["Tags",["A","B"]]] as const){
         await callTool(bridgeBaseUrl,"grist_change_structure",{
@@ -1070,6 +1071,33 @@ async function run(): Promise<void> {
       assert(cleared.changed===true&&cleared.persistedRecordVerified===true,"native_reconcile_reference_clear_verified");
       const clearReplayRefs=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",clearRefs),"native_reconcile_reference_clear_replay");
       assert(clearReplayRefs.changed===false,"native_reconcile_reference_clear_repeated");
+      const temporalBefore=await readScalars();
+      const temporalBatch={action:"reconcile_records",documentId,tableId:scalarTable,records:[
+        {recordId:2,expected:{Day:null,UTC:null},fields:{Day:["d",0],UTC:["D",-1,"UTC"]}},
+        {recordId:1,expected:{Day:["d",-86400],When:["D",1774744200,"Europe/Paris"]},
+          fields:{Day:null,When:["D",1774747800.25,"Europe/Paris"]}}
+      ]};
+      const temporalResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",temporalBatch),
+        "native_reconcile_temporal_bundle");
+      assert(temporalResult.changed===true&&temporalResult.persistedRecordsVerified===true&&
+        isDeepStrictEqual(temporalResult.updatedRecordIds,[2,1]),"native_reconcile_temporal_verified");
+      const temporalAfter=await readScalars();
+      assert(isDeepStrictEqual(temporalAfter,temporalBefore.map(row=>({...row,fields:{
+        ...row.fields,...temporalBatch.records.find(item=>item.recordId===row.id)!.fields}}))),
+        "native_reconcile_temporal_preservation");
+      const temporalReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",temporalBatch),
+        "native_reconcile_temporal_replay");
+      assert(temporalReplay.changed===false,"native_reconcile_temporal_repeated");
+      await callToolExpectError(bridgeBaseUrl,"grist_change_records",{
+        action:"reconcile_record",documentId,tableId:scalarTable,recordId:1,
+        expected:{When:["D",1774747800.25,"UTC"]},fields:{When:null}
+      });
+      assert(isDeepStrictEqual(await readScalars(),temporalAfter),"native_reconcile_temporal_wrong_timezone_wrote");
+      const restoreTemporal=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{
+        ...temporalBatch,records:temporalBatch.records.map(row=>({recordId:row.recordId,expected:row.fields,fields:row.expected}))
+      }),"native_reconcile_temporal_restore");
+      assert(restoreTemporal.changed===true&&isDeepStrictEqual(await readScalars(),temporalBefore),
+        "native_reconcile_temporal_restoration");
       assert(isDeepStrictEqual(await readChoiceColumns(),choiceColumnsBefore),"native_reconcile_choice_changed_options");
       await gristApi(gristBaseUrl,apiKey,applyPath,{method:"POST",
         body:JSON.stringify([["RemoveTable",scalarTable],["RemoveTable",targetTable]])});

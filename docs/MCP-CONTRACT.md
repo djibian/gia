@@ -111,7 +111,7 @@ Choice (string, up to 4096 characters) and ChoiceList (typed REST
 120 characters each) are supported with exact native types. The typed REST
 empty list is `["L"]`, including when the underlying stored value is null.
 ChoiceList order is significant; no sorting, deduplication, string
-conversion or alternative empty representation. Null is not accepted.
+conversion or alternative empty representation. Null is not accepted for ChoiceList.
 Choice values need not belong to configured presentation choices; the
 operation changes row data, never requests option changes. Unpaired ordinary Ref and RefList columns also accept exact typed REST
 `["R", "TargetTable", rowId]` and `["r", "TargetTable", [rowIds...]]`.
@@ -122,6 +122,18 @@ readback. Only explicit native `reverseCol:0` is accepted; reciprocal or opaque
 ownership is refused. Gia translates changed reference values to native compact
 data-action values (row ID or `["L", ...rowIds]`); readback compares exact typed values.
 This verifies stored values, not referenced row existence or effective access.
+Plain stored Date and DateTime columns support exact typed REST values
+`["d", epochSeconds]` and `["D", epochSeconds, timezone]`, respectively.
+Seconds must be finite, not negative zero, and within
+[-62135596800, 253402300800). DateTime requires explicit native
+`DateTime:<timezone>` metadata and the identical timezone string in every
+nonempty submitted/observed value. The timezone is a bounded token of at most
+128 characters (letters, digits, underscore, plus, minus and slash-separated
+segments), not interpreted by Gia. Native null is accepted only for these
+temporal columns, including clearing, filling and already-empty replay.
+Gia translates typed temporal values to numeric epoch-second storage without
+calendar parsing, timezone conversion, rounding or validating displayed dates.
+This verifies exact persisted storage, not rendered time or timezone validity.
 Formula/trigger columns, summary/on-demand tables, reciprocal references,
 other list/object types, unknown or censored cells are not supported. The adapter checks stable visible table/column refs and typed native
 readback, refuses any value matching neither expected nor desired, and sends

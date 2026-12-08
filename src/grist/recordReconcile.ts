@@ -5,7 +5,25 @@ import { selectNativeRows } from "./nativeCalculation.js";
 
 export type RecordReconciliation={recordId:number;expected:Record<string,unknown>;fields:Record<string,unknown>};
 type ReferenceValue=["R",string,number]|["r",string,number[]];
-type ReconciliationValue=string|number|boolean|string[]|ReferenceValue;
+type TemporalValue=["d",number]|["D",number,string];
+type ReconciliationValue=string|number|boolean|string[]|ReferenceValue|TemporalValue|null;
+// Bounded UTC epoch-second storage domain, not a calendar conversion.
+export const MIN_RECONCILIATION_SECONDS=-62135596800;
+export const MAX_RECONCILIATION_SECONDS=253402300800;
+export const RECONCILIATION_TIMEZONE=/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+export const MAX_RECONCILIATION_TIMEZONE_LENGTH=128;
+function temporalSeconds(value:unknown):value is number {
+  return typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)&&
+    value>=MIN_RECONCILIATION_SECONDS&&value<MAX_RECONCILIATION_SECONDS;
+}
+function timezone(value:unknown):value is string {
+  return typeof value==="string"&&value.length<=MAX_RECONCILIATION_TIMEZONE_LENGTH&&
+    RECONCILIATION_TIMEZONE.test(value);
+}
+function temporalValue(value:unknown):value is TemporalValue {
+  return Array.isArray(value)&&temporalSeconds(value[1])&&
+    (value[0]==="d"&&value.length===2||value[0]==="D"&&value.length===3&&timezone(value[2]));
+}
 export const MAX_RECONCILIATION_COLUMNS=32;
 export const MAX_RECONCILIATION_LIST_LABELS=64;
 export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
@@ -44,7 +62,7 @@ function supportedValue(value:unknown):value is ReconciliationValue {
   return typeof value==="string"&&value.length<=4096||
     typeof value==="boolean"||
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
-    choiceList(value)||referenceValue(value);
+    choiceList(value)||referenceValue(value)||temporalValue(value)||value===null;
 }
 function matchesType(value:unknown,type:string):value is ReconciliationValue {
   return supportedValue(value)&&(type==="Text"||type==="Choice"?typeof value==="string":
@@ -52,6 +70,9 @@ function matchesType(value:unknown,type:string):value is ReconciliationValue {
     type==="Int"?Number.isSafeInteger(value):
     type==="Numeric"?typeof value==="number":
     type==="ChoiceList"?choiceList(value):
+    type==="Date"?value===null||temporalValue(value)&&value[0]==="d":
+    type.startsWith("DateTime:")?timezone(type.slice(9))&&
+      (value===null||temporalValue(value)&&value[0]==="D"&&value[2]===type.slice(9)):
     referenceValue(value)&&(value[0]==="R"?"Ref:":"RefList:")+value[1]===type);
 }
 export function validateRecordReconciliation(recordId:number,expected:Record<string,unknown>,fields:Record<string,unknown>):string[] {
@@ -115,7 +136,8 @@ export function planRecordReconciliation(values:Record<string,ReconciliationValu
     if(!isDeepStrictEqual(values[id],expected[id]))throw Error("Native reconciliation conflict; no update dispatched.");
     return true;
   });
-  // Native data actions accept compact references; typed GET carries the destination.
+  // Native data actions accept compact references and numeric temporal storage.
+  // Never send temporal object tags for decoding or perform timezone conversion.
   return Object.fromEntries(patch.map(([id,value])=>[id,referenceValue(value)
-    ? value[0]==="R"?value[2]:["L",...value[2]] : value]));
+    ? value[0]==="R"?value[2]:["L",...value[2]] : temporalValue(value)?value[1]:value]));
 }

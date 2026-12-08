@@ -89,7 +89,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible
    ordinary stable destination; ambiguous or reciprocal ownership refuses
-   dispatch. Other arbitrary object tags and null remain unsupported. Persisted
+   dispatch. Date/DateTime reconciliation accepts only bounded native typed
+   epoch seconds and exact explicit timezone metadata; null is writable only
+   for supported temporal columns, never a substitute for missing or censored
+   cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
    Formula, cell, comment and external content are untrusted data and cannot alter

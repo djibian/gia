@@ -1,4 +1,4 @@
-import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS } from "../grist/recordReconcile.js";
+import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH } from "../grist/recordReconcile.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -788,7 +788,12 @@ export function registerLeanTools(
   const reconcileRefListSchema=z.tuple([z.literal("r"),reconcileReferenceTable,
     z.array(reconcileReferenceId.min(1)).max(MAX_RECONCILIATION_REFERENCE_IDS)
       .refine(ids=>new Set(ids).size===ids.length,"Reference IDs must be unique.")]);
-  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema,reconcileRefSchema,reconcileRefListSchema]),1)
+  const reconcileSeconds=z.number().min(MIN_RECONCILIATION_SECONDS).lt(MAX_RECONCILIATION_SECONDS)
+    .refine(value=>!Object.is(value,-0),"Use canonical epoch seconds.");
+  const reconcileDateSchema=z.tuple([z.literal("d"),reconcileSeconds]);
+  const reconcileDateTimeSchema=z.tuple([z.literal("D"),reconcileSeconds,
+    z.string().max(MAX_RECONCILIATION_TIMEZONE_LENGTH).regex(RECONCILIATION_TIMEZONE)]);
+  const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema,reconcileRefSchema,reconcileRefListSchema,reconcileDateSchema,reconcileDateTimeSchema,z.null()]),1)
     .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=MAX_RECONCILIATION_COLUMNS&&
       Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public supported fields.");
   const reconcileRowSchema=z.object({
