@@ -1306,6 +1306,13 @@ test("reconciliation request schemas accept bounded native choice and reference 
     records:[{recordId:1,expected:request.expected,fields:request.fields},
       {recordId:2,expected:{Tags:["L"]},fields:{Tags:["L","B","A"]}}]};
   assert.deepEqual(schema.parse(batch),batch);
+  const sparse={...batch,records:[batch.records[0]!,
+    {recordId:2,expected:{Qty:1},fields:{Qty:2}}]};
+  assert.deepEqual(schema.parse(sparse),sparse);
+  const fields=Object.fromEntries(Array.from({length:32},(_,i)=>["Col"+i,i]));
+  assert.throws(()=>schema.parse({...batch,records:[
+    {recordId:1,expected:fields,fields},sparse.records[1]
+  ]}));
   const ref={...request,expected:{Tags:["R","Items",0]},fields:{Tags:["R","Items",1]}};
   assert.deepEqual(schema.parse(ref),ref);
   const refs={...request,expected:{Tags:["r","Items",[1,2]]},fields:{Tags:["r","Items",[]]}};
