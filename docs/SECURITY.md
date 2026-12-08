@@ -106,8 +106,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    bootstrap policy and stable schema checks. Only one selected stored Text
    column and known row ID may form the fixed native no-add condition; reserved
    lookup names are refused. Native acknowledgement must distinguish exactly
-   matched and skipped slots, and any skip is withheld if schema or policy
-   cannot be corroborated. No raw match data, fallback after dispatch, atomic
+   matched and skipped slots; neither outcome is disclosed without corroborating
+   visible typed cell observation, stable schema and renewed Owner/unrestricted
+   policy. Both uncorroborated outcomes remain uncertain. No raw match data,
+   fallback after dispatch, atomic
    schema/policy or row-incarnation claim.
    Verified record deletion reuses exact typed expectations and stable schema
    with fresh Owner and unrestricted bootstrap policy before dispatch and
