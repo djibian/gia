@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize stored-value reconciliation to native Date and DateTime cells,
+including explicit native null for empty temporal values. Bind typed epoch
+seconds and exact persisted timezone metadata; translate to native numeric
+storage without calendar parsing, timezone conversion or new actions.
+Qualify sparse updates, replay, clearing and preservation on disposable Grist.
 
 ## Deferred work
 
