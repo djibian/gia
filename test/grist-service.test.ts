@@ -1187,6 +1187,40 @@ test("verified native deletion requires one batch and exact null acknowledgement
   }
 });
 
+test("projected queries retain only requested native fields and report exact limit saturation",async()=>{
+  const response={records:[{id:7,fields:{Name:"A",Private:"not requested",Tags:["L","x"],Masked:["C"],Empty:null}},
+    {id:2,fields:{Name:"B",Private:"not requested"}}],extra:"not projected"};
+  const calls:unknown[]=[];
+  const {grist}=service(2,100,2,20,{queryRecords:async(...args:unknown[])=>{calls.push(args);return response;}});
+  const columnIds=["Name","Tags","Masked","Empty","Unknown"];
+  assert.deepEqual(await grist.queryRecords("doc","Items",{columnIds,filter:{Name:["A","B"]},sort:"-id",cellFormat:"typed"}),{
+    records:[{id:7,fields:{Name:"A",Tags:["L","x"],Masked:["C"],Empty:null}},{id:2,fields:{Name:"B"}}],
+    projection:{columnIds,limit:2,limitReached:true}});
+  assert.deepEqual(calls[0],["doc","Items",{filter:{Name:["A","B"]},sort:"-id",limit:2,hidden:false,cellFormat:"typed"}]);
+  assert.deepEqual(await grist.queryRecords("doc","Items",{columnIds:[]}),{
+    records:[{id:7,fields:{}},{id:2,fields:{}}],projection:{columnIds:[],limit:2,limitReached:true}});
+  assert.deepEqual(await grist.queryRecords("doc","Items",{}),response);
+  assert.deepEqual(calls[2],["doc","Items",{limit:2}]);
+  const empty=service(0,100,2,20);
+  assert.deepEqual(await empty.grist.queryRecords("doc","Items",{columnIds:[]}),{
+    records:[],projection:{columnIds:[],limit:50,limitReached:false}});
+});
+test("projected queries refuse invalid selectors and malformed native responses without exposing cells",async()=>{
+  let reads=0;
+  const {grist}=service(2,100,2,20,{queryRecords:async()=>{reads++;return {records:[]};}});
+  for(const columnIds of [["id"],["_grist_Internal"],["gristHelper_Display"],["A","A"],Array.from({length:33},(_,i)=>"Col"+i)])
+    await assert.rejects(grist.queryRecords("doc","Items",{columnIds}));
+  await assert.rejects(grist.queryRecords("doc","Items",{columnIds:[],hidden:true}));
+  await assert.rejects(grist.queryRecords("doc","Items",{columnIds:[],limit:3}));
+  assert.equal(reads,0);
+  for(const response of [null,{records:null},{records:[{id:0,fields:{}}]},
+    {records:[{id:1,fields:null}]},{records:[{id:1,fields:{}},{id:1,fields:{}}]},
+    {records:[{id:1,fields:{}},{id:2,fields:{}},{id:3,fields:{}}]}]){
+    const h=service(2,100,2,20,{queryRecords:async()=>response});
+    await assert.rejects(h.grist.queryRecords("doc","Items",{columnIds:["Name"]}),/malformed/);
+  }
+});
+
 test("native conditional Text update uses one fixed no-add action and strict nested slots",async()=>{
   for(const matched of [true,false]){
     const calls:unknown[]=[];

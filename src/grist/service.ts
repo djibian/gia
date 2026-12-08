@@ -59,6 +59,8 @@ export interface GristServiceOptions {
 }
 
 export interface QueryRecordsOptions {
+  /** Optional model-facing projection, never a native authorization or query predicate. */
+  columnIds?: string[];
   filter?: Record<string, unknown[]>;
   sort?: string;
   limit?: number;
@@ -1235,13 +1237,34 @@ export class GristService {
     const requestedLimit = options.limit ?? this.defaultReadLimit();
     this.assertReadLimit(requestedLimit);
 
-    return this.client.queryRecords(documentId, tableId, {
+    const columns=options.columnIds;
+    if(columns!==undefined&&(!Array.isArray(columns)||columns.length>32||
+      Array.from(columns).some(id=>typeof id!=="string"||!PUBLIC_FORMULA_COLUMN_ID.test(id))||
+      new Set(columns).size!==columns.length||options.hidden===true))
+      throw Error("Record projection requires 0–32 distinct public column IDs and no hidden columns.");
+    const response=await this.client.queryRecords(documentId, tableId, {
       ...(options.filter ? { filter: options.filter } : {}),
       ...(options.sort ? { sort: options.sort } : {}),
       limit: requestedLimit,
-      ...(options.hidden !== undefined ? { hidden: options.hidden } : {}),
+      ...(columns!==undefined ? {hidden:false} : options.hidden !== undefined ? { hidden: options.hidden } : {}),
       ...(options.cellFormat ? { cellFormat: options.cellFormat } : {})
     });
+    if(columns===undefined)return response;
+    const records=jsonRecord(response)?.records;
+    if(!Array.isArray(records)||records.length>requestedLimit)
+      throw Error("Native record projection response is incomplete or malformed.");
+    const seen=new Set<number>();
+    const projected=Array.from(records,raw=>{
+      const row=jsonRecord(raw),id=row?.id,fields=jsonRecord(row?.fields);
+      if(typeof id!=="number"||!Number.isSafeInteger(id)||id<1||seen.has(id)||!fields)
+        throw Error("Native record projection response is incomplete or malformed.");
+      seen.add(id);
+      // Preserve exact native cell values and absence; never fill missing cells.
+      return {id,fields:Object.fromEntries(columns.filter(key=>Object.hasOwn(fields,key))
+        .map(key=>[key,fields[key]]))};
+    });
+    return {records:projected,projection:{columnIds:columns,limit:requestedLimit,
+      limitReached:projected.length===requestedLimit}};
   }
 
   async createRecords(

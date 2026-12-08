@@ -1064,23 +1064,27 @@ export function registerLeanTools(
               : 50
           ),
           hidden: z.boolean().optional(),
-          cellFormat: z.enum(["normal", "typed"]).optional()
+          cellFormat: z.enum(["normal", "typed"]).optional(),
+          columnIds:z.array(publicStableIdSchema).max(32)
+            .refine(ids=>new Set(ids).size===ids.length,"Projection column IDs must be unique.").optional()
         })
-        .strict()]))
+        .strict().refine(input=>input.columnIds===undefined||input.hidden!==true,
+          "Record projection cannot request hidden columns.")]))
     },
     async (input) => {
       try {
         if ("action" in input) {
           return textResult(await grist.observeRecordAccess(input.documentId, input.tableId, input.recordId, input.columnId, input.controlRecordId));
         }
-        const { documentId, tableId, filter, sort, limit, hidden, cellFormat } = input;
+        const { documentId, tableId, filter, sort, limit, hidden, cellFormat, columnIds } = input;
         return textResult(
           await grist.queryRecords(documentId, tableId, {
             ...(filter ? { filter } : {}),
             ...(sort ? { sort } : {}),
             limit,
             ...(hidden !== undefined ? { hidden } : {}),
-            ...(cellFormat ? { cellFormat } : {})
+            ...(cellFormat ? { cellFormat } : {}),
+            ...(columnIds!==undefined?{columnIds}:{})
           })
         );
       } catch (error) {

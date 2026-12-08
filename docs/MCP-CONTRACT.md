@@ -29,6 +29,23 @@ Unselected `grist_help({})` remains a compact ten-tool index. Selecting named to
 
 For targeted request discovery, `grist_help({tools:["grist_change_structure"],action:"delete_columns"})` returns the input JSON Schema of exactly one existing action, derived from the same registered Zod validator and its configured bounds, plus matching synthetic examples (possibly empty). Use `action:null` to select the actionless form of `grist_query`, `grist_add_records` or `grist_help`. The selector must identify exactly one known tool and one unambiguous branch; unknown combinations fail rather than falling back to a broader schema. The result names the tool and action, includes `contractVersion`, `inputSchema`, `examples` and a `semanticGuide` request for the full tool guide. JSON Schema cannot express every validator refinement, native precondition, authorization or effect guarantee. The full guide supplies semantic guidance; current validators, service checks and native Grist permissions remain authoritative. This static read-only help never queries Grist or changes permissions. Existing help forms remain unchanged.
 
+The actionless `grist_query` optionally accepts `columnIds`: an array of
+0–32 distinct public column IDs, with `[]` selecting row IDs only. Gia
+makes the same bounded native current-credential query, with hidden columns
+disabled; `hidden:true` is refused in projection mode. It then projects
+the returned rows in native order to `{id,fields}` with only the requested
+own fields. Native cell encodings (including typed censored markers, nulls
+and errors) and omitted fields are preserved exactly, never filled or
+interpreted. Malformed, duplicate or oversized native rows fail closed.
+The response adds `projection:{columnIds,limit,limitReached}` to
+`records`. The limit is the effective deployment-bounded requested limit;
+limitReached means exactly that many rows were returned. Neither saturation
+nor a smaller result establishes total row count, inaccessible-row absence
+or a stable snapshot. No offset, paging, SQL, additional native read or
+server-side field selection is introduced; projection minimizes model-facing
+data, not Grist's upstream read cost. Filter, sort and cell format retain
+their native behavior. Omit columnIds to retain the legacy response unchanged.
+
 The additive `grist_query(action="observe_record_access")` takes a plain document
 ID (not a URL), public table ID and one positive record ID. It runs the same
 authorized native REST records query with the current Grist credential, a

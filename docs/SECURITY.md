@@ -118,6 +118,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    unverified or uncertain outcomes forbid replay. No permanent row identity,
    atomicity or native cascade-preservation claim is made.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
+   Optional record projection only retains requested public fields from one
+   authorized native read with hidden columns disabled. It preserves censored
+   markers and omitted fields, never infers hidden data or absence; malformed
+   rows fail closed. Limit saturation is not a completeness or access claim.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
    supported safe shape and is distinct from stable mutation inputs.
