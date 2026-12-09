@@ -9,7 +9,7 @@ import { GristApiError, GristTransportError } from "../src/grist/client.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import { errorResult } from "../src/mcp/results.js";
 
-type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplicate?:boolean;
+type Options={nativeLookupQualified?:boolean;ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplicate?:boolean;
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
@@ -24,6 +24,7 @@ function harness(options:Options={}){
   if(Object.hasOwn(options,"secondCell"))second.Qty=options.secondCell;
   const writes:unknown[]=[];
   const inner={
+    nativeLookupQualified:options.nativeLookupQualified??true,
     maxWriteRecords:options.writeLimit??16,writeBatchRecords:options.batchLimit??16,
     assertDocumentOwner:async()=>{ownerProofs++;if(options.ownerDenied)throw Error("Owner required");},
     hasUnrestrictedBootstrapPolicy:async()=>{
@@ -664,4 +665,19 @@ test("conditional scalar batch preserves mixed typed guards and uncertain disclo
     assert.equal(body.skippedRecordIds,undefined);
     return body.code==="uncertain_write";
   });
+});
+
+test("unqualified lookup refuses conditional preview, write and no-op without fallback",async()=>{
+  const h=harness({nativeLookupQualified:false,batch:true});
+  for(const preview of [false,true]){
+    for(const next of ["A","B"]){
+      await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:next},
+        {requireNativeMatch:true,preview}),/not qualified/);
+    }
+    await assert.rejects(h.service.reconcileRecords("doc","Items",[
+      {recordId:7,expected:{Name:"A"},fields:{Name:"D"}},
+      {recordId:9,expected:{Name:"B"},fields:{Name:"C"}}],
+      {requireNativeMatch:true,preview}),/not qualified/);
+  }
+  assert.deepEqual(h.state().writes,[]);
 });

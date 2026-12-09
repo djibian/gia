@@ -11,7 +11,8 @@ function service(
   maxWriteRecords = 100,
   writeBatchRecords = 2,
   maxSchemaItems = 10,
-  overrides: Record<string, unknown> = {}
+  overrides: Record<string, unknown> = {},
+  nativeLookupQualified = true
 ) {
   const observed: unknown[] = [];
   const client = {
@@ -75,6 +76,7 @@ function service(
       maxReadRecords,
       maxWriteRecords,
       writeBatchRecords,
+      nativeLookupQualified,
       maxSchemaItems
     }),
     observed
@@ -1289,4 +1291,16 @@ test("conditional dispatcher preserves scalar values without coercion",async()=>
   for(const bad of [{Flag:1},{Amount:NaN},{Amount:-0},{Amount:null},{Amount:["d",0]}])
     await assert.rejects(h.grist.updateConditionallyReconciledScalars("doc","Items",[{id:7,expected,fields:bad}]));
   assert.equal(calls.length,1);
+});
+
+test("unqualified native lookup cannot dispatch create-only or no-add requests",async()=>{
+  let dispatches=0;
+  const h=service(1000,100,2,20,{
+    createMissingKeyedRecords:async()=>{dispatches++;return {};},
+    applyUserActions:async()=>{dispatches++;return {};}
+  },false);
+  await assert.rejects(h.grist.createMissingKeyedRecords("doc","Items","Name",[{fields:{Name:"A"}}]),/not qualified/);
+  await assert.rejects(h.grist.updateConditionallyReconciledScalars("doc","Items",[
+    {id:7,expected:{Name:"A"},fields:{Name:"B"}}]),/not qualified/);
+  assert.equal(dispatches,0);
 });

@@ -78,6 +78,7 @@ const contextFactory = new GristContextFactory(
     maxReadRecords: config.maxReadRecords,
     maxWriteRecords: config.maxWriteRecords,
     writeBatchRecords: config.writeBatchRecords,
+    nativeLookupQualified: config.nativeLookupQualified,
     maxSchemaItems: config.maxSchemaItems
   }
 );

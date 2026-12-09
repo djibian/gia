@@ -52,6 +52,7 @@ interface PublicDocumentSettings {
 }
 
 export interface GristServiceOptions {
+  nativeLookupQualified?: boolean;
   maxReadRecords: number;
   maxWriteRecords: number;
   writeBatchRecords: number;
@@ -441,6 +442,10 @@ export class GristService {
     private readonly accessPolicy: AccessPolicy,
     private readonly options: GristServiceOptions
   ) {}
+
+  get nativeLookupQualified():boolean {
+    return this.options.nativeLookupQualified===true;
+  }
 
   get maxReadRecords(): number {
     return this.options.maxReadRecords;
@@ -1299,6 +1304,7 @@ export class GristService {
   async createMissingKeyedRecords(
     documentIdOrUrl:string,tableId:string,keyColumnId:SeedKey,records:NewGristRecord[]
   ):Promise<unknown> {
+    if(!this.nativeLookupQualified)throw Error("Native lookup is not qualified for this deployment.");
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertWriteCount(records.length);
     if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||records.length>this.options.writeBatchRecords||
@@ -1369,6 +1375,7 @@ export class GristService {
    * shapes, then correlate each native slot to its original requested row. */
   async updateConditionallyReconciledScalars(documentIdOrUrl:string,tableId:string,
     records:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[]):Promise<number[]> {
+    if(!this.nativeLookupQualified)throw Error("Native lookup is not qualified for this deployment.");
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertWriteCount(records.length);
     if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||records.length<1||records.length>16||

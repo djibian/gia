@@ -30,6 +30,7 @@ export type GristCredentialConfig =
 
 export interface Config {
   gristBaseUrl: string;
+  nativeLookupQualified: boolean;
   gristCredentials: GristCredentialConfig;
   allowedDocumentIds: readonly string[];
   allowedWorkspaceIds: readonly string[];
@@ -265,6 +266,9 @@ export function loadConfig(): Config {
 
   return {
     gristBaseUrl: normalizeBaseUrl(required("GRIST_BASE_URL")),
+    // Operator attestation of the exact deployed engine, not auto-detection.
+    // Unknown or refuted releases cannot authorize native lookup-based writes.
+    nativeLookupQualified: ["1.7.18","1.7.19","1.7.20"].includes(process.env.GRIST_NATIVE_LOOKUP_VERSION?.trim()??""),
     gristCredentials: parseGristCredentials(),
     allowedDocumentIds,
     allowedWorkspaceIds,

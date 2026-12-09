@@ -24,6 +24,7 @@ function withEnv(
 
 const BASE_ENV = {
   GRIST_BASE_URL: "https://grist.example.org",
+  GRIST_NATIVE_LOOKUP_VERSION: undefined,
   GRIST_CREDENTIAL_MODE: undefined,
   GRIST_API_KEY: "test-key",
   GRIST_PRINCIPAL_CREDENTIALS_FILE: undefined,
@@ -386,4 +387,11 @@ test("full-document download capability is opt-in and never a default static gra
     const capabilities = loadConfig().mcpCapabilities;
     assert.equal(capabilities.includes("doc:download"), true);
   });
+});
+
+test("native lookup qualification is fail-closed and accepts only exact evidenced releases",()=>{
+  for(const version of [undefined,"","1.7.16","1.7.17","1.7.21","latest","1.7.20-custom"])
+    withEnv({...BASE_ENV,GRIST_NATIVE_LOOKUP_VERSION:version},()=>assert.equal(loadConfig().nativeLookupQualified,false));
+  for(const version of ["1.7.18","1.7.19","1.7.20"])
+    withEnv({...BASE_ENV,GRIST_NATIVE_LOOKUP_VERSION:version},()=>assert.equal(loadConfig().nativeLookupQualified,true));
 });
