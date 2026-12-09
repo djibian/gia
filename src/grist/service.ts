@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { createOnlyRecordsSupported } from "./recordEnsure.js";
-import { nativeTextMatchSupported } from "./recordReconcile.js";
+import { nativeTextMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1365,32 +1365,49 @@ export class GristService {
     };
   }
 
-  /** One fixed no-add native match on row ID and all observed selected Text cells.
-   * Strict nested acknowledgement distinguishes matched from skipped. */
-  async updateConditionallyReconciledText(documentIdOrUrl:string,tableId:string,
-    recordId:number,expected:Record<string,unknown>,changes:Record<string,unknown>):Promise<boolean> {
+  /** One bounded no-add native bundle. Group only identical guard and patch
+   * shapes, then correlate each native slot to its original requested row. */
+  async updateConditionallyReconciledTexts(documentIdOrUrl:string,tableId:string,
+    records:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[]):Promise<number[]> {
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
-    this.assertWriteCount(1);
-    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!Number.isSafeInteger(recordId)||recordId<1||
-      this.options.writeBatchRecords<1||
-      !nativeTextMatchSupported(expected,{...expected,...changes})||
-      Object.keys(changes).length===0||Object.entries(changes).some(([key,value])=>
-        !Object.hasOwn(expected,key)||expected[key]===value))
-      throw Error("Invalid native conditional Text update.");
-    const response=jsonRecord(await this.client.applyUserActions(documentId,[
-      ["BulkAddOrUpdateRecord",tableId,
-        {id:[recordId],...Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,[value]]))},
-        Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,[value]])),
-        {add:false,update:true,on_many:"none"}]
-    ]));
+    this.assertWriteCount(records.length);
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||records.length<1||records.length>16||
+      records.length>this.options.writeBatchRecords||
+      new Set(records.map(row=>row.id)).size!==records.length||
+      new Set(records.flatMap(row=>Object.keys(row.expected))).size>MAX_RECONCILIATION_COLUMNS)
+      throw Error("Invalid or oversized native conditional Text update.");
+    const groups=new Map<string,typeof records>();
+    for(const {id,expected,fields} of records){
+      if(!Number.isSafeInteger(id)||id<1||!nativeTextMatchSupported(expected,{...expected,...fields})||
+        Object.keys(fields).length===0||Object.entries(fields).some(([key,value])=>
+          !Object.hasOwn(expected,key)||expected[key]===value))
+        throw Error("Invalid native conditional Text update.");
+      const key=JSON.stringify([Object.keys(expected).sort(),Object.keys(fields).sort()]);
+      const group=groups.get(key)??[];
+      group.push({id,expected,fields});
+      groups.set(key,group);
+    }
+    const batches=[...groups.values()];
+    const actions=batches.map(rows=>[
+      "BulkAddOrUpdateRecord",tableId,
+      {id:rows.map(row=>row.id),...Object.fromEntries(Object.keys(rows[0]!.expected).map(key=>
+        [key,rows.map(row=>row.expected[key])]))},
+      Object.fromEntries(Object.keys(rows[0]!.fields).map(key=>[key,rows.map(row=>row.fields[key])])),
+      {add:false,update:true,on_many:"none"}
+    ]);
+    const response=jsonRecord(await this.client.applyUserActions(documentId,actions));
     const values=response?.retValues;
-    const ack=Array.isArray(values)&&values.length===1?jsonRecord(values[0]):undefined;
-    const matched=isDeepStrictEqual(ack?.recordIds,[[recordId]]);
-    if(!(matched||isDeepStrictEqual(ack?.recordIds,[[]]))||
-      !isDeepStrictEqual(ack?.addRecordIds,[])||
-      !isDeepStrictEqual(ack?.updateRecordIds,matched?[[recordId]]:[]))
-      throw new GristTransportError("Native conditional update acknowledgement is incomplete.","UNCERTAIN");
-    return matched;
+    const invalid=()=>new GristTransportError("Native conditional update acknowledgement is incomplete.","UNCERTAIN");
+    if(!Array.isArray(values)||values.length!==batches.length)throw invalid();
+    const matched=new Set<number>();
+    for(const [index,rows] of batches.entries()){
+      const ack=jsonRecord(values[index]),slots=ack?.recordIds;
+      if(!Array.isArray(slots)||slots.length!==rows.length||!isDeepStrictEqual(ack?.addRecordIds,[])||
+        !rows.every((row,i)=>isDeepStrictEqual(slots[i],[row.id])||isDeepStrictEqual(slots[i],[]))||
+        !isDeepStrictEqual(ack?.updateRecordIds,slots.filter(slot=>slot.length===1)))throw invalid();
+      rows.forEach((row,i)=>{if(slots[i].length===1)matched.add(row.id);});
+    }
+    return records.filter(row=>matched.has(row.id)).map(row=>row.id);
   }
 
   /** One fixed native delete request; null is the native acknowledgement,

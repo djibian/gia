@@ -240,6 +240,36 @@ uncertainty retains native batch evidence with attemptedRecordIds identifying
 the dispatched subset, never the already-desired rows.
 No automatic retry, extra authority, CAS or guarantee of dependent effects.
 
+Optional `requireNativeMatch:true` on `reconcile_records` generalizes the same
+native conditional mechanism to all selected rows (1–8 stored Text fields
+per row, 32-column union, existing 2–16 row and deployment bounds). The entire
+request must fit one configured native write batch, even if some rows are
+already desired. Every dispatched row uses its full freshly observed selected
+Text conjunction including already-desired fields, with only pending cells
+written. Identical guard and changed-field sets share one fixed no-add native
+action in a single bundle; different sets are not padded. Fully desired rows
+are not dispatched. Strict per-action and per-slot native acknowledgement
+is correlated back to original request order. All requested selected cells
+must be uniquely visible and typed on readback under unchanged stable schema
+and renewed Owner/unrestricted policy, or the whole attempted subset remains
+uncertain (attemptedRecordIds, no native slot disclosure). Success requires
+every dispatched slot matched and all requested fields observed desired,
+adding nativeMatch:"matched" (or "not_dispatched" for a full no-op) to the
+unchanged batch success shape.
+Corroborated incomplete results are errors with operation:"reconcile_records",
+postconditionVerified:false, retryWholeOperation:false and request-ordered
+acknowledgedRecordIds (native matched), skippedRecordIds (native skipped),
+verifiedRecordIds (only matched rows with exact desired readback),
+unverifiedRecordIds (non-skipped requested rows whose desired readback differs,
+including no-op rows), and notDispatchedRecordIds (initially desired rows).
+All dispatched slots skipped yields record_match_conflict/NOT_APPLIED;
+mixed matched/skipped yields partial_write/PARTIALLY_APPLIED; all matched
+with unverified desired state yields write_verification_failed/APPLIED.
+These states describe native acknowledged effects, not a batch CAS or proof
+of causal row identity. A skipped row is never counted as verified application,
+even if another writer produced the desired state. No raw values, fallback,
+arbitrary lookup, schema/policy atomicity or automatic replay.
+
 Both reconciliation actions accept optional `preview:true`. This uses the
 same current-credential reads, validation, write grant, Owner proof, freshness
 checks, applicable native policy and deployment bounds as execution. On success

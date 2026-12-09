@@ -10,7 +10,7 @@ import {
   UncertainWriteError
 } from "../grist/service.js";
 import { UiWriteVerificationError } from "../grist/uiActionsAdapter.js";
-import { RecordReconciliationVerificationError, NativeRecordMatchConflictError } from "../grist/recordReconcile.js";
+import { RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError } from "../grist/recordReconcile.js";
 
 export type McpErrorCode =
   | "partial_write"
@@ -75,6 +75,17 @@ export function errorResult(error: unknown) {
       remainingBatches: error.remainingBatches,
       remainingItems: error.remainingItems,
       retryWholeOperation: false
+    };
+  } else if (error instanceof NativeRecordBatchMatchError) {
+    const matched=error.acknowledgedRecordIds.length>0,skipped=error.skippedRecordIds.length>0;
+    body = {
+      code:!matched?"record_match_conflict":skipped?"partial_write":"write_verification_failed",
+      error:"Native conditional batch did not fully reconcile",operation:"reconcile_records",
+      effectState:!matched?"NOT_APPLIED":skipped?"PARTIALLY_APPLIED":"APPLIED",
+      acknowledgedRecordIds:error.acknowledgedRecordIds,skippedRecordIds:error.skippedRecordIds,
+      verifiedRecordIds:error.verifiedRecordIds,unverifiedRecordIds:error.unverifiedRecordIds,
+      notDispatchedRecordIds:error.notDispatchedRecordIds,
+      postconditionVerified:false,retryWholeOperation:false
     };
   } else if (error instanceof NativeRecordMatchConflictError) {
     body = {

@@ -13,7 +13,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   unexpected?:boolean;cell?:unknown;formula?:boolean;trigger?:boolean;summary?:boolean;
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
-  nativeMatch?:"matched"|"skipped";nativePostRead?:"missing"|"censored"|"malformed"|"duplicate"|"error"|"null";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
+  nativeMatch?:"matched"|"skipped";nativeBatchSkip?:number[];nativeBatchUnverified?:number[];nativePostRead?:"missing"|"censored"|"malformed"|"duplicate"|"error"|"null";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
   secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0,policyReads=0;
@@ -66,12 +66,19 @@ function harness(options:Options={}){
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
-    updateConditionallyReconciledText:async(_id:string,_table:string,recordId:number,old:Record<string,unknown>,desired:Record<string,unknown>)=>{
-      writes.push([recordId,old,desired]);
+    updateConditionallyReconciledTexts:async(_id:string,_table:string,rows:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[])=>{
+      writes.push(rows.length===1?[rows[0]!.id,rows[0]!.expected,rows[0]!.fields]:rows);
       if(options.dispatch==="uncertain")throw new GristTransportError("Response lost","UNCERTAIN");
-      if(options.nativeMatch==="skipped"){cells.Name="concurrent";return false;}
-      if(options.drift!=="postValues")cells={...cells,...desired};
-      return true;
+      if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
+      const matched:number[]=[];
+      for(const row of rows){
+        const skip=options.nativeMatch==="skipped"||options.nativeBatchSkip?.includes(row.id);
+        const change=skip?{Name:"concurrent"}:options.drift==="postValues"||options.nativeBatchUnverified?.includes(row.id)?{}:row.fields;
+        if(row.id===7)cells={...cells,...change};
+        else if(row.id===9)second={...second,...change};
+        if(!skip)matched.push(row.id);
+      }
+      return matched;
     },
     deleteReconciledRecords:async(_id:string,_table:string,ids:number[])=>{
       writes.push(ids);
@@ -224,7 +231,7 @@ test("whole batch planning refuses conflicts and deployment bounds, preserves he
 
 test("preview shares the differential plan and returns only pending IDs without dispatch",async()=>{
   const h=harness({batch:true,secondCell:4,batchLimit:1});
-  const preview=()=>h.service.reconcileRecords("doc","Items",batchRows,true);
+  const preview=()=>h.service.reconcileRecords("doc","Items",batchRows,{preview:true});
   assert.deepEqual(await preview(),{documentId:"doc",tableId:"Items",preview:true,recordIds:[9,7],
     pendingChanges:[{recordId:7,columnIds:["Qty"]}]});
   assert.deepEqual(h.state().writes,[]);
@@ -237,7 +244,7 @@ test("preview refuses the same authority, value, identity and write limits",asyn
   for(const options of [{batchLimit:1},{secondCell:99},{secondCell:["C"]},{grantDenied:true},
     {ownerDenied:true},{drift:"values"},{drift:"column"}] as Options[]){
     const h=harness({batch:true,...options});
-    await assert.rejects(h.service.reconcileRecords("doc","Items",batchRows,true));
+    await assert.rejects(h.service.reconcileRecords("doc","Items",batchRows,{preview:true}));
     assert.deepEqual(h.state().writes,[]);
   }
   for(const policy of ["restricted","preDrift",undefined] as const){
@@ -532,4 +539,78 @@ test("native Text conjunction guards already-desired fields without rewriting th
     {Name:"A",Untouched:"sentinel"},{Name:"B",Untouched:"sentinel"},{requireNativeMatch:true}),
     error=>JSON.parse(errorResult(error).content[0]!.text).effectState==="NOT_APPLIED");
   assert.deepEqual(skipped.state().writes,[[7,{Name:"A",Untouched:"sentinel"},{Name:"B"}]]);
+});
+
+test("conditional batch shares sparse guards, preview, verified replay and policy",async()=>{
+  const rows=[
+    {recordId:9,expected:{Name:"B",Untouched:"old"},fields:{Name:"C",Untouched:"other"}},
+    {recordId:7,expected:{Untouched:"sentinel"},fields:{Untouched:"new"}}
+  ];
+  const h=harness({batch:true});
+  const run=(preview=false)=>h.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true,preview});
+  assert.deepEqual(await run(true),{documentId:"doc",tableId:"Items",preview:true,recordIds:[9,7],
+    pendingChanges:[{recordId:9,columnIds:["Name"]},{recordId:7,columnIds:["Untouched"]}]});
+  assert.deepEqual(h.state().writes,[]);
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",changed:true,nativeMatch:"matched",
+    recordIds:[9,7],updatedRecordIds:[9,7],persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:9,expected:{Name:"B",Untouched:"other"},fields:{Name:"C"}},
+    {id:7,expected:{Untouched:"sentinel"},fields:{Untouched:"new"}}]]);
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",changed:false,nativeMatch:"not_dispatched",
+    recordIds:[9,7],updatedRecordIds:[],persistedRecordsVerified:true});
+  for(const options of [{policy:"restricted"},{policy:"preDrift"},{ownerDenied:true},{batchLimit:1}] as Options[]){
+    const q=harness({batch:true,...options});
+    await assert.rejects(q.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true}));
+    assert.deepEqual(q.state().writes,[]);
+  }
+});
+
+test("conditional batch preserves exact mixed slots, acknowledgement and readback boundaries",async()=>{
+  const rows=[
+    {recordId:9,expected:{Name:"B"},fields:{Name:"C"}},
+    {recordId:7,expected:{Name:"A"},fields:{Name:"D"}}
+  ];
+  const cases=[
+    {options:{nativeBatchSkip:[7]},code:"partial_write",state:"PARTIALLY_APPLIED",ack:[9],skip:[7],verified:[9],unverified:[]},
+    {options:{nativeBatchSkip:[7],nativeBatchUnverified:[9]},code:"partial_write",state:"PARTIALLY_APPLIED",ack:[9],skip:[7],verified:[],unverified:[9]},
+    {options:{nativeBatchSkip:[7,9]},code:"record_match_conflict",state:"NOT_APPLIED",ack:[],skip:[9,7],verified:[],unverified:[]},
+    {options:{nativeBatchUnverified:[9]},code:"write_verification_failed",state:"APPLIED",ack:[9,7],skip:[],verified:[7],unverified:[9]}
+  ];
+  for(const c of cases){
+    const h=harness({batch:true,...c.options});
+    await assert.rejects(h.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true}),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.deepEqual(body,{code:c.code,error:"Native conditional batch did not fully reconcile",
+        operation:"reconcile_records",effectState:c.state,acknowledgedRecordIds:c.ack,skippedRecordIds:c.skip,
+        verifiedRecordIds:c.verified,unverifiedRecordIds:c.unverified,notDispatchedRecordIds:[],
+        postconditionVerified:false,retryWholeOperation:false});
+      return true;
+    });
+  }
+  for(const options of [{policy:"postDrift"},{drift:"postSchema"},{dispatch:"uncertain"},{nativePostRead:"censored"}] as Options[]){
+    const h=harness({batch:true,nativeBatchSkip:[7],...options});
+    await assert.rejects(h.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true}),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,"uncertain_write");
+      assert.deepEqual(body.attemptedRecordIds,[9,7]);
+      assert.equal(body.uncertainItems,2);
+      assert.equal(body.acknowledgedRecordIds,undefined);
+      assert.equal(body.skippedRecordIds,undefined);
+      return true;
+    });
+  }
+  const h=harness({batch:true,nativeBatchSkip:[9]});
+  await assert.rejects(h.service.reconcileRecords("doc","Items",[rows[0]!,
+    {recordId:7,expected:{Name:"A"},fields:{Name:"A"}}],{requireNativeMatch:true}),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.deepEqual(body.skippedRecordIds,[9]);
+    assert.deepEqual(body.notDispatchedRecordIds,[7]);
+    return body.effectState==="NOT_APPLIED";
+  });
+  const uncertain=harness({batch:true,policy:"postDrift"});
+  await assert.rejects(uncertain.service.reconcileRecords("doc","Items",[rows[0]!,
+    {recordId:7,expected:{Name:"A"},fields:{Name:"A"}}],{requireNativeMatch:true}),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.deepEqual(body.attemptedRecordIds,[9]);
+    return body.uncertainItems===1;
+  });
 });

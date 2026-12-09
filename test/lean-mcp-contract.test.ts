@@ -1366,9 +1366,16 @@ test("native conditional matching is explicit and bounded to a Text conjunction"
     {...request,expected:oversized,fields:oversized},
     {...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:2}},
     {...request,expected:{sort_by:"A"},fields:{sort_by:"B"}},
-    {action:"reconcile_records",documentId:"doc",tableId:"Items",records:[
-      {recordId:7,expected:{Name:"A"},fields:{Name:"B"}},{recordId:8,expected:{Name:"C"},fields:{Name:"D"}}],
-      requireNativeMatch:true}])
+    {...request,expected:{order_by:"A"},fields:{order_by:"B"}}])
+    assert.equal(schema.safeParse(invalid).success,false);
+  const batch={action:"reconcile_records",documentId:"doc",tableId:"Items",requireNativeMatch:true,records:[
+    {recordId:7,expected:{Name:"A"},fields:{Name:"B"}},{recordId:8,expected:{Name:"C",Other:"x"},fields:{Name:"D",Other:"x"}}]};
+  assert.deepEqual(schema.parse(batch),batch);
+  assert.deepEqual(schema.parse({...batch,preview:true}),{...batch,preview:true});
+  for(const invalid of [{...batch,requireNativeMatch:false},{...batch,records:[batch.records[0]]},
+    {...batch,records:[batch.records[0],{recordId:8,expected:{Qty:1},fields:{Qty:2}}]},
+    {...batch,records:[batch.records[0],{recordId:8,expected:oversized,fields:oversized}]},
+    {...batch,records:[batch.records[0],{recordId:8,expected:{self:"a"},fields:{self:"b"}}]}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
 

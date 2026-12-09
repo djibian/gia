@@ -55,6 +55,16 @@ export class NativeRecordMatchConflictError extends Error {
   }
 }
 
+/** Corroborated native batch slots, distinct from verified desired readback. */
+export class NativeRecordBatchMatchError extends Error {
+  constructor(public readonly acknowledgedRecordIds:number[],public readonly skippedRecordIds:number[],
+    public readonly verifiedRecordIds:number[],public readonly unverifiedRecordIds:number[],
+    public readonly notDispatchedRecordIds:number[]) {
+    super("Native conditional batch did not fully reconcile; inspect before retrying.");
+    this.name="NativeRecordBatchMatchError";
+  }
+}
+
 function choiceList(value:unknown):value is string[] {
   // DocApiUtils.applyQueryParameters -> reencodeAsTypedCellValue maps
   // a stored null ChoiceList to ["L"]. Use that exact typed REST encoding

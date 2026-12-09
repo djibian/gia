@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, nativeTextMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError, nativeTextMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2690,8 +2690,8 @@ export class AuthorizedGristService {
   }
 
   async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[],
-    preview=false):Promise<unknown> {
-    return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records,{preview});
+    options:{requireNativeMatch?:boolean;preview?:boolean}={}):Promise<unknown> {
+    return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records,options);
   }
 
   async deleteVerifiedRecords(documentIdOrUrl:string,tableId:string,records:RecordExpectation[]):Promise<unknown> {
@@ -2712,7 +2712,7 @@ export class AuthorizedGristService {
       validateRecordReconciliation(row.recordId,row.expected,row.fields)))].sort();
     if(keys.length>MAX_RECONCILIATION_COLUMNS)
       throw Error("Record reconciliation exceeds the 32-column union bound.");
-    if(requireNativeMatch&&(!single||!nativeTextMatchSupported(records[0]!.expected,records[0]!.fields)))
+    if(requireNativeMatch&&!records.every(row=>nativeTextMatchSupported(row.expected,row.fields)))
       throw Error("Native conditional matching requires 1–8 selected Text fields.");
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
@@ -2762,12 +2762,15 @@ export class AuthorizedGristService {
         : {recordIds:ids,updatedRecordIds:patches.map(row=>row.id),persistedRecordsVerified:true})});
       if(!changed)return result();
       // One fixed native bundle; never pad or rewrite already-desired fields.
-      let matched=true;
-      const uncertainNativeMatch=(cause:unknown)=>new UncertainWriteError(operation,0,0,1,1,0,0,[],cause,undefined,ids);
+      let matchedIds:number[]=[];
+      const uncertainNativeMatch=(cause:unknown)=>new UncertainWriteError(operation,0,0,1,writeIds.length,0,0,[],cause,undefined,writeIds);
       try {
         if(deletion)await this.inner.deleteReconciledRecords(id,tableId,ids);
-        else if(requireNativeMatch)matched=await this.inner.updateConditionallyReconciledText(id,tableId,ids[0]!,
-          values[0]!,patches[0]!.fields);
+        else if(requireNativeMatch){
+          const observedById=new Map(records.map((row,index)=>[row.recordId,values[index]!]));
+          matchedIds=await this.inner.updateConditionallyReconciledTexts(id,tableId,
+            patches.map(row=>({...row,expected:observedById.get(row.id)!})));
+        }
         else await this.inner.updateReconciledRecords(id,tableId,patches);
       } catch(error) {
         if(requireNativeMatch&&isUncertainGristEffect(error))throw uncertainNativeMatch(error);
@@ -2787,9 +2790,20 @@ export class AuthorizedGristService {
             throw Error("Native reconciliation schema changed.");
           await assertOwnerPolicy();
         } catch { throw uncertainNativeMatch(undefined); }
-        if(!matched)throw new NativeRecordMatchConflictError(ids[0]!);
-        if(!isDeepStrictEqual(observed,records.map(row=>row.fields)))
-          throw new RecordReconciliationVerificationError(operation,writeIds);
+        const matchedSet=new Set(matchedIds),writeSet=new Set(writeIds);
+        const skippedIds=writeIds.filter(rowId=>!matchedSet.has(rowId));
+        const skippedSet=new Set(skippedIds);
+        const unverifiedIds=records.filter((row,index)=>!skippedSet.has(row.recordId)&&
+          !isDeepStrictEqual(observed[index],row.fields)).map(row=>row.recordId);
+        if(single){
+          if(skippedIds.length)throw new NativeRecordMatchConflictError(ids[0]!);
+          if(unverifiedIds.length)throw new RecordReconciliationVerificationError(operation,writeIds);
+        }else if(skippedIds.length||unverifiedIds.length){
+          const unverifiedSet=new Set(unverifiedIds);
+          throw new NativeRecordBatchMatchError(matchedIds,skippedIds,
+            matchedIds.filter(rowId=>!unverifiedSet.has(rowId)),unverifiedIds,
+            ids.filter(rowId=>!writeSet.has(rowId)));
+        }
         return result();
       }
       try {
