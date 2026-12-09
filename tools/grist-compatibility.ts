@@ -962,16 +962,20 @@ async function run(): Promise<void> {
       const columns=()=>gristApi(gristBaseUrl,apiKey,path.replace(/\/records$/,"/columns"));
       const action=(ids:number[],old:string[],desired:string[])=>["BulkAddOrUpdateRecord",table,
         {id:ids,Value:old},{Value:desired},{add:false,update:true,on_many:"none"}];
-      const run=async(ids:number[],old:string[],desired:string[])=>{
-        const native=await apply([action(ids,old,desired)]) as {retValues:unknown[]};
-        assert(Array.isArray(native.retValues)&&native.retValues.length===1,"native_text_match_ack");
-        const ack=native.retValues[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:number[][]};
-        assert(Array.isArray(ack?.recordIds)&&ack.recordIds.length===ids.length&&
-          ack.recordIds.every((slot,i)=>Array.isArray(slot)&&(slot.length===0||slot.length===1&&slot[0]===ids[i]))&&
-          isDeepStrictEqual(ack.addRecordIds,[])&&
-          isDeepStrictEqual(ack.updateRecordIds,ack.recordIds.filter(slot=>slot.length===1)),"native_text_match_slots");
-        return ack.recordIds;
+      const runActions=async(entries:{ids:number[];action:unknown[]}[])=>{
+        const native=await apply(entries.map(entry=>entry.action)) as {retValues:unknown[]};
+        assert(Array.isArray(native.retValues)&&native.retValues.length===entries.length,"native_text_match_ack");
+        return entries.map(({ids},index)=>{
+          const ack=native.retValues[index] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:number[][]};
+          assert(Array.isArray(ack?.recordIds)&&ack.recordIds.length===ids.length&&
+            ack.recordIds.every((slot,i)=>Array.isArray(slot)&&(slot.length===0||slot.length===1&&slot[0]===ids[i]))&&
+            isDeepStrictEqual(ack.addRecordIds,[])&&
+            isDeepStrictEqual(ack.updateRecordIds,ack.recordIds.filter(slot=>slot.length===1)),"native_text_match_slots");
+          return ack.recordIds;
+        });
       };
+      const run=async(ids:number[],old:string[],desired:string[])=>
+        (await runActions([{ids,action:action(ids,old,desired)}]))[0]!;
       const request=(recordId:number,old:string,desired:string)=>({action:"reconcile_record",documentId:matchDoc,
         tableId:table,recordId,expected:{Value:old},fields:{Value:desired},requireNativeMatch:true});
       const keys=["A","a"," A","A ","é","e\u0301","001","1","true",""," "],ids=keys.map((_k,i)=>i+1);
@@ -1018,21 +1022,41 @@ async function run(): Promise<void> {
         const desired=await read();
         await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"restored","different"));
         assert(isDeepStrictEqual(await read(),desired),"native_text_match_mcp_conflict_preservation");
+        // Mixed matching must retain explicit request-slot identity, including a
+        // skipped middle slot and non-sorted matched row IDs. No row is added.
+        assert(isDeepStrictEqual(await run([3,1,2],[next[2]!,"wrong",next[1]!],
+          ["batch-3","must-not-write","batch-2"]),[[3],[],[2]])&&
+          isDeepStrictEqual(await read(),desired.map(row=>row.id===2||row.id===3?
+            {...row,fields:{...row.fields,Value:"batch-"+row.id}}:row)),
+          "native_text_match_mixed_slots");
+        await apply([["BulkUpdateRecord",table,[2,3],{Value:[next[1]!,next[2]!]}]]);
+        assert(isDeepStrictEqual(await read(),desired),"native_text_match_mixed_restore");
+
+        // One native request can contain different guard/changed-field shapes.
+        // Observe match, skip, match and exact untouched values across actions.
+        const mixedBundle=await runActions([
+          {ids:[1],action:action([1],["done"],["bundle-1"])},
+          {ids:[2],action:["BulkAddOrUpdateRecord",table,{id:[2],Value:[next[1]!],Untouched:["wrong"]},
+            {Value:["must-not-write"]},{add:false,update:true,on_many:"none"}]},
+          {ids:[3],action:["BulkAddOrUpdateRecord",table,{id:[3],Value:[next[2]!],Untouched:["sentinel-2"]},
+            {Untouched:["bundle-3"]},{add:false,update:true,on_many:"none"}]}
+        ]);
+        assert(isDeepStrictEqual(mixedBundle,[[[1]],[[]],[[3]]])&&
+          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"bundle-1"}}:
+            row.id===3?{...row,fields:{...row.fields,Untouched:"bundle-3"}}:row))&&
+          isDeepStrictEqual(await columns(),schema),"native_text_match_heterogeneous_bundle");
+        await apply([["UpdateRecord",table,1,{Value:"done"}],["UpdateRecord",table,3,{Untouched:"sentinel-2"}]]);
+        assert(isDeepStrictEqual(await read(),desired),"native_text_match_bundle_restore");
+
         // Row 1 was seeded at zero-based index 0. Check the baseline before testing the guard.
         assert(desired.find(row=>row.id===1)?.fields.Untouched==="sentinel-0","native_text_conjunction_baseline");
         // A guard that is already desired must still be a native condition.
         const conjunctive=async(required:Record<string,string>,patch:Record<string,string>)=>{
-          const response=await apply([["BulkAddOrUpdateRecord",table,
+          const [slots]=await runActions([{ids:[1],action:["BulkAddOrUpdateRecord",table,
             {id:[1],...Object.fromEntries(Object.entries(required).map(([key,value])=>[key,[value]]))},
             Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,[value]])),
-            {add:false,update:true,on_many:"none"}]]) as {retValues:unknown[]};
-          const ack=response.retValues[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:unknown};
-          assert(response.retValues.length===1&&
-            (isDeepStrictEqual(ack.recordIds,[[1]])||isDeepStrictEqual(ack.recordIds,[[]]))&&
-            isDeepStrictEqual(ack.addRecordIds,[])&&
-            isDeepStrictEqual(ack.updateRecordIds,ack.recordIds.filter(slot=>slot.length===1)),
-            "native_text_conjunction_ack");
-          return ack.recordIds[0]!.length===1;
+            {add:false,update:true,on_many:"none"}]}]);
+          return slots![0]!.length===1;
         };
         assert(!await conjunctive({Value:"done",Untouched:"wrong"},{Value:"must-not-write"})&&
           !await conjunctive({Value:"wrong",Untouched:"sentinel-0"},{Value:"must-not-write"})&&
@@ -1080,7 +1104,7 @@ async function run(): Promise<void> {
           assert(denied===403&&isDeepStrictEqual(await read(),replacement),"native_text_match_viewer_refusal");
         }finally{await access(null);}
         assert(isDeepStrictEqual(await columns(),schema),"native_text_match_schema_preservation");
-        console.log("native conditional Text reconciliation: exact match, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
+        console.log("native conditional Text reconciliation: exact match, mixed slots, heterogeneous bundle, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
       }finally{await apply([["RemoveTable",table]]);}
     }
 
