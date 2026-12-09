@@ -1385,3 +1385,19 @@ test("native access matrix is bounded, explicit, read-only and independently dis
   }
   assert.equal(tool.options.annotations?.readOnlyHint,true);
 });
+
+
+test("ordinary formula matrix dispatch is explicit and bounded", async()=>{
+  const calls: unknown[]=[];
+  const registration=capture({inspectColumnFormulas:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=registration.options.inputSchema!;
+  const input={action:"column_formulas",documentId:"doc-1",tableId:"Items",columnIds:["Other","Total"],
+    includeDependencies:true,recordIds:[1,2]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items",["Other","Total"],true,[1,2]]]);
+  for (const invalid of [{...input,columnIds:[]},{...input,columnIds:["Total","Total"]},
+    {...input,columnIds:["gristHelper_Secret"]},{...input,columnIds:["manualSort"]},
+    {...input,columnIds:Array.from({length:9},(_,i)=>"C"+i)},
+    {...input,recordIds:[1,1]},{...input,columnId:"Total"}]) assert.throws(()=>schema.parse(invalid));
+});

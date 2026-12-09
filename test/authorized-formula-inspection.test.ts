@@ -18,7 +18,11 @@ function harness(owner = true, allowed = true, drift = false) {
     listColumns:async(id:string,table:string,options:unknown)=>{
       assert.equal(id,"doc-1");assert.equal(table,"Items");assert.deepEqual(options,{hidden:false});
       calls.push("columns");reads++;
-      return {columns:[{id:"Total",fields:{colRef:1,type:"Numeric",isFormula:true,formula:drift&&reads>1?"2":"1"}}]};
+      return {columns:[
+        {id:"Total",fields:{colRef:1,type:"Numeric",isFormula:true,formula:drift&&reads>1?"2":"1"}},
+        {id:"Other",fields:{colRef:2,type:"Text",isFormula:true,formula:"$Base"}},
+        {id:"Base",fields:{colRef:3,type:"Text",isFormula:false,formula:""}}
+      ]};
     },
     queryRecords:async(id:string,table:string,options:unknown)=>{
       assert.equal(id,"doc-1");assert.equal(table,"Items");
@@ -67,4 +71,37 @@ test("formula replacement detects stale metadata before any mutation",async()=>{
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
   await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","Total","2"),/changed before replacement/);
   assert.equal(writes,0);
+});
+
+
+test("formula matrix shares Owner proof, schema and one native read, preserving classification order", async()=>{
+  const {service,calls}=harness();
+  const actual=await service.inspectColumnFormulas("doc-1","Items",["Other","Base","Total"],false,[1,2]);
+  assert.deepEqual(actual,{documentId:"doc-1",tableId:"Items",columns:[
+    {columnId:"Other",status:"observed",formulaKind:"calculated",formula:"$Base"},
+    {columnId:"Base",status:"observed",formulaKind:"data",formula:""},
+    {columnId:"Total",status:"observed",formulaKind:"calculated",formula:"1"}],
+    calculation:{channel:"native_rest_api",identity:"current_grist_credential",
+      triggerEventQualified:false,recordIds:[1,2],columnIds:["Other","Total"],status:"observed",
+      rows:[{recordId:1,observation:"returned",results:["non_boolean","error"]},
+        {recordId:2,observation:"not_returned"}]}});
+  assert.deepEqual(calls,["doc:read","owner","columns","rows","columns"]);
+  assert(!JSON.stringify(actual).includes("private"));
+  const stale=harness(true,true,true);
+  const result=await stale.service.inspectColumnFormulas("doc-1","Items",["Total","Other"],false,[1,2]);
+  assert.equal(result.calculation?.status,"unknown");
+  const noFormula=harness();
+  const unsupported=await noFormula.service.inspectColumnFormulas("doc-1","Items",["Base"],false,[1,2]);
+  assert.equal(unsupported.calculation?.status,"unsupported");
+  assert.deepEqual(unsupported.calculation?.columnIds,[]);
+  assert.deepEqual(noFormula.calls,["doc:read","owner","columns"]);
+  const denied=harness(false);
+  await assert.rejects(()=>denied.service.inspectColumnFormulas("doc-1","Items",["Other","Total"]),/owner required/);
+  assert.deepEqual(denied.calls,["doc:read","owner"]);
+  for (const ids of [[],["Total","Total"],["manualSort"],["Missing"],
+    Array.from({length:9},(_,i)=>"C"+i)]) {
+    const invalid=harness();
+    await assert.rejects(()=>invalid.service.inspectColumnFormulas("doc-1","Items",ids,false,[1,2]));
+    assert(!invalid.calls.includes("rows"));
+  }
 });

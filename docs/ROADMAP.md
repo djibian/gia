@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize ordinary formula inspection and native calculation qualification to a
-bounded explicit set of up to eight public columns of one table. Reuse the
-existing Owner-gated snapshot, lexical inspection and native typed calculation
-classifier, with one shared row read and metadata recheck. Keep single-column
-compatibility, distinguish unqualified columns and return no cell values. Add
-focused contract, authorization and native regressions; absorb this selection
-when implemented.
+No selected unfinished work.
 
 ## Deferred work
 

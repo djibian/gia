@@ -1173,6 +1173,22 @@ forced recalculation via document-wide actions, ownership conversion, a
 legacy AI-assistance evaluation channel or a local simulator. Use native
 record operations with separately authorized test inputs for event qualification.
 
+The additive `grist_inspect(action="column_formulas", documentId, tableId,
+columnIds, includeDependencies?, recordIds?)` generalizes the same
+Owner-gated observation to 1–8 distinct explicit public column IDs in a
+single complete native schema snapshot. All selected IDs must be present
+in that visible schema. The result contains `documentId, tableId, columns`
+with the same per-column structural observations in request order. When
+recordIds are provided, one shared native typed row read and one schema
+recheck qualify the eligible observed calculated/trigger columns;
+`calculation.columnIds` is the ordered subset represented by each row's
+results array. Data, protected and incomplete columns remain in columns
+but are excluded from calculation; an empty eligible subset yields
+unsupported with no row read. Shared status and row identities have the
+same semantics as the single-column observation, which retains its exact
+legacy result shape. No raw cell values, trigger-event proof or transaction
+snapshot is implied.
+
 For reconstructing conditional formatting, use
 `grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?, recordIds?)`.
 A stable column ID selects its native column styles; omitting both selectors
