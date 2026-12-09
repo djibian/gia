@@ -1,4 +1,5 @@
 import { readOwnerFormShareKey } from "./formShareLookup.js";
+import { seedKeyColumns, type SeedKey } from "./recordEnsure.js";
 
 export interface NewGristRecord {
   fields: Record<string, unknown>;
@@ -401,12 +402,13 @@ export class GristClient {
   }
 
   async createMissingKeyedRecords(
-    documentIdOrUrl:string,tableId:string,keyColumnId:string,records:NewGristRecord[]
+    documentIdOrUrl:string,tableId:string,keyColumnId:SeedKey,records:NewGristRecord[]
   ):Promise<unknown> {
     const documentId=this.normalizeDocumentId(documentIdOrUrl);
+    const keyColumns=seedKeyColumns(keyColumnId);
     const entries=records.map(({fields})=>({
-      require:{[keyColumnId]:fields[keyColumnId]},
-      fields:Object.fromEntries(Object.entries(fields).filter(([id])=>id!==keyColumnId))
+      require:Object.fromEntries(keyColumns.map(id=>[id,fields[id]])),
+      fields:Object.fromEntries(Object.entries(fields).filter(([id])=>!keyColumns.includes(id)))
     }));
     return this.request(
       `/api/docs/${encodeURIComponent(documentId)}/tables/${encodeURIComponent(tableId)}/records?noupdate=true&onmany=none`,

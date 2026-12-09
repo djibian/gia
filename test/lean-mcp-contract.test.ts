@@ -1434,3 +1434,22 @@ test("formula-set replacement is an explicit bounded schema action",async()=>{
     Array.from({length:9},(_,i)=>({columnId:"C"+i,formula:"1"}))])
     assert.throws(()=>schema.parse({...input,replacements}));
 });
+
+test("keyed actions accept exactly one explicit bounded key selector",async()=>{
+  const calls:unknown[]=[];
+  const tool=capture({ensureRecord:async(...args:unknown[])=>{calls.push(args);return {};},
+    ensureRecords:async(...args:unknown[])=>{calls.push(args);return {};}}).find(entry=>entry.name==="grist_add_records")!;
+  const schema=tool.options.inputSchema!;
+  const request={action:"ensure_record",documentId:"doc",tableId:"Items",record:{fields:{Name:"A",GroupCode:"X"}}};
+  await tool.callback(schema.parse({...request,keyColumnId:"Name"}));
+  await tool.callback(schema.parse({...request,keyColumnIds:["Name","GroupCode"]}));
+  assert.deepEqual(calls,[["doc","Items","Name",request.record],["doc","Items",["Name","GroupCode"],request.record]]);
+  for(const invalid of [request,{...request,keyColumnId:"Name",keyColumnIds:["Name","GroupCode"]},
+    {...request,keyColumnIds:["Name"]},{...request,keyColumnIds:["Name","Name"]},
+    {...request,keyColumnIds:["Name","sort_by"]},{...request,keyColumnIds:["A","B","C","D","E"]}])
+    assert.throws(()=>schema.parse(invalid));
+  const batch={action:"ensure_records",documentId:"doc",tableId:"Items",keyColumnIds:["Name","GroupCode"],
+    records:[request.record,{fields:{Name:"A",GroupCode:"Y"}}]};
+  await tool.callback(schema.parse(batch));
+  assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records]);
+});

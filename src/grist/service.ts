@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
-import { createOnlyRecordsSupported } from "./recordEnsure.js";
+import { createOnlyRecordsSupported, type SeedKey } from "./recordEnsure.js";
 import { nativeScalarMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
@@ -1297,7 +1297,7 @@ export class GristService {
   /** Fixed create-only route, called after Owner and stable schema preflight.
    * Do not change the legacy POST batch semantics for nonqualified plans. */
   async createMissingKeyedRecords(
-    documentIdOrUrl:string,tableId:string,keyColumnId:string,records:NewGristRecord[]
+    documentIdOrUrl:string,tableId:string,keyColumnId:SeedKey,records:NewGristRecord[]
   ):Promise<unknown> {
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertWriteCount(records.length);

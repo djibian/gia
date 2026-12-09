@@ -9,11 +9,12 @@ import { GristApiError, GristTransportError } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-type Row = { id: number; fields: { Name: string; Qty: number } };
-type RowSeed = { fields: { Name: string; Qty: number } };
+type Row = { id: number; fields: { Name: string; Qty: number; GroupCode?:string } };
+type RowSeed = { fields: { Name: string; Qty: number; GroupCode?:string } };
 
 function harness(options: {
   initial?: Row[];
+  composite?:boolean;
   createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift"|"hiddenSkip";
   policy?: "restricted"|"drift"|"recoveryDrift";
   ownerDenied?: boolean;
@@ -39,7 +40,8 @@ function harness(options: {
   const operations: string[] = [];
   const columns = [
     { id: "Name", fields: { colRef:11,type: "Text", isFormula: false, formula:"" } },
-    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false, formula:"" } }
+    { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false, formula:"" } },
+    ...(options.composite?[{id:"GroupCode",fields:{colRef:14,type:"Text",isFormula:false,formula:""}}]:[])
   ];
   const service = {
     maxReadRecords: options.maxReadRecords ?? 100,
@@ -67,19 +69,25 @@ function harness(options: {
       return {tables:[{id:"Stages",fields:{tableRef,...(options.createOnly?{summarySourceTable:0,onDemand:false}:{})},columns:currentColumns}]};
     },
     queryRecords: async (_id: string, _table: string, query: {
-      filter: { Name: string[] }; limit: number
+      filter: { Name: string[];GroupCode?:string[] }; limit: number;cellFormat?:string
     }) => {
       reads++;
       if(options.preflightChange==="rows"&&reads===2)
         rows.push({id:99,fields:{Name:"A",Qty:1}});
-      assert.equal(query.limit, options.single ? 2 : 2*(options.requestedCount??2)+1);
+      assert.equal(query.limit, options.composite||options.single ? 2 : 2*(options.requestedCount??2)+1);
+      if(options.composite){
+        assert.equal(query.filter.Name.length,1);
+        assert.equal(query.filter.GroupCode?.length,1);
+        assert.equal(query.cellFormat,"typed");
+      }
       return { records: rows.filter(row =>
-        query.filter.Name.includes(row.fields.Name)).map(row => ({
+        query.filter.Name.includes(row.fields.Name)&&(!query.filter.GroupCode||
+          query.filter.GroupCode.includes(row.fields.GroupCode??""))).map(row => ({
         id: row.id, fields: { ...row.fields }
       })) };
     },
-    createMissingKeyedRecords:async(_id:string,_table:string,key:string,records:RowSeed[])=>{
-      assert.equal(key,"Name");
+    createMissingKeyedRecords:async(_id:string,_table:string,key:string|string[],records:RowSeed[])=>{
+      assert.deepEqual(key,options.composite?["Name","GroupCode"]:"Name");
       assert.ok(options.createOnly);
       writes++;
       const recordIds=records.map((item,index)=>{
@@ -506,4 +514,43 @@ test("create-only recovery rechecks policy after observation, including lost dis
       return true;
     });
   }
+});
+
+test("composite seeds reuse exact tuple reads and acknowledgement, never Cartesian candidates or fallback",async()=>{
+  const key=["Name","GroupCode"],records=[
+    {fields:{Name:"A",GroupCode:"X",Qty:1}},
+    {fields:{Name:"A",GroupCode:"Y",Qty:2}}
+  ];
+  const h=harness({composite:true,createOnly:"mixed",initial:[{id:11,fields:{Name:"A",GroupCode:"Z",Qty:99}}]});
+  const run=()=>h.service.ensureRecords("doc","Stages",key,records);
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Stages",recordIds:[100,101],
+    createdIndices:[1],persistedRecordsVerified:true,changed:true});
+  assert.equal(h.state().reads,6);
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Stages",recordIds:[100,101],
+    createdIndices:[],persistedRecordsVerified:true,changed:false});
+  assert.equal(h.state().writes,1);
+  assert.equal(h.state().rows.find(row=>row.id===11)?.fields.Qty,99);
+  for(const options of [{policy:"restricted" as const},{policy:"drift" as const},
+    {initial:[{id:10,fields:records[0]!.fields},{id:11,fields:records[0]!.fields}]},
+    {initial:[{id:10,fields:{...records[0]!.fields,Qty:7}}]},
+    {maxReadRecords:4},{preflightChange:"colRef" as const}]){
+    const q=harness({composite:true,createOnly:"mixed",...options});
+    await assert.rejects(q.service.ensureRecords("doc","Stages",key,records));
+    assert.equal(q.state().writes,0);
+  }
+  const q=harness({composite:true,createOnly:"mixed"});
+  await assert.rejects(q.service.ensureRecords("doc","Stages",key,[records[0]!,records[0]!]));
+  await assert.rejects(q.service.ensureRecords("doc","Stages",key,[records[0]!,{fields:{Name:"B",Qty:2}}]));
+  assert.equal(q.state().writes,0);
+});
+test("composite uncertain acknowledgement retains observations without causal attribution",async()=>{
+  const records=[{fields:{Name:"A",GroupCode:"X",Qty:1}},{fields:{Name:"A",GroupCode:"Y",Qty:2}}];
+  const h=harness({composite:true,createOnly:"uncertain"});
+  await assert.rejects(h.service.ensureRecords("doc","Stages",["Name","GroupCode"],records),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.equal(body.code,"uncertain_write");
+    assert.equal(body.completedItems,0);
+    assert.deepEqual(body.recoveryObservations,[{requestIndex:0,recordId:100},{requestIndex:1,recordId:101}]);
+    return true;
+  });
 });

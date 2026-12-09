@@ -1,4 +1,5 @@
 import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH, nativeScalarMatchSupported } from "../grist/recordReconcile.js";
+import { compositeSeedKeySupported } from "../grist/recordEnsure.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -117,6 +118,12 @@ const documentIdSchema = z.string().trim().min(1);
 const tableIdSchema = z.string().trim().min(1);
 const columnIdSchema = z.string().trim().min(1);
 const positiveIdSchema = z.number().int().positive();
+const seedKeyShape={
+  keyColumnId:columnIdSchema.optional(),
+  keyColumnIds:z.array(columnIdSchema).min(2).max(4).refine(compositeSeedKeySupported).optional()
+};
+const oneSeedKey=(input:{keyColumnId?:string|undefined;keyColumnIds?:string[]|undefined})=>
+  (input.keyColumnId!==undefined)!==(input.keyColumnIds!==undefined);
 const nativeRecordPairsSchema=z.array(z.object({sourceRecordId:positiveIdSchema,targetRecordId:positiveIdSchema}).strict())
   .min(1).max(8).refine(pairs=>new Set(pairs.map(p=>p.sourceRecordId+":"+p.targetRecordId)).size===pairs.length)
   .meta({id:"GiaRecordPairs"});
@@ -1139,17 +1146,17 @@ export function registerLeanTools(
           action: z.literal("ensure_record"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
-          keyColumnId: columnIdSchema,
+          ...seedKeyShape,
           record: newRecordSchema
-        }).strict(),
+        }).strict().refine(oneSeedKey,"Select exactly one keyColumnId or keyColumnIds."),
         z.object({
           action: z.literal("ensure_records"),
           documentId: documentIdSchema,
           tableId: tableIdSchema,
-          keyColumnId: columnIdSchema,
+          ...seedKeyShape,
           records: boundedArray(newRecordSchema, Math.min(16, limits.maxWriteRecords))
             .min(2)
-        }).strict()
+        }).strict().refine(oneSeedKey,"Select exactly one keyColumnId or keyColumnIds.")
       ]))
     },
     async (input) => {
@@ -1157,11 +1164,11 @@ export function registerLeanTools(
         if ("action" in input) {
           if (input.action === "ensure_records") {
             return textResult(await grist.ensureRecords(
-              input.documentId, input.tableId, input.keyColumnId, input.records
+              input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.records
             ));
           }
           return textResult(await grist.ensureRecord(
-            input.documentId, input.tableId, input.keyColumnId, input.record
+            input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.record
           ));
         }
         return textResult(await grist.createRecords(

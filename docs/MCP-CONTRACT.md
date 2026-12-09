@@ -315,7 +315,7 @@ Ordinary delete behavior is unchanged.
 The bounded `grist_add_records(action="ensure_record")` reconciles **one**
 explicit keyed record on a caller-authorized document. A fresh native Owner
 check prevents partially visible row sets from silently duplicating data.
-The key must be an existing non-formula `Text` column with a nonempty
+The default `keyColumnId` selects an existing non-formula `Text` column with a nonempty
 at-most-128-character string value supplied in `record.fields`. At most 32
 explicit writable fields are accepted. Gia queries up to two native records
 for that key and rejects duplicates, conflicting field values, malformed
@@ -337,7 +337,7 @@ fields with exact scalar values, Gia uses fixed native create-only PUT
 (`noupdate=true&onmany=none`). The native key is a lookup criterion, not a
 generic caller-provided upsert. Keys self, sort_by and order_by, nonqualified
 metadata/values, differing field sets or multi-batch plans retain the legacy
-POST path and its race limitations, as do restricted or unknown policies.
+POST path and its race limitations for single-key requests, as do restricted or unknown policies.
 Gia rechecks unrestricted policy after dispatch and recovery and withholds
 native lookup outcome evidence unless corroborated by unique matching visible
 readback under unchanged schema. An uncorroborated skip is reported conservatively
@@ -348,6 +348,29 @@ outcome instead of a false success. This is useful for synthetic application
 seeding and safe sequential restarts, **not** a Grist uniqueness constraint,
 atomic compare-and-swap or general safe concurrent upsert. A failed or uncertain
 write must be explicitly reconciled before repetition. No new MCP tool.
+
+Both keyed actions alternatively accept `keyColumnIds` (exactly 2–4 distinct
+nonreserved public column IDs), mutually exclusive with `keyColumnId`.
+Each component must be a plain stored Text column with a nonblank exact string
+of at most 128 characters; each requested tuple must be distinct. No trimming,
+normalization or concatenation of the values. The entire composite request,
+including already-present rows, must fit a single configured native create-only
+batch of homogeneous qualified scalar fields (Text, Bool, signed 32-bit Int,
+finite Numeric), on an ordinary unlocked table in a verified unrestricted
+bootstrap document. Composite requests have no legacy POST fallback, including
+when policy or metadata cannot be verified. Owner and unrestricted policy are
+checked before exact reads and again before dispatch or no-op; post-write
+and recovery evidence requires renewed Owner and unrestricted policy.
+Each read phase performs one bounded native typed read per exact tuple with
+a conjunctive singleton filter for each component and limit two. Duplicate,
+malformed, conflicting or cross-tuple reused identities fail closed. Independent
+IN filters are not a paired tuple query; no Cartesian candidate search or
+unbounded scan is used. At most 16 tuples and the existing total read capacity
+requirement (2 for one row, 2n+1 for a batch) apply. The fixed create-only PUT
+places every component in the native require map and only remaining fields
+in the payload. Shared no-op, creation, acknowledgement and recovery envelopes
+are unchanged. No global unique index, transaction across reads or atomic
+policy/schema assertion is introduced.
 
 `grist_add_records(action="ensure_records")` reconciles 2–16 distinct Text-keyed rows
 on one existing table in a single bounded request. The Owner-gated, complete

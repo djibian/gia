@@ -96,3 +96,20 @@ test("native create-only is selected only for ordinary one-batch homogeneous pla
     assert.equal(useNativeCreateOnly(renamed,key,[{fields:{[key]:"A",Qty:1}}],2),false);
   }
 });
+
+test("composite key qualification preserves exact tuple identity without delimiter collisions",()=>{
+  const ordinary={...table,fields:{tableRef:4,summarySourceTable:0,onDemand:false},
+    columns:[...columns,{id:"GroupCode",fields:{colRef:14,type:"Text",isFormula:false}}]
+      .map(c=>({...c,fields:{...c.fields,formula:""}}))};
+  const key=["Name","GroupCode"];
+  const rows=[{fields:{Name:"a|b",GroupCode:"c",Qty:1}},{fields:{Name:"a",GroupCode:"b|c",Qty:2}}];
+  assert.equal(useNativeCreateOnly(ordinary,key,rows,2),true);
+  assert.deepEqual(readKeyedRecordSchema({tables:[ordinary]},"Items",key,rows),ordinary);
+  assert.equal(useNativeCreateOnly(ordinary,key,[rows[0]!,rows[0]!],2),false);
+  assert.equal(useNativeCreateOnly(ordinary,["Name","Name"],rows,2),false);
+  assert.equal(useNativeCreateOnly(ordinary,["Name","sort_by"],rows,2),false);
+  assert.equal(useNativeCreateOnly(ordinary,key,[{fields:{Name:"a",GroupCode:" ",Qty:1}}],2),false);
+  assert.equal(useNativeCreateOnly(ordinary,key,[{fields:{Name:"a",GroupCode:"b",Qty:2147483648}}],2),false);
+  assert.equal(useNativeCreateOnly(ordinary,key,rows,1),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[ordinary]},"Items",["Name","Qty"],rows),/Text/);
+});

@@ -869,6 +869,8 @@ async function run(): Promise<void> {
 
     // Native create-only matching regression; disposable synthetic document.
     {
+      const documentId=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Native Key Seeds"}),"native_key_seed_doc"),"create_document");
       const table="Compat_CreateOnly";
       const root="/api/docs/"+encodeURIComponent(documentId);
       const path=root+"/tables/"+table+"/records";
@@ -1016,6 +1018,27 @@ async function run(): Promise<void> {
             raceRows.some(row=>row.id===l[0]![0]&&row.fields.Name==="race"&&row.fields.GroupCode==="L"&&row.fields.Qty===20)&&
             raceRows.some(row=>row.id===r[1]![0]&&row.fields.Name==="other"&&row.fields.GroupCode==="shared"&&row.fields.Qty===32),
             "native_tuple_concurrent_overlap");
+          const compositeRequest={action:"ensure_records",documentId,tableId:tupleTable,
+            keyColumnIds:["Name","GroupCode"],records:[
+              {fields:{Name:"MCP",GroupCode:"X",Qty:40}},{fields:{Name:"MCP",GroupCode:"Y",Qty:41}}
+            ]};
+          const compositeCreated=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp");
+          const mcpRows=await tupleRead();
+          assert(compositeCreated.changed===true&&compositeCreated.persistedRecordsVerified===true&&
+            isDeepStrictEqual(compositeCreated.createdIndices,[0,1])&&mcpRows.length===raceRows.length+2&&
+            raceRows.every(row=>mcpRows.some(item=>isDeepStrictEqual(item,row)))&&
+            compositeRequest.records.every((record,index)=>mcpRows.some(row=>
+              row.id===(compositeCreated.recordIds as number[])[index]&&
+              Object.entries(record.fields).every(([key,value])=>row.fields[key]===value))),"native_tuple_mcp_verified");
+          const replayMcp=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp_replay");
+          assert(replayMcp.changed===false&&isDeepStrictEqual(replayMcp.recordIds,compositeCreated.recordIds)&&
+            isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_replay");
+          const one=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{action:"ensure_record",documentId,
+            tableId:tupleTable,keyColumnIds:["Name","GroupCode"],record:compositeRequest.records[0]}),"native_tuple_mcp_single");
+          assert(one.changed===false&&one.recordId===(compositeCreated.recordIds as number[])[0],"native_tuple_mcp_single");
+          await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...compositeRequest,records:[
+            {fields:{Name:"MCP",GroupCode:"X",Qty:999}},{fields:{Name:"MCP",GroupCode:"Z",Qty:42}}]});
+          assert(isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_conflict_preservation");
           await gristApi(gristBaseUrl,apiKey,tuplePath,{method:"POST",body:JSON.stringify({
             records:[{fields:{Name:"A",GroupCode:"X",Qty:88}}]})});
           const duplicates=await exact("A","X"),beforeDuplicate=await tupleRead();
@@ -1023,6 +1046,9 @@ async function run(): Promise<void> {
           assert(duplicates.length===2&&new Set(duplicates.map(row=>row.id)).size===2&&
             skipped[0]!.length===0&&isDeepStrictEqual(await tupleRead(),beforeDuplicate),
             "native_tuple_duplicate_existing");
+          await callToolExpectError(bridgeBaseUrl,"grist_add_records",{action:"ensure_record",documentId,
+            tableId:tupleTable,keyColumnIds:["Name","GroupCode"],record:{fields:{Name:"A",GroupCode:"X",Qty:1}}});
+          assert(isDeepStrictEqual(await tupleRead(),beforeDuplicate),"native_tuple_mcp_duplicate_refusal");
           await access("viewers");
           try{
             const before=await tupleRead();
@@ -1030,6 +1056,19 @@ async function run(): Promise<void> {
               method:"PUT",body:JSON.stringify({records:[tupleSeed("viewer","forbidden",1)]})});
             assert(denied===403&&isDeepStrictEqual(await tupleRead(),before),"native_tuple_viewer_refusal");
           }finally{await access(null);}
+          // A direct viewer grant is not the native ACL/share metadata gate.
+          // Exercise a real restricted application policy separately.
+          const policy=await apply([["AddRecord","_grist_ACLResources",-1,{tableId:tupleTable,colIds:"*"}],
+            ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER",permissionsText:"-R"}]]) as {retValues:number[]};
+          const [resourceId,ruleId]=policy.retValues;
+          assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_tuple_policy_ids");
+          try{
+            const before=await tupleRead();
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",compositeRequest);
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...compositeRequest,records:[
+              {fields:{Name:"Restricted",GroupCode:"X",Qty:1}},{fields:{Name:"Restricted",GroupCode:"Y",Qty:2}}]});
+            assert(isDeepStrictEqual(await tupleRead(),before),"native_tuple_mcp_restricted_policy");
+          }finally{await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);}
           assert(isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,tuplePath.replace(/\/records$/,"/columns")),schema),
             "native_tuple_schema_preservation");
           console.log("native composite-key evidence: exact tuple reads, cross-product limit, create-only slots, race, duplicates and viewer refusal PASS");
