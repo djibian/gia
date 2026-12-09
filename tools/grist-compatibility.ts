@@ -1164,6 +1164,13 @@ async function run(): Promise<void> {
           {recordId:2,expected:{Qty:5,Name:"Control"},fields:{Qty:6,Name:"Control"}},
           {recordId:1,expected:{Qty:21,Name:"B"},fields:{Qty:22,Name:"B"}}
         ]};
+      const previewBatch={...scalarBatch,preview:true};
+      const scalarPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",previewBatch),
+        "native_reconcile_records_preview");
+      assert(isDeepStrictEqual(scalarPreview,{documentId,tableId:scalarTable,preview:true,recordIds:[2,1],
+        pendingChanges:[{recordId:2,columnIds:["Qty"]},{recordId:1,columnIds:["Qty"]}]}),
+        "native_reconcile_records_preview_plan");
+      assert(isDeepStrictEqual(await readScalars(),scalarAfter),"native_reconcile_records_preview_wrote");
       const scalarBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),
         "native_reconcile_records") as {changed:boolean;persistedRecordsVerified:boolean;recordIds:number[];updatedRecordIds:number[]};
       assert(scalarBatchResult.changed&&scalarBatchResult.persistedRecordsVerified&&
@@ -1176,6 +1183,10 @@ async function run(): Promise<void> {
         "native_reconcile_records_replay");
       assert(scalarBatchReplay.changed===false&&isDeepStrictEqual(scalarBatchReplay.updatedRecordIds,[]),
         "native_reconcile_records_noop");
+      const appliedPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",previewBatch),
+        "native_reconcile_records_applied_preview");
+      assert(isDeepStrictEqual(appliedPreview,{documentId,tableId:scalarTable,preview:true,recordIds:[2,1],
+        pendingChanges:[]}),"native_reconcile_records_applied_preview_plan");
       const heteroBatch={...scalarBatch,records:[
         {recordId:2,expected:{Qty:6,Name:"Control"},fields:{Qty:7,Name:"Control"}},
         {recordId:1,expected:{Qty:22,Name:"B"},fields:{Qty:22,Name:"C"}}

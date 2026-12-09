@@ -221,6 +221,35 @@ test("whole batch planning refuses conflicts and deployment bounds, preserves he
   assert.equal(h.state().writes.length,1);
 });
 
+test("preview shares the differential plan and returns only pending IDs without dispatch",async()=>{
+  const h=harness({batch:true,secondCell:4,batchLimit:1});
+  const preview=()=>h.service.reconcileRecords("doc","Items",batchRows,true);
+  assert.deepEqual(await preview(),{documentId:"doc",tableId:"Items",preview:true,recordIds:[9,7],
+    pendingChanges:[{recordId:7,columnIds:["Qty"]}]});
+  assert.deepEqual(h.state().writes,[]);
+  assert.deepEqual((await runBatch(h) as {updatedRecordIds:number[]}).updatedRecordIds,[7]);
+  assert.deepEqual((await preview() as {pendingChanges:unknown[]}).pendingChanges,[]);
+  assert.equal(h.state().writes.length,1);
+});
+
+test("preview refuses the same authority, value, identity and write limits",async()=>{
+  for(const options of [{batchLimit:1},{secondCell:99},{secondCell:["C"]},{grantDenied:true},
+    {ownerDenied:true},{drift:"values"},{drift:"column"}] as Options[]){
+    const h=harness({batch:true,...options});
+    await assert.rejects(h.service.reconcileRecords("doc","Items",batchRows,true));
+    assert.deepEqual(h.state().writes,[]);
+  }
+  for(const policy of ["restricted","preDrift",undefined] as const){
+    const h=harness({policy});
+    const preview=h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},
+      {requireNativeMatch:true,preview:true});
+    if(policy)await assert.rejects(preview,/unrestricted/);
+    else assert.deepEqual(await preview,{documentId:"doc",tableId:"Items",preview:true,
+      recordIds:[7],pendingChanges:[{recordId:7,columnIds:["Name"]}]});
+    assert.deepEqual(h.state().writes,[]);
+  }
+});
+
 test("batch acknowledgement is not proof of verified postconditions; uncertainty retains native count",async()=>{
   const h=harness({batch:true,drift:"postValues"});
   await assert.rejects(runBatch(h),error=>{
@@ -423,7 +452,7 @@ test("verified deletion distinguishes native acknowledgement from uncertain disp
 
 test("explicit native Text match shares reconciliation and does not fall back",async()=>{
   const h=harness();
-  const match=()=>h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true);
+  const match=()=>h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},{requireNativeMatch:true});
   assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
     persistedRecordVerified:true,nativeMatch:"matched"});
   assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
@@ -435,20 +464,20 @@ test("explicit native Text match shares reconciliation and does not fall back",a
   for(const options of [{policy:"restricted"},{policy:"preDrift"},{ownerDenied:true},{grantDenied:true},
     {missing:true},{duplicate:true},{drift:"schema"}] as Options[]){
     const q=harness(options);
-    await assert.rejects(q.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true));
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},{requireNativeMatch:true}));
     assert.deepEqual(q.state().writes,[]);
   }
   const q=harness();
   for(const [expected,fields] of [[{Name:"A",Qty:1},{Name:"B",Qty:2}],
     [{Qty:1},{Qty:2}],[{self:"A"},{self:"B"}]] as [Record<string,unknown>,Record<string,unknown>][])
-    await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,fields,true));
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,fields,{requireNativeMatch:true}));
   assert.deepEqual(q.state().writes,[]);
 });
 
 test("native Text match preserves skipped, acknowledged-unverified and uncertain distinctions",async()=>{
   for(const options of [{nativeMatch:"skipped"},{dispatch:"uncertain"},{drift:"postValues"}] as Options[]){
     const h=harness(options);
-    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true),error=>{
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},{requireNativeMatch:true}),error=>{
       const body=JSON.parse(errorResult(error).content[0]!.text);
       const skipped=options.nativeMatch==="skipped";
       const uncertain=options.dispatch==="uncertain";
@@ -471,7 +500,7 @@ test("native Text match withholds both acknowledgement outcomes when visibility 
     const bodies:unknown[]=[];
     for(const nativeMatch of ["matched","skipped"] as const){
       const h=harness({...options,nativeMatch});
-      await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},true),error=>{
+      await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},{requireNativeMatch:true}),error=>{
         const body=JSON.parse(errorResult(error).content[0]!.text);
         assert.equal(body.code,"uncertain_write");
         assert.equal(body.effectState,"UNCERTAIN");
