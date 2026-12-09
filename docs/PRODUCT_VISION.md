@@ -135,7 +135,8 @@ the single bulk action underlying REST PATCH.
 The same typed record reconciliation can be previewed under the execution
 preconditions to identify pending rows and fields without exposing cell values
 or dispatching a native write.
-Explicit native conditional matching on 1–8 stored Text cells moves the
+Explicit native conditional matching on 1–8 plain stored Text, Choice, Bool,
+signed 32-bit Int or finite Numeric cells moves the
 conjunction of observed values and row ID into the native no-add update,
 including already-desired guards while writing only pending fields.
 It shares single-row and bounded multi-row reconciliation, grouping explicit

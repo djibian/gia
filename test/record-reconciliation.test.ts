@@ -14,7 +14,7 @@ type Options={ownerDenied?:boolean;grantDenied?:boolean;missing?:boolean;duplica
   drift?:"schema"|"column"|"duringRowRead"|"values"|"postSchema"|"postValues"|"postRead";
   dispatch?:"refusal"|"uncertain";batch?:boolean;batchLimit?:number;writeLimit?:number;
   nativeMatch?:"matched"|"skipped";nativeBatchSkip?:number[];nativeBatchUnverified?:number[];nativePostRead?:"missing"|"censored"|"malformed"|"duplicate"|"error"|"null";deleteMode?:"success"|"retained"|"malformed"|"reused";policy?:"restricted"|"preDrift"|"postDrift";
-  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
+  secondCell?:unknown;cellType?:"Choice"|"ChoiceList"|"Int"|"Bool"|"Numeric"|"Ref:Targets"|"RefList:Targets"|"Date"|"DateTime:Europe/Paris"|"DateTime:UTC"|"DateTime:Asia/Kolkata"; reverseCol?:number; targetDrift?:boolean};
 function harness(options:Options={}){
   let reads=0,schemaReads=0,ownerProofs=0,policyReads=0;
   const removed=new Set<number>();
@@ -66,7 +66,7 @@ function harness(options:Options={}){
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
-    updateConditionallyReconciledTexts:async(_id:string,_table:string,rows:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[])=>{
+    updateConditionallyReconciledScalars:async(_id:string,_table:string,rows:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[])=>{
       writes.push(rows.length===1?[rows[0]!.id,rows[0]!.expected,rows[0]!.fields]:rows);
       if(options.dispatch==="uncertain")throw new GristTransportError("Response lost","UNCERTAIN");
       if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
@@ -476,8 +476,8 @@ test("explicit native Text match shares reconciliation and does not fall back",a
     assert.deepEqual(q.state().writes,[]);
   }
   const q=harness();
-  for(const [expected,fields] of [[{Name:"A",Qty:1},{Name:"B",Qty:2}],
-    [{Qty:1},{Qty:2}],[{self:"A"},{self:"B"}]] as [Record<string,unknown>,Record<string,unknown>][])
+  for(const [expected,fields] of [[{Name:"A",Qty:1},{Name:"B",Qty:"2"}],
+    [{Qty:1},{Qty:2147483648}],[{self:"A"},{self:"B"}]] as [Record<string,unknown>,Record<string,unknown>][])
     await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,fields,{requireNativeMatch:true}));
   assert.deepEqual(q.state().writes,[]);
 });
@@ -612,5 +612,56 @@ test("conditional batch preserves exact mixed slots, acknowledgement and readbac
     const body=JSON.parse(errorResult(error).content[0]!.text);
     assert.deepEqual(body.attemptedRecordIds,[9]);
     return body.uncertainItems===1;
+  });
+});
+
+test("conditional matching admits qualified scalar domains, retaining exact native types",async()=>{
+  for(const {cellType,old,next} of [
+    {cellType:"Choice",old:"Ready",next:"Done"},
+    {cellType:"Bool",old:false,next:true},
+    {cellType:"Int",old:-2147483648,next:2147483647},
+    {cellType:"Numeric",old:1.25,next:-2.5}
+  ] as const){
+    const h=harness({cellType,cell:old});
+    const run=()=>h.service.reconcileRecord("doc","Items",7,
+      {Name:"A",Qty:old},{Name:"A",Qty:next},{requireNativeMatch:true});
+    assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
+      persistedRecordVerified:true,nativeMatch:"matched"});
+    assert.deepEqual(h.state().writes,[[7,{Name:"A",Qty:old},{Qty:next}]]);
+    assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",recordId:7,changed:false,
+      persistedRecordVerified:true,nativeMatch:"not_dispatched"});
+  }
+  for(const {cellType,old,next} of [
+    {cellType:"Int",old:2147483648,next:1},
+    {cellType:"Int",old:1,next:-2147483649},
+    {cellType:"Int",old:1,next:1.5},
+    {cellType:"Numeric",old:1,next:-0},
+    {cellType:"Bool",old:1,next:0},
+    {cellType:"Choice",old:"Ready",next:2},
+    {cellType:"Date",old:["d",0],next:["d",86400]},
+    {cellType:"ChoiceList",old:["L","A"],next:["L","B"]}
+  ] as const){
+    const h=harness({cellType,cell:old});
+    await assert.rejects(h.service.reconcileRecord("doc","Items",7,{Qty:old},{Qty:next},{requireNativeMatch:true}));
+    assert.deepEqual(h.state().writes,[]);
+  }
+});
+
+test("conditional scalar batch preserves mixed typed guards and uncertain disclosure",async()=>{
+  const rows=[{recordId:9,expected:{Name:"B",Qty:3},fields:{Name:"B",Qty:4}},
+    {recordId:7,expected:{Name:"A",Qty:1},fields:{Name:"D",Qty:1}}];
+  const h=harness({batch:true});
+  assert.deepEqual(await h.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true}),{
+    documentId:"doc",tableId:"Items",changed:true,nativeMatch:"matched",recordIds:[9,7],
+    updatedRecordIds:[9,7],persistedRecordsVerified:true});
+  assert.deepEqual(h.state().writes,[[{id:9,expected:{Name:"B",Qty:3},fields:{Qty:4}},
+    {id:7,expected:{Name:"A",Qty:1},fields:{Name:"D"}}]]);
+  const uncertain=harness({batch:true,policy:"postDrift",nativeBatchSkip:[7]});
+  await assert.rejects(uncertain.service.reconcileRecords("doc","Items",rows,{requireNativeMatch:true}),error=>{
+    const body=JSON.parse(errorResult(error).content[0]!.text);
+    assert.deepEqual(body.attemptedRecordIds,[9,7]);
+    assert.equal(body.acknowledgedRecordIds,undefined);
+    assert.equal(body.skippedRecordIds,undefined);
+    return body.code==="uncertain_write";
   });
 });

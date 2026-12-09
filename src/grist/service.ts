@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { createOnlyRecordsSupported } from "./recordEnsure.js";
-import { nativeTextMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
+import { nativeScalarMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1367,7 +1367,7 @@ export class GristService {
 
   /** One bounded no-add native bundle. Group only identical guard and patch
    * shapes, then correlate each native slot to its original requested row. */
-  async updateConditionallyReconciledTexts(documentIdOrUrl:string,tableId:string,
+  async updateConditionallyReconciledScalars(documentIdOrUrl:string,tableId:string,
     records:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[]):Promise<number[]> {
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertWriteCount(records.length);
@@ -1375,13 +1375,13 @@ export class GristService {
       records.length>this.options.writeBatchRecords||
       new Set(records.map(row=>row.id)).size!==records.length||
       new Set(records.flatMap(row=>Object.keys(row.expected))).size>MAX_RECONCILIATION_COLUMNS)
-      throw Error("Invalid or oversized native conditional Text update.");
+      throw Error("Invalid or oversized native conditional scalar update.");
     const groups=new Map<string,typeof records>();
     for(const {id,expected,fields} of records){
-      if(!Number.isSafeInteger(id)||id<1||!nativeTextMatchSupported(expected,{...expected,...fields})||
+      if(!Number.isSafeInteger(id)||id<1||!nativeScalarMatchSupported(expected,{...expected,...fields})||
         Object.keys(fields).length===0||Object.entries(fields).some(([key,value])=>
           !Object.hasOwn(expected,key)||expected[key]===value))
-        throw Error("Invalid native conditional Text update.");
+        throw Error("Invalid native conditional scalar update.");
       const key=JSON.stringify([Object.keys(expected).sort(),Object.keys(fields).sort()]);
       const group=groups.get(key)??[];
       group.push({id,expected,fields});

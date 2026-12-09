@@ -40,12 +40,17 @@ export class RecordReconciliationVerificationError extends Error {
   }
 }
 
-/** Bounded conjunction of native lookup keys; no arbitrary predicates. */
-export function nativeTextMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
+/** Qualified native scalar lookup domain; exact column types are checked
+ * against the visible schema, not inferred from the submitted values. */
+function nativeMatchScalar(value:unknown):boolean {
+  return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
+    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
+}
+export function nativeScalarMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
   const keys=Object.keys(fields);
   return keys.length>=1&&keys.length<=8&&Object.keys(expected).length===keys.length&&
     keys.every(key=>nativeLookupKeySupported(key)&&Object.hasOwn(expected,key)&&
-      [expected[key],fields[key]].every(value=>typeof value==="string"&&value.length<=4096));
+      typeof expected[key]===typeof fields[key]&&nativeMatchScalar(expected[key])&&nativeMatchScalar(fields[key]));
 }
 
 export class NativeRecordMatchConflictError extends Error {
@@ -91,7 +96,11 @@ function supportedValue(value:unknown):value is ReconciliationValue {
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
     choiceList(value)||referenceValue(value)||temporalValue(value)||value===null;
 }
-function matchesType(value:unknown,type:string):value is ReconciliationValue {
+function matchesType(value:unknown,type:string,nativeMatch=false):value is ReconciliationValue {
+  // Native Int lookup converts through float to signed 32-bit storage. Do not
+  // accept an out-of-domain typed observation even after acknowledgement.
+  if(nativeMatch&&(!nativeMatchScalar(value)||!["Text","Choice","Bool","Int","Numeric"].includes(type)||
+    (type==="Int"&&(typeof value!=="number"||value< -2147483648||value>2147483647))))return false;
   return supportedValue(value)&&(type==="Text"||type==="Choice"?typeof value==="string":
     type==="Bool"?typeof value==="boolean":
     type==="Int"?Number.isSafeInteger(value):
@@ -118,7 +127,7 @@ export function validateRecordReconciliation(recordId:number,expected:Record<str
 /** Stable visible endpoints only; no formulas, triggers, summaries, on-demand
  * tables or reciprocal references. Bind unpaired reference destination identity. */
 export function recordReconciliationSchema(response:unknown,tableId:string,keys:string[],
-  records:readonly RecordReconciliation[]):Schema {
+  records:readonly RecordReconciliation[],nativeMatch=false):Schema {
   const tables=readVisibleSchema(response);
   const table=tables.find(t=>t.id===tableId);
   if(!table||!PUBLIC_FORMULA_COLUMN_ID.test(table.id)||table.fields.summarySourceTable!==0||
@@ -129,7 +138,7 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
     const type=col?.fields.type;
     if(!col||col.fields.isFormula!==false||col.fields.formula!==""||
       typeof type!=="string"||!records.every(({expected,fields})=>!Object.hasOwn(fields,id)||
-        matchesType(expected[id],type)&&matchesType(fields[id],type)))
+        matchesType(expected[id],type,nativeMatch)&&matchesType(fields[id],type,nativeMatch)))
       throw Error("Record reconciliation requires plain writable supported columns with exact native types.");
     const targetId=/^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
     if(targetId!==undefined){
@@ -143,14 +152,14 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
   });
   return {tableRef:table.fields.tableRef,columns};
 }
-export function readReconciliationValues(response:unknown,records:readonly RecordReconciliation[],schema:Schema):Record<string,ReconciliationValue>[] {
+export function readReconciliationValues(response:unknown,records:readonly RecordReconciliation[],schema:Schema,nativeMatch=false):Record<string,ReconciliationValue>[] {
   const rows=selectNativeRows(response,records.map(record=>record.recordId));
   return records.map(({recordId,fields})=>{
     const row=rows?.get(recordId);
     if(!row)throw Error("Native reconciliation row is not uniquely visible.");
     return Object.fromEntries(schema.columns.filter(({id})=>Object.hasOwn(fields,id)).map(({id,type})=>{
       const value=row[id];
-      if(!Object.hasOwn(row,id)||!matchesType(value,type))
+      if(!Object.hasOwn(row,id)||!matchesType(value,type,nativeMatch))
         throw Error("Native reconciliation field is unavailable or not an exact supported value.");
       return [id,value];
     }));

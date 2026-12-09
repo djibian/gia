@@ -193,11 +193,17 @@ and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
 Optional `requireNativeMatch:true` on `reconcile_record` restricts the
-request to 1–8 selected stored Text columns (not Choice or formula/trigger),
-excluding native lookup keyword names self, sort_by and order_by. It additionally
+request to 1–8 selected plain stored Text, Choice, Bool, Int or Numeric
+columns, excluding native lookup keyword names self, sort_by and order_by.
+Expected, desired and observed values must have the exact supported native
+type: strings up to 4096 characters for Text/Choice, booleans for Bool,
+signed 32-bit integers for Int, finite numbers for Numeric. Negative-zero
+input/observation, null, lists, temporal/reference tags and formula/trigger
+columns are refused. Native numeric equality is not bitwise storage identity
+(e.g. signed zero is not distinguished by native lookup). It additionally
 requires verified unrestricted bootstrap ACL/share policy and fresh Owner checks.
 A changed plan uses one fixed native BulkAddOrUpdateRecord with row ID and the
-freshly observed exact Text of every selected field as a conjunction, including
+freshly observed supported scalar value of every selected field as a conjunction, including
 already-desired fields, add=false, update=true and on_many=none; only pending
 cells are written. This moves the decisive selected-value conditions into the
 native update rather than merely comparing before dispatch.
@@ -241,11 +247,11 @@ the dispatched subset, never the already-desired rows.
 No automatic retry, extra authority, CAS or guarantee of dependent effects.
 
 Optional `requireNativeMatch:true` on `reconcile_records` generalizes the same
-native conditional mechanism to all selected rows (1–8 stored Text fields
+native conditional mechanism to all selected rows (1–8 supported scalar fields
 per row, 32-column union, existing 2–16 row and deployment bounds). The entire
 request must fit one configured native write batch, even if some rows are
 already desired. Every dispatched row uses its full freshly observed selected
-Text conjunction including already-desired fields, with only pending cells
+scalar conjunction including already-desired fields, with only pending cells
 written. Identical guard and changed-field sets share one fixed no-add native
 action in a single bundle; different sets are not padded. Fully desired rows
 are not dispatched. Strict per-action and per-slot native acknowledgement
