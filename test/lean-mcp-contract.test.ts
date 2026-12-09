@@ -1367,3 +1367,21 @@ test("native conditional matching is explicit and bounded to one Text field",()=
       requireNativeMatch:true}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("native access matrix is bounded, explicit, read-only and independently discoverable", async () => {
+  const calls: unknown[] = [];
+  const tool = capture({observeRecordsAccess: async (...args: unknown[]) => {calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_query")!;
+  const request = {action:"observe_records_access",documentId:"doc-1",tableId:"Items",
+    recordIds:[7,9,8],columnIds:["Secret","Other"]};
+  const schema=tool.options.inputSchema!;
+  await tool.callback(schema.parse(request));
+  assert.deepEqual(calls,[["doc-1","Items",[7,9,8],["Secret","Other"]]]);
+  for (const invalid of [{...request,recordIds:[]},{...request,recordIds:[7,7]},
+    {...request,columnIds:["id"]},{...request,columnIds:["Other","Other"]},
+    {...request,recordId:7},{...request,columnIds:undefined},{...request,linkKeys:{}},
+    {...request,recordIds:Array.from({length:17},(_,i)=>i+1)}]) {
+    assert.throws(()=>schema.parse(invalid));
+  }
+  assert.equal(tool.options.annotations?.readOnlyHint,true);
+});

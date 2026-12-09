@@ -86,6 +86,21 @@ HTTP 403 applies to the request, not an individual row. The shared query
 reduces differences between separately executed observations but does not
 prove row existence, policy stability, or the cause of a missing row.
 
+The additive `grist_query(action="observe_records_access")` generalizes the same
+native observation to 1–16 distinct positive safe `recordIds` and 0–16 distinct
+public `columnIds` on one explicit public table and plain document ID. The
+configured read cap still applies. One native ID-filtered read with hidden
+columns disabled uses typed cells when columns are selected. The result has
+the same scope (documentId, tableId, operation, channel, identity,
+policyAttested:false), selected columnIds and request-ordered
+`rows:[{recordId,observation,fields:[{columnId,observation}]}]`. Field
+observations are in request order and use the existing field classifications;
+an empty selection produces empty fields arrays. Missing rows leave every
+selected field unknown. Unexpected or duplicate native row IDs invalidate the
+whole response; native HTTP 403 concerns the request, not individual rows.
+No raw values, identity override, policy snapshot, denial/existence inference
+or cross-channel evidence. The legacy single-target/control result is unchanged.
+
 `grist_add_structure(action="create_tables")` requires a nonempty `columns` array per new table, matching native Grist TablePost. Missing or empty arrays are refused before any native write; Gia does not invent application columns.
 
 The bounded `grist_add_ui(action="ensure_widget")` reconciles exactly one

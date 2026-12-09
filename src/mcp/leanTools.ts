@@ -1053,6 +1053,15 @@ export function registerLeanTools(
           columnId: z.string().regex(/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/).optional()
         }).strict(),
         z.object({
+          action: z.literal("observe_records_access"),
+          documentId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+          tableId: tableIdSchema,
+          recordIds: z.array(positiveIdSchema).min(1).max(16)
+            .refine(ids => new Set(ids).size === ids.length),
+          columnIds: z.array(z.string().regex(/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(16)
+            .refine(ids => new Set(ids).size === ids.length)
+        }).strict(),
+        z.object({
           documentId: documentIdSchema,
           tableId: tableIdSchema,
           filter: dictionarySchema(z.array(z.unknown())).optional(),
@@ -1074,6 +1083,9 @@ export function registerLeanTools(
     async (input) => {
       try {
         if ("action" in input) {
+          if (input.action === "observe_records_access") {
+            return textResult(await grist.observeRecordsAccess(input.documentId, input.tableId, input.recordIds, input.columnIds));
+          }
           return textResult(await grist.observeRecordAccess(input.documentId, input.tableId, input.recordId, input.columnId, input.controlRecordId));
         }
         const { documentId, tableId, filter, sort, limit, hidden, cellFormat, columnIds } = input;

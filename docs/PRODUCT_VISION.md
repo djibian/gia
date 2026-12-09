@@ -23,7 +23,9 @@ with opaque-neighbor preservation; and native qualification through current-
 credential read observations and explicitly authorized operations. General and
 special policy remain observational except for the fixed Owner schema guard.
 Native authorization and confidentiality require separately scoped evidence;
-structural coverage is not effective enforcement.
+structural coverage is not effective enforcement. Explicit bounded row/column
+access matrices share the single-target/control native read observation and
+classify selected fields without exposing values or inferring ACL causes.
 Native conditional styles expose independent ordered inspection of column,
 raw-row and widget-field owners, persisted common/local source, advisory
 formula dependencies, and bounded differential edits preserving opaque

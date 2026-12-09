@@ -128,6 +128,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    authorized native read with hidden columns disabled. It preserves censored
    markers and omitted fields, never infers hidden data or absence; malformed
    rows fail closed. Limit saturation is not a completeness or access claim.
+   Bounded access matrices reuse the same authorized native current-credential
+   observation as single-target/control reads, with explicit public IDs and no
+   raw values. Inconsistent native row identities invalidate the whole matrix;
+   missing rows and request-level refusal never prove ACL causes or existence.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
    supported safe shape and is distinct from stable mutation inputs.

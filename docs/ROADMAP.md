@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize native current-credential read qualification to a bounded explicit
-row/column access matrix on one ordinary public table. Share the existing
-single-target/control observation, preserve its request and response contract,
-and classify selected fields without returning cell values. One native read,
-no identity override, no policy or existence inference; qualify on the retained
-restricted-credential native fixture. Absorb this task when implemented.
+No selected unfinished work.
 
 ## Deferred work
 
