@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Qualify the effective scope of native Form unpublication in the retained
+synthetic public Form lifecycle. On the exact previously working public key,
+observe the Form endpoint, the synthetic table create endpoint and independent
+Owner readback while disabled. Preserve a distinct published control and check
+republishing via the same key. Keep runtime result semantics scoped to persisted
+intent and do not expose capability keys or model-facing anonymous writes.
 
 ## Deferred work
 
