@@ -7265,6 +7265,41 @@ async function run(): Promise<void> {
       assert(browserRows.records.filter(row => row.fields.Name === browserMarker).length === 1,
         "native_public_form_browser_response_not_persisted_once");
       console.log("native anonymous Form success redirect: browser navigation and persisted response PASS");
+
+      // Same public capability and endpoint as the positive test above.
+      // The other Form is published on a distinct page share of the same table.
+      const targetPreviewPath = publicPath + "/forms/" + target.widgetId;
+      const responsesPath = "/tables/Responses/records";
+      const unpublishTarget = {
+        action: "unpublish_form", documentId: publicDoc, ...target, confirmUnpublish: true
+      };
+      const disabled = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", unpublishTarget),
+        "native_public_form_disable");
+      assert(disabled.changed === true && disabled.persistedUnpublicationIntentVerified === true &&
+        disabled.nativePageSharePreserved === true, "native_public_form_disable_not_verified");
+      const disabledForm = await anon(targetPreviewPath);
+      await disabledForm.body?.cancel();
+      assert(disabledForm.status === 404, "native_disabled_form_endpoint_not_refused");
+      const disabledWrite = await anon(publicPath + responsesPath,
+        { records: [{ fields: { Name: "Synthetic disabled Form response" } }] });
+      await disabledWrite.body?.cancel();
+      assert(disabledWrite.status === 403 || disabledWrite.status === 404,
+        "native_disabled_form_share_create_not_refused");
+      const disabledRows = await gristApi(gristBaseUrl, apiKey, publicDocPath + responsesPath);
+      assert(isDeepStrictEqual(disabledRows, browserRows), "native_disabled_form_changed_responses");
+
+      const controlForm = await anon("/api/s/" + sourceKey + "/forms/" + source.widgetId);
+      await controlForm.body?.cancel();
+      assert(controlForm.ok, "native_disabled_form_distinct_share_control_unavailable");
+      const restored = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
+        action: "publish_form", documentId: publicDoc, ...target, confirmPublic: true
+      }), "native_public_form_restore");
+      assert(restored.changed === true && restored.persistedPageShareVerified === true,
+        "native_public_form_restore_not_verified");
+      const restoredForm = await anon(targetPreviewPath);
+      assert(restoredForm.ok && isDeepStrictEqual(await restoredForm.json(), visibleFields),
+        "native_public_form_same_key_not_restored");
+      console.log("native anonymous Form lifecycle: disabled preview/create, preserved responses and control, restored same key PASS");
     }
 
     console.log(`Grist Community ${version}: PASS`);
