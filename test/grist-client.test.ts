@@ -355,3 +355,37 @@ test("verified deletion requires explicit JSON acknowledgement without changing 
     assert.equal(await client().deleteRecords("doc123", "Items", [7], true), null);
   } finally { globalThis.fetch = original; }
 });
+
+test("long encoded record filters use only the fixed native JSON read route",async()=>{
+  const mock=mockFetch({records:[]});
+  try {
+    const filter={Name:Array.from({length:16},(_,i)=>"漢".repeat(126)+String(i).padStart(2,"0"))};
+    await client().queryRecords("doc123","Items",{filter,sort:"Name,-Qty",limit:33,hidden:false,cellFormat:"typed"});
+    const request=mock.requests[0]!;
+    assert.equal(request.url,"https://grist.example.org/api/docs/doc123/tables/Items/records/list");
+    assert.equal(request.init.method,"POST");
+    assert.deepEqual(JSON.parse(String(request.init.body)),{filter,sort:["Name","-Qty"],limit:33,hidden:false,cellFormat:"typed"});
+    assert.equal(new Headers(request.init.headers).get("Authorization"),"Bearer test-secret-never-sent");
+    assert.equal(mock.requests.length,1);
+  }finally{mock.restore();}
+});
+
+test("native JSON read failures never masquerade as uncertain mutations or retry via GET",async()=>{
+  const original=globalThis.fetch;
+  try {
+    for(const mode of ["transport","body","http","invalid","empty"] as const){
+      let calls=0;
+      globalThis.fetch=(async()=>{
+        calls++;
+        if(mode==="transport")throw Error("synthetic transport");
+        if(mode==="body")return {ok:true,status:200,text:async()=>{throw Error("synthetic body");}} as Response;
+        return new Response(mode==="empty"?null:mode==="invalid"?"invalid":"{}",{status:mode==="http"?403:200});
+      }) as typeof fetch;
+      await assert.rejects(client().queryRecords("doc123","Items",{filter:{Name:["漢".repeat(500)]}}),error=>{
+        assert.equal((error as {effectKnowledge?:string}).effectKnowledge,"NOT_APPLIED");
+        return true;
+      });
+      assert.equal(calls,1);
+    }
+  }finally{globalThis.fetch=original;}
+});
