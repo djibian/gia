@@ -1073,6 +1073,117 @@ async function run(): Promise<void> {
             "native_tuple_schema_preservation");
           console.log("native composite-key evidence: exact tuple reads, cross-product limit, create-only slots, race, duplicates and viewer refusal PASS");
         }finally{await apply([["RemoveTable",tupleTable]]);}
+        // Native Ref identity uses row IDs, never the displayed label. Two
+        // target tables intentionally share row IDs and labels.
+        const leftTable="Compat_KeyLeft",rightTable="Compat_KeyRight",linkTable="Compat_KeyLinks";
+        const refPath=root+"/tables/"+linkTable+"/records";
+        const typedRead=async(filter?:Record<string,(string|number)[]>,limit?:number)=>
+          (await gristApi(gristBaseUrl,apiKey,refPath+"?cellFormat=typed"+
+            (filter?"&filter="+encodeURIComponent(JSON.stringify(filter)):"")+
+            (limit===undefined?"":"&limit="+limit)) as MetaRecords).records;
+        const refSeed=(left:number,right:number,code:string,qty:number)=>({
+          require:{Left:left,Right:right,Code:code},fields:{Qty:qty}});
+        const refPut=(records:ReturnType<typeof refSeed>[])=>
+          gristApi(gristBaseUrl,apiKey,refPath+"?noupdate=true&onmany=none",
+            {method:"PUT",body:JSON.stringify({records})}) as ReturnType<typeof put>;
+        const typedRef=(target:string,id:number)=>["R",target,id];
+        const exactRef=(left:number,right:number,code:string)=>
+          typedRead({Left:[left],Right:[right],Code:[code]},2);
+        const schemas=async()=>Promise.all([leftTable,rightTable,linkTable].map(tableId=>
+          gristApi(gristBaseUrl,apiKey,root+"/tables/"+tableId+"/columns?hidden=true")));
+        const targetRows=async()=>Promise.all([leftTable,rightTable].map(tableId=>
+          gristApi(gristBaseUrl,apiKey,root+"/tables/"+tableId+"/records?cellFormat=typed")));
+        await apply([["AddTable",leftTable,[{id:"Label",type:"Text"}]],
+          ["AddTable",rightTable,[{id:"Label",type:"Text"}]],
+          ...[leftTable,rightTable].flatMap(tableId=>[1,2,3].map(id=>
+            ["AddRecord",tableId,id,{Label:"same label"}])),
+          ["AddTable",linkTable,[{id:"Left",type:"Ref:"+leftTable},{id:"Right",type:"Ref:"+rightTable},
+            {id:"Code",type:"Text"},{id:"Qty",type:"Int"}]]]);
+        try{
+          const schema=await schemas(),targets=await targetRows();
+          const seedRows=[refSeed(1,1,"A",1),refSeed(2,1,"A",2),refSeed(1,2,"A",3),refSeed(1,1,"a",4)];
+          const slots=ack(await refPut(seedRows),seedRows.length),baseline=await typedRead();
+          assert(baseline.length===seedRows.length&&seedRows.every((seed,index)=>
+            slots[index]!.length===1&&baseline.some(row=>row.id===slots[index]![0]&&
+              isDeepStrictEqual(row.fields.Left,typedRef(leftTable,seed.require.Left))&&
+              isDeepStrictEqual(row.fields.Right,typedRef(rightTable,seed.require.Right))&&
+              row.fields.Code===seed.require.Code&&row.fields.Qty===seed.fields.Qty)),
+            "native_ref_tuple_baseline");
+          for(const [index,seed] of seedRows.entries()){
+            const rows=await exactRef(seed.require.Left,seed.require.Right,seed.require.Code);
+            assert(rows.length===1&&rows[0]!.id===slots[index]![0]&&
+              isDeepStrictEqual(rows[0],baseline.find(row=>row.id===slots[index]![0])),
+              "native_ref_tuple_exact_read");
+          }
+          assert((await exactRef(1,3,"A")).length===0&&(await exactRef(3,1,"A")).length===0&&
+            (await exactRef(1,1,"missing")).length===0,"native_ref_tuple_missing_component");
+          const replay=ack(await refPut(seedRows.map(seed=>({...seed,fields:{Qty:999}}))),seedRows.length);
+          assert(replay.every(slot=>slot.length===0)&&isDeepStrictEqual(await typedRead(),baseline),
+            "native_ref_tuple_no_update");
+          const rowId=slots[0]![0]!;
+          const guard=async(expected:Record<string,string|number>,fields:Record<string,string|number>)=>{
+            const result=await apply([["BulkAddOrUpdateRecord",linkTable,
+              {id:[rowId],...Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,[value]]))},
+              Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,[value]])),
+              {add:false,update:true,on_many:"none"}]]) as {retValues:unknown[]};
+            const slot=result.retValues?.[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:unknown};
+            const matched=isDeepStrictEqual(slot?.recordIds,[[rowId]]);
+            assert(result.retValues.length===1&&(matched||isDeepStrictEqual(slot?.recordIds,[[]]))&&
+              isDeepStrictEqual(slot.addRecordIds,[])&&isDeepStrictEqual(slot.updateRecordIds,matched?[[rowId]]:[]),
+              "native_ref_guard_ack");
+            return matched;
+          };
+          const expected={Left:1,Right:1,Code:"A"};
+          for(const wrong of [{...expected,Left:2},{...expected,Right:2},{...expected,Code:"a"}]){
+            assert(!await guard(wrong,{Qty:99})&&isDeepStrictEqual(await typedRead(),baseline),
+              "native_ref_guard_wrong_component");
+          }
+          const update=async(fields:Record<string,unknown>)=>
+            apply([["UpdateRecord",linkTable,rowId,fields]]);
+          for(const value of [0,"invalid-ref-sentinel",["E","ValueError","synthetic reference error"]]){
+            await update({Left:value});
+            const changed=await typedRead(),cell=changed.find(row=>row.id===rowId)?.fields.Left;
+            const expectedCell=value===0?typedRef(leftTable,0):value;
+            assert(Array.isArray(value)?Array.isArray(cell)&&cell[0]==="E":
+              isDeepStrictEqual(cell,expectedCell),"native_ref_guard_adversarial_baseline");
+            assert(!await guard(expected,{Qty:99})&&isDeepStrictEqual(await typedRead(),changed),
+              "native_ref_guard_adversarial_skip");
+            await update({Left:1});
+            assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_adversarial_restore");
+          }
+          const [leftWon,rightWon]=await Promise.all([
+            guard(expected,{Left:3}),guard(expected,{Right:3})
+          ]);
+          assert(Number(leftWon)+Number(rightWon)===1&&isDeepStrictEqual(await typedRead(),
+            baseline.map(row=>row.id===rowId?{...row,fields:{...row.fields,
+              ...(leftWon?{Left:typedRef(leftTable,3)}:{Right:typedRef(rightTable,3)})}}:row)),
+            "native_ref_guard_race");
+          await update({Left:1,Right:1});
+          assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_restore");
+          const [lResult,rResult]=await Promise.all([
+            refPut([refSeed(3,1,"race",10),refSeed(3,3,"race",11)]),
+            refPut([refSeed(3,3,"race",21),refSeed(1,3,"race",22)])
+          ]);
+          const l=ack(lResult,2),r=ack(rResult,2),shared=await exactRef(3,3,"race"),afterRace=await typedRead();
+          assert(l[0]!.length===1&&r[1]!.length===1&&l[1]!.length+r[0]!.length===1&&
+            shared.length===1&&shared[0]!.id===(l[1]![0]??r[0]![0])&&
+            shared[0]!.fields.Qty===(l[1]!.length?11:21)&&
+            afterRace.length===baseline.length+3&&baseline.every(row=>
+              afterRace.some(candidate=>isDeepStrictEqual(row,candidate)))&&
+            (await exactRef(3,1,"race"))[0]?.id===l[0]![0]&&
+            (await exactRef(1,3,"race"))[0]?.id===r[1]![0],
+            "native_ref_tuple_race");
+          await apply([["AddRecord",linkTable,null,{Left:1,Right:1,Code:"A",Qty:88}]]);
+          const duplicates=await exactRef(1,1,"A"),beforeDuplicate=await typedRead();
+          const skip=ack(await refPut([refSeed(1,1,"A",999)]),1);
+          assert(duplicates.length===2&&new Set(duplicates.map(row=>row.id)).size===2&&
+            skip[0]!.length===0&&isDeepStrictEqual(await typedRead(),beforeDuplicate),
+            "native_ref_tuple_duplicate");
+          assert(isDeepStrictEqual(await targetRows(),targets)&&isDeepStrictEqual(await schemas(),schema),
+            "native_ref_target_and_schema_preservation");
+          console.log("native Ref identity evidence: typed tuple reads, exact guards, invalid/error/empty skips, no-add and create-only races, duplicates and target preservation PASS");
+        }finally{await apply([["RemoveTable",linkTable],["RemoveTable",leftTable],["RemoveTable",rightTable]]);}
+
 
       } finally { await apply([["RemoveTable",table]]); }
     }
