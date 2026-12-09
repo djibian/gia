@@ -4,7 +4,19 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Native conditional identity of ordinary references
+
+Qualify exact positive row-ID matching for plain stored unpaired Ref columns,
+including mixed native conjunctions, typed exact filtered reads and the fixed
+create-only and no-add mutation paths. Use distinct target rows with identical
+labels and distinct target tables sharing row IDs; challenge empty, invalid
+and erroneous values, conflicting tuples and concurrent competing requests.
+If the evidence supports it, reuse the existing typed reference identity and
+stable destination-schema checks in conditional reconciliation and explicit
+composite-key seeding, preserving all bounded readback, policy and slot
+invariants. Never resolve display labels or infer target-row existence from
+source-cell storage. RefList, reciprocal references, zero and arbitrary
+lookup objects are outside this selection.
 
 ## Deferred work
 
