@@ -430,6 +430,7 @@ async function callToolExpectError(
 async function run(): Promise<void> {
   const gristBaseUrl = required("GRIST_COMPAT_BASE_URL").replace(/\/$/, "");
   const version = required("GRIST_COMPAT_VERSION");
+  const lookupRefutations:string[]=[];
 
   await waitForUrl(`${gristBaseUrl}/`);
   const apiKey = await createEphemeralApiKey(gristBaseUrl);
@@ -1146,9 +1147,16 @@ async function run(): Promise<void> {
             const expectedCell=value===0?typedRef(leftTable,0):value;
             assert(Array.isArray(value)?Array.isArray(cell)&&cell[0]==="E":
               isDeepStrictEqual(cell,expectedCell),"native_ref_guard_adversarial_baseline");
-            assert(!await guard(expected,{Qty:99})&&isDeepStrictEqual(await typedRead(),changed),
-              "native_ref_guard_adversarial_skip");
-            await update({Left:1});
+            const matched=await guard(expected,{Qty:99}),after=await typedRead();
+            const kind=value===0?"empty":Array.isArray(value)?"error":"invalid";
+            // Do not hide the failure, but finish the independent scalar
+            // probes to establish whether it is a shared lookup-index defect.
+            if(matched||!isDeepStrictEqual(after,changed)){
+              lookupRefutations.push("Ref:"+kind);
+              console.log("native cached lookup REFUTED Ref:"+kind+
+                " matched="+matched+" changed="+!isDeepStrictEqual(after,changed));
+            }
+            await update({Left:1,Qty:1});
             assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_adversarial_restore");
           }
           const [leftWon,rightWon]=await Promise.all([
@@ -1244,6 +1252,19 @@ async function run(): Promise<void> {
         assert(nullState.find(row=>row.id===1)?.fields.Value===null&&
           isDeepStrictEqual(await run([1],[""],["must-not-write"]),[[]])&&
           isDeepStrictEqual(await read(),nullState),"native_text_match_null_not_empty");
+        // Prime the exact native row-ID + Text lookup before the error.
+        await apply([["UpdateRecord",table,1,{Value:"cache-prime"}]]);
+        assert(isDeepStrictEqual(await run([1],["cache-prime"],["cache-prime"]),[[1]]),"native_text_cache_prime");
+        await apply([["UpdateRecord",table,1,{Value:["E","ValueError","synthetic error"]}]]);
+        const cachedErrorState=await read();
+        const cachedSlots=await run([1],["cache-prime"],["cache-must-not-write"]);
+        const cachedAfter=await read();
+        if(!isDeepStrictEqual(cachedSlots,[[]])||!isDeepStrictEqual(cachedAfter,cachedErrorState)){
+          lookupRefutations.push("Text:error");
+          console.log("native cached lookup REFUTED Text:error matched="+
+            isDeepStrictEqual(cachedSlots,[[1]])+" changed="+!isDeepStrictEqual(cachedAfter,cachedErrorState));
+        }
+        // Restore the error for the original negative control below.
         await apply([["UpdateRecord",table,1,{Value:["E","ValueError","synthetic error"]}]]);
         const errorState=await read(),errorValue=errorState.find(row=>row.id===1)?.fields.Value;
         assert(Array.isArray(errorValue)&&errorValue[0]==="E"&&
@@ -1404,13 +1425,24 @@ async function run(): Promise<void> {
               isDeepStrictEqual(await scalarRead(),expectedRow({[columnId]:next})),"native_scalar_match_"+type);
             assert(await scalarMatch({[columnId]:next,Payload:"keep"},{[columnId]:old})&&
               isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_reverse_"+type);
-            // Error-valued cells must not match valid scalar keys.
+            // Use the identical cached lookup shape before and after the
+            // transition to an error. A new lookup shape misses stale indexes.
+            const cached={[columnId]:old,Payload:"keep"};
+            assert(await scalarMatch(cached,{Payload:"keep"})&&
+              isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_cache_prime_"+type);
             await update({[columnId]:["E","ValueError","synthetic scalar error"]});
             const errorState=await scalarRead(),errorCell=errorState[0]?.fields[columnId];
-            assert(Array.isArray(errorCell)&&errorCell[0]==="E"&&
-              !await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
-              isDeepStrictEqual(await scalarRead(),errorState),"native_scalar_error_"+type);
-            await update({[columnId]:old});
+            assert(Array.isArray(errorCell)&&errorCell[0]==="E","native_scalar_error_baseline_"+type);
+            const matched=await scalarMatch(cached,{Payload:"must-not-write"}),afterError=await scalarRead();
+            if(matched||!isDeepStrictEqual(afterError,errorState)){
+              lookupRefutations.push(type+":error");
+              console.log("native cached lookup REFUTED "+type+":error"+
+                " matched="+matched+" changed="+!isDeepStrictEqual(afterError,errorState));
+            }
+            // Retain the prior independently shaped negative control.
+            assert(!await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
+              isDeepStrictEqual(await scalarRead(),afterError),"native_scalar_error_"+type);
+            await update({[columnId]:old,Payload:"keep"});
             // Choice accepts arbitrary text; the other scalar types have
             // genuinely invalid textual values in native storage.
             if(type!=="Choice"){
@@ -1480,6 +1512,7 @@ async function run(): Promise<void> {
           console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes, mixed conjunction and MCP single/batch PASS");
         }finally{await apply([["RemoveTable",scalarTable]]);}
 
+        assert(lookupRefutations.length===0,"native_cached_lookup_refuted:"+lookupRefutations.join(","));
         console.log("native conditional Text reconciliation: exact match, mixed slots, heterogeneous bundle, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
       }finally{await apply([["RemoveTable",table]]);}
     }
