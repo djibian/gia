@@ -192,7 +192,7 @@ native dependent effects. After acknowledged update but failed readback, report
 and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
-Optional `requireNativeMatch:true` on `reconcile_record` restricts the
+Optional `requireNativeMatch:true` on `reconcile_record` requires an operator-attested qualified native lookup release (see [Operations](OPERATIONS.md)); otherwise preview, no-op and execution refuse without fallback. It restricts the
 request to 1–8 selected plain stored Text, Choice, Bool, Int or Numeric
 columns, excluding native lookup keyword names self, sort_by and order_by.
 Expected, desired and observed values must have the exact supported native
@@ -357,7 +357,7 @@ normalization or concatenation of the values. The entire composite request,
 including already-present rows, must fit a single configured native create-only
 batch of homogeneous qualified scalar fields (Text, Bool, signed 32-bit Int,
 finite Numeric), on an ordinary unlocked table in a verified unrestricted
-bootstrap document. Composite requests have no legacy POST fallback, including
+bootstrap document. Native lookup qualification is required for composite requests; unqualified deployments retain only the existing single-key legacy seeding path. Composite requests have no legacy POST fallback, including
 when policy or metadata cannot be verified. Owner and unrestricted policy are
 checked before exact reads and again before dispatch or no-op; post-write
 and recovery evidence requires renewed Owner and unrestricted policy.

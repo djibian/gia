@@ -45,6 +45,7 @@ credentials, runtime logs or private Grist data belong in published source.
 | Setting | Meaning / default |
 | --- | --- |
 | `GRIST_BASE_URL` | HTTPS Grist base URL; HTTP only for localhost development; no credentials, query or fragment; path prefixes are supported |
+| `GRIST_NATIVE_LOOKUP_VERSION` | Optional operator attestation of the exact pinned deployed Grist engine. Only 1.7.18, 1.7.19 and 1.7.20 are currently qualified for native lookup-based writes. Unset, unknown or refuted versions disable these writes; ordinary operations remain available. |
 | `GRIST_ALLOWED_DOCUMENT_IDS`, `GRIST_ALLOWED_WORKSPACE_IDS` | comma-separated explicit ceilings; at least one required |
 | `GRIST_CREDENTIAL_MODE` | `static` or `principal-map`; default `static` |
 | `GRIST_API_KEY` | required in static credential mode; forbidden in principal-map mode |
@@ -155,6 +156,8 @@ scope declarations, and selected `grist_help`. The probe uses the same release
 checkout as the intended deployment and cross-checks the wire schemas against
 the configurable caps reported by selected help. It never prints the token or writes Grist. Running build revision,
 principal isolation and client catalog refresh require separate observations.
+
+Native lookup-based writes must remain disabled unless the operator verifies that every Grist engine reachable at `GRIST_BASE_URL` is the exact attested qualified release. This is a deployment assertion, not remote version discovery. Clear it before upgrades, rollbacks or topology changes and requalify before enabling. Grist 1.7.16 and 1.7.17 can retain stale lookup matches after a cell becomes erroneous; local preflight and readback cannot prevent a write under a stale match. Do not enable the native guarantee on those releases. Single-key legacy seeding retains its documented race limitations; explicit conditional reconciliation and composite seeding refuse unqualified deployments.
 
 Before release/deployment, require exact-head review and CI, run relevant native
 regressions, build the reviewed tree, and retain the previous deployable version.
