@@ -2409,49 +2409,70 @@ export class AuthorizedGristService {
         controlRecordId < 1 || controlRecordId === recordId)) {
       throw new Error("The control record ID must be positive, safe and distinct from the target.");
     }
+    const ids = controlRecordId === undefined ? [recordId] : [recordId, controlRecordId];
+    const {rows, columnIds: _columns, ...scope} = await this.readRecordAccess(
+      documentId, tableId, ids, columnId === undefined ? [] : [columnId]);
+    const legacy = (row: typeof rows[number]) => ({
+      observation: row.observation,
+      ...(columnId === undefined ? {} : {fieldObservation: row.fields[0]!.observation})
+    });
+    return {...scope, recordId, ...(columnId === undefined ? {} : {columnId}),
+      ...legacy(rows[0]!), ...(controlRecordId === undefined ? {} :
+        {control: {recordId: controlRecordId, ...legacy(rows[1]!)}})};
+  }
+
+  /** Observe a bounded explicit matrix, with one native read and no cell values. */
+  async observeRecordsAccess(documentId: string, tableId: string,
+    recordIds: number[], columnIds: string[]): Promise<unknown> {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(documentId) ||
+        !Array.isArray(recordIds) || recordIds.length < 1 || recordIds.length > 16 ||
+        new Set(recordIds).size !== recordIds.length ||
+        recordIds.some(id => !Number.isSafeInteger(id) || id < 1)) {
+      throw new Error("A plain document ID and 1–16 distinct positive safe record IDs are required.");
+    }
+    if (!Array.isArray(columnIds) || columnIds.length > 16 ||
+        new Set(columnIds).size !== columnIds.length) {
+      throw new Error("Provide 0–16 distinct public field IDs.");
+    }
+    return this.readRecordAccess(documentId, tableId, recordIds, columnIds);
+  }
+
+  private async readRecordAccess(documentId: string, tableId: string,
+    ids: number[], columnIds: string[]) {
     assertPublicTableId(tableId);
-    if (columnId !== undefined && !/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(columnId)) {
+    if (columnIds.some(columnId => typeof columnId !== "string" ||
+        !/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(columnId))) {
       throw new Error("A plain public field ID is required.");
     }
-    const ids = controlRecordId === undefined ? [recordId] : [recordId, controlRecordId];
+    // execute returns the callback result with its native scope and authorization.
     return this.execute("query_records", documentId, ids.length, async id => {
       if (this.inner.maxReadRecords > 0 && this.inner.maxReadRecords < ids.length) {
         throw new Error("Record access observation exceeds the configured read limit.");
       }
-      const scope = {documentId: id, tableId, recordId, operation: "read",
+      const scope = {documentId: id, tableId, operation: "read",
         channel: "native_rest_api", identity: "current_grist_credential", policyAttested: false,
-        ...(columnId === undefined ? {} : {columnId})};
-      const outcome = (observation: string, fieldObservation = "unknown") =>
-        ({observation, ...(columnId === undefined ? {} : {fieldObservation})});
-      const pair = (target: ReturnType<typeof outcome>, control: ReturnType<typeof outcome>) =>
-        ({...scope, ...target, ...(controlRecordId === undefined ? {} :
-          {control: {recordId: controlRecordId, ...control}})});
-      const shared = (observation: string) => pair(outcome(observation), outcome(observation));
+        columnIds};
+      const outcome = (recordId: number, observation: string, fields?: Record<string, unknown>) => ({
+        recordId, observation, fields: columnIds.map(columnId => {
+          const value = fields?.[columnId];
+          return {columnId, observation: !fields ? "unknown" :
+            !Object.hasOwn(fields, columnId) ? "not_returned" :
+            Array.isArray(value) && value[0] === "C" ?
+              (value.length === 1 ? "censored" : "unknown") : "returned"};
+        })
+      });
+      const shared = (observation: string) => ({...scope,
+        rows: ids.map(recordId => outcome(recordId, observation))});
       try {
         const response = await this.inner.queryRecords(id, tableId, {
           filter: {id: ids}, limit: ids.length, hidden: false,
-          ...(columnId === undefined ? {} : {cellFormat: "typed"})
+          ...(columnIds.length === 0 ? {} : {cellFormat: "typed"})
         });
-        const records = (response as {records?: unknown} | null)?.records;
-        if (!Array.isArray(records) || records.some(row => !ids.includes(row?.id)) ||
-            new Set(records.map(row => row.id)).size !== records.length) return shared("unknown");
-        const observe = (rowId: number) => {
-          const row = records.find(row => row.id === rowId);
-          if (!row) return outcome("not_returned");
-          if (columnId === undefined) return outcome("visible");
-          const fields = row.fields;
-          if (fields === null || typeof fields !== "object" || Array.isArray(fields)) {
-            return outcome("visible");
-          }
-          if (!Object.prototype.hasOwnProperty.call(fields, columnId)) {
-            return outcome("visible", "not_returned");
-          }
-          const value: unknown = fields[columnId];
-          return outcome("visible", Array.isArray(value) && value[0] === "C"
-            ? (value.length === 1 ? "censored" : "unknown") : "returned");
-        };
-        return pair(observe(recordId), controlRecordId === undefined
-          ? outcome("unknown") : observe(controlRecordId));
+        const rows = selectNativeRows(response, ids);
+        if (!rows) return shared("unknown");
+        return {...scope, rows: ids.map(recordId => rows.has(recordId)
+          ? outcome(recordId, "visible", rows.get(recordId))
+          : outcome(recordId, "not_returned"))};
       } catch (error) {
         // HTTP refusal is a request-level observation, not proof of its cause.
         return shared(error instanceof GristApiError && error.status === 403
@@ -3921,12 +3942,12 @@ export class AuthorizedGristService {
     }
   }
 
-  private async execute(
+  private async execute<T>(
     operation: string,
     documentIdOrUrl: string,
     itemCount: number | undefined,
-    action: (documentId: string) => Promise<unknown>
-  ): Promise<unknown> {
+    action: (documentId: string) => Promise<T>
+  ): Promise<T> {
     const definition = getOperation(operation);
     const capability = getRequiredCapability(operation);
     const requestId = this.audit.nextRequestId();

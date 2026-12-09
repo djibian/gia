@@ -341,3 +341,51 @@ test("paired native read observation uses one bounded query and rejects unusable
   await assert.rejects(() => forbidden.service.observeRecordAccess("doc-1", "Items", 7, undefined, 8), /bridge grant denied/);
   assert.deepEqual(forbidden.queriedTables, []);
 });
+
+test("native access matrix shares one authorized read and returns no cell values", async () => {
+  const scope = {documentId: "doc-1", tableId: "Items", operation: "read",
+    channel: "native_rest_api", identity: "current_grist_credential", policyAttested: false,
+    columnIds: ["Secret", "Other"]};
+  const visible = {id: 8, fields: {Secret: "private-value", Other: null}};
+  const masked = {id: 7, fields: {Secret: ["C"]}};
+  const row = (recordId: number, observation: string, first: string, second: string) => ({
+    recordId, observation, fields: [{columnId: "Secret", observation: first},
+      {columnId: "Other", observation: second}]
+  });
+  const cases = [
+    [{records: [visible, masked]}, [row(7,"visible","censored","not_returned"),
+      row(9,"not_returned","unknown","unknown"), row(8,"visible","returned","returned")]],
+    [{records: [masked, masked]}, [7,9,8].map(id=>row(id,"unknown","unknown","unknown"))],
+    [{records: [{id: 10}]}, [7,9,8].map(id=>row(id,"unknown","unknown","unknown"))],
+    [new GristApiError("private",403,"private response"), [7,9,8].map(id=>row(id,"http_403","unknown","unknown"))],
+    [new Error("private"), [7,9,8].map(id=>row(id,"unknown","unknown","unknown"))]
+  ] as const;
+  for (const [response, rows] of cases) {
+    const {service, queriedTables} = harness(async (...args) => {
+      assert.deepEqual(args, ["doc-1", "Items", {filter: {id: [7,9,8]}, limit: 3, hidden: false, cellFormat: "typed"}]);
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    assert.deepEqual(await service.observeRecordsAccess("doc-1","Items",[7,9,8],["Secret","Other"]),
+      {...scope, rows});
+    assert.deepEqual(queriedTables, ["Items"]);
+  }
+  const empty = harness(async (...args) => {
+    assert.deepEqual(args, ["doc-1","Items",{filter:{id:[7]},limit:1,hidden:false}]);
+    return {records:[masked]};
+  });
+  assert.deepEqual(await empty.service.observeRecordsAccess("doc-1","Items",[7],[]),
+    {...scope,columnIds:[],rows:[{recordId:7,observation:"visible",fields:[]}]});
+  const guarded = harness(undefined,false,1);
+  for (const ids of [[],[7,7],[0],Array.from({length:17},(_,i)=>i+1)]) {
+    await assert.rejects(()=>guarded.service.observeRecordsAccess("doc-1","Items",ids,[]));
+  }
+  for (const columns of [["id"],["Secret","Secret"],["gristHelper_X"],Array.from({length:17},(_,i)=>"C"+i)]) {
+    await assert.rejects(()=>guarded.service.observeRecordsAccess("doc-1","Items",[7],columns));
+  }
+  await assert.rejects(()=>guarded.service.observeRecordsAccess("doc-1","Items",[7,8],[]), /configured read limit/);
+  assert.deepEqual(guarded.queriedTables,[]);
+  const forbidden = harness(undefined,true);
+  await assert.rejects(()=>forbidden.service.observeRecordsAccess("doc-1","Items",[7],[]), /bridge grant denied/);
+  assert.deepEqual(forbidden.queriedTables,[]);
+});

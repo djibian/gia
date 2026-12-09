@@ -6034,6 +6034,31 @@ async function run(): Promise<void> {
         identity: "current_grist_credential", policyAttested: false, observation: "visible",
         fieldObservation: maskedField, control: {recordId: 1, observation: "visible", fieldObservation: "returned"}}),
         "native_paired_field_observation_mismatch");
+      const matrix = resultJson(await callTool(observationBase, "grist_query", {
+        action: "observe_records_access", documentId, tableId: observationTable,
+        recordIds: [2, 1], columnIds: ["Payload", "ProtectedDerived", "ExposedDerived"]
+      }), "native_access_matrix");
+      const matrixRow = (recordId: number, observations: string[]) => ({
+        recordId, observation: "visible", fields: ["Payload", "ProtectedDerived", "ExposedDerived"]
+          .map((columnId, index) => ({columnId, observation: observations[index]}))
+      });
+      assert(isDeepStrictEqual(matrix, {documentId, tableId: observationTable, operation: "read",
+        channel: "native_rest_api", identity: "current_grist_credential", policyAttested: false,
+        columnIds: ["Payload", "ProtectedDerived", "ExposedDerived"],
+        rows: [matrixRow(2,[maskedField,maskedDerived,"returned"]),matrixRow(1,["returned","returned","returned"])]}),
+        "native_access_matrix_mismatch");
+      const missingId = Math.max(...principals.records.map(row => row.id)) + 1;
+      const rowMatrix = resultJson(await callTool(observationBase, "grist_query", {
+        action: "observe_records_access", documentId, tableId: ACL_TABLE_ID,
+        recordIds: [deniedPrincipal.id, allowedPrincipal.id, missingId], columnIds: []
+      }), "native_row_access_matrix");
+      assert(isDeepStrictEqual(rowMatrix, {documentId, tableId: ACL_TABLE_ID, operation: "read",
+        channel: "native_rest_api", identity: "current_grist_credential", policyAttested: false,
+        columnIds: [], rows: [
+          {recordId: deniedPrincipal.id, observation: "not_returned", fields: []},
+          {recordId: allowedPrincipal.id, observation: "visible", fields: []},
+          {recordId: missingId, observation: "not_returned", fields: []}
+        ]}), "native_row_access_matrix_mismatch");
       for (const [columnId, fieldObservation] of [
         ["ExposedDerived", "returned"], ["ProtectedDerived", maskedDerived]
       ] as const) {
