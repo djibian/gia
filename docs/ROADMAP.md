@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize differential replacement of existing ordinary formula columns to
-2–8 explicit public same-table targets in one bounded native column PATCH.
-Share the existing single-column planning, fresh schema comparison, changed-only
-write and exact full-schema readback. Preserve target formula kinds, trigger
-policies, stable IDs and untouched metadata; retain legacy result shape and
-uncertainty semantics. Add native mixed calculated/trigger regressions and
-absorb the selection at integration.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -40,6 +40,9 @@ with ordered eligible-column classifications and independent structural
 observations for unqualified columns. Differential formula replacement
 can also change the recognized native trigger policy on supported
 ordinary columns, resolving explicit stable dependencies including self-dependency.
+Bounded formula-set replacement shares the same changed-only planning,
+native column PATCH and full-schema preservation checks, retaining the
+single-column contract and native effect limitations.
 Deterministic trigger-column seeds support the same policy for already existing
 distinct dependencies, with exact native readback and replay reconciliation.
 It does not infer a trigger event or simulate calculations.

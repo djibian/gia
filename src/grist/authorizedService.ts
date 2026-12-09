@@ -94,7 +94,7 @@ import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type Form
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
@@ -3360,33 +3360,48 @@ export class AuthorizedGristService {
     documentIdOrUrl: string, tableId: string, columnId: string, formula: string,
     formulaKind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation
   ): Promise<unknown> {
-    return this.execute("replace_column_formula", documentIdOrUrl, 1, async id => {
+    const {documentId,changed,persistedFormulaVerified} = await this.replaceFormulaSet(
+      documentIdOrUrl,tableId,[{columnId,formula,formulaKind,recalculation}]);
+    return {documentId,tableId,columnId,changed,persistedFormulaVerified};
+  }
+
+  async replaceColumnFormulas(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[]) {
+    if (!Array.isArray(replacements) || replacements.length < 2 || replacements.length > 8 ||
+        replacements.some(entry=>!entry || typeof entry.columnId !== "string" ||
+          !PUBLIC_FORMULA_COLUMN_ID.test(entry.columnId))) {
+      throw new Error("Provide two to eight distinct public formula targets.");
+    }
+    return this.replaceFormulaSet(documentIdOrUrl,tableId,replacements);
+  }
+
+  private async replaceFormulaSet(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[]) {
+    return this.execute("replace_column_formula", documentIdOrUrl, replacements.length, async id => {
       assertPublicTableId(tableId);
+      if(this.inner.maxSchemaItems > 0 && replacements.length > this.inner.maxSchemaItems)
+        throw new Error("Formula replacement exceeds the configured schema limit.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       const read = () => this.inner.listColumns(id, tableId, { hidden: true });
       const before = await read();
-      const planned = planColumnFormulaReplacement(before, columnId, formula, limit, formulaKind, recalculation);
-      const base = { documentId: id, tableId, columnId };
-      if (!planned.changed) {
-        return { ...base, changed: false, persistedFormulaVerified: true };
-      }
+      const patches = planColumnFormulaReplacements(before,replacements,limit)
+        .filter(({fields})=>Object.keys(fields).length>0);
+      const result = {documentId:id,tableId,columnIds:replacements.map(entry=>entry.columnId),
+        updatedColumnIds:patches.map(entry=>entry.id),changed:patches.length>0,persistedFormulaVerified:true};
+      if (!result.changed) return result;
       // Detect stale planning state before the write; this is not atomic CAS.
       if (!isDeepStrictEqual(before, await read())) {
         throw new Error("Native formula metadata changed before replacement; reconcile first.");
       }
       let acknowledged = false;
       try {
-        await this.inner.updateColumns(id, tableId, [
-          { id: columnId, fields: planned.fields }
-        ]);
+        await this.inner.updateColumns(id, tableId, patches);
         acknowledged = true;
-        verifyColumnFormulaReplacement(before, await read(), columnId, formula, limit, formulaKind, recalculation);
+        verifyColumnFormulaReplacements(before, await read(), replacements, limit);
       } catch (error) {
         throw new SchemaWriteVerificationError("replace_column_formula", acknowledged || (error instanceof SchemaWriteVerificationError && error.effectState === "APPLIED") ? "APPLIED" : "UNCERTAIN",
           "Native formula effect may be uncertain; inspect before retry: " +
           (error instanceof Error ? error.message : "unknown result"));
       }
-      return { ...base, changed: true, persistedFormulaVerified: true };
+      return result;
     });
   }
 

@@ -99,44 +99,51 @@ export function resolveTriggerRecalculation(
   return {recalcWhen:RECALC_MODES.indexOf(policy.mode),recalcDeps:refs.length?["L",...refs]:null};
 }
 
-/** A formula is ordinary Grist Python, never an ACL expression or raw UserAction. */
-export function planColumnFormulaReplacement(
-  raw: unknown, columnId: string, formula: string, limit: number,
-  kind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation
-): { changed: boolean; fields: Json } {
-  if (!columnId || typeof formula !== "string" || !formula.trim() ||
-      formula.length > 4096 || /[\u0000]/.test(formula)) {
-    throw new Error("Replacement requires an existing column and bounded nonempty formula.");
+export type FormulaReplacement = {
+  columnId: string; formula: string;
+  formulaKind?: ColumnFormulaKind | undefined;
+  recalculation?: TriggerRecalculation | undefined;
+};
+
+/** Plan the complete explicit set against one native snapshot. */
+export function planColumnFormulaReplacements(raw: unknown, replacements: readonly FormulaReplacement[], limit: number) {
+  if (!Array.isArray(replacements) || replacements.length < 1 || replacements.length > 8 ||
+      new Set(replacements.map(entry=>entry.columnId)).size !== replacements.length) {
+    throw new Error("Provide one to eight distinct formula targets.");
   }
   const before = snapshot(raw, limit);
-  const previous = target(before, columnId, kind);
-  const desired: Json = { formula };
-  if (recalculation !== undefined) {
-    if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
-      throw new Error("Provide an explicit supported trigger recalculation policy.");
+  return replacements.map(({columnId, formula, formulaKind:kind = "calculated", recalculation}: FormulaReplacement) => {
+    if (!columnId || typeof formula !== "string" || !formula.trim() ||
+        formula.length > 4096 || formula.includes("\0")) {
+      throw new Error("Replacement requires an existing column and bounded nonempty formula.");
     }
-    Object.assign(desired, resolveTriggerRecalculation(recalculation,before));
-  }
-  const fields = Object.fromEntries(Object.entries(desired)
-    .filter(([key, value]) => !isDeepStrictEqual(previous.fields[key], value)));
-  return { changed: Object.keys(fields).length > 0, fields };
+    const previous = target(before, columnId, kind);
+    const desired: Json = { formula };
+    if (recalculation !== undefined) {
+      if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
+        throw new Error("Provide an explicit supported trigger recalculation policy.");
+      }
+      Object.assign(desired, resolveTriggerRecalculation(recalculation,before));
+    }
+    const fields = Object.fromEntries(Object.entries(desired)
+      .filter(([key, value]) => !isDeepStrictEqual(previous.fields[key], value)));
+    return {id:columnId, fields};
+  });
 }
 
-/** Confirm the requested formula and preserve every other native column field. */
-export function verifyColumnFormulaReplacement(
-  beforeRaw: unknown, afterRaw: unknown, columnId: string,
-  formula: string, limit: number, kind: ColumnFormulaKind = "calculated",
-  recalculation?: TriggerRecalculation
+/** Confirm all selected formula changes and preserve every other native column field. */
+export function verifyColumnFormulaReplacements(
+  beforeRaw: unknown, afterRaw: unknown, replacements: readonly FormulaReplacement[], limit: number
 ): void {
-  const { fields } = planColumnFormulaReplacement(beforeRaw, columnId, formula, limit, kind, recalculation);
+  const planned = new Map(planColumnFormulaReplacements(beforeRaw, replacements, limit)
+    .map(({id,fields})=>[id,fields] as const));
   const before = snapshot(beforeRaw, limit), after = snapshot(afterRaw, limit);
-  target(after, columnId, kind);
+  for (const {columnId,formulaKind="calculated"} of replacements) target(after,columnId,formulaKind);
   if (before.size !== after.size) throw new Error("Native column set changed.");
   for (const [id, previous] of before) {
     const current = after.get(id);
     if (!current || current.ref !== previous.ref ||
-        !isDeepStrictEqual(current.fields, id === columnId
-          ? { ...previous.fields, ...fields } : previous.fields)) {
+        !isDeepStrictEqual(current.fields, { ...previous.fields, ...planned.get(id) })) {
       throw new Error("Native formula replacement did not preserve unrelated schema.");
     }
   }

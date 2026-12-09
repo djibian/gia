@@ -828,6 +828,12 @@ export function registerLeanTools(
       .refine(ids=>new Set(ids).size===ids.length,"Dependencies must be distinct.")
   }).strict().refine(policy=>policy.mode==="default"||policy.dependencyColumnIds.length===0,
     "Only DEFAULT accepts dependencies.");
+  const formulaReplacementFields = {
+    formulaKind: z.enum(["calculated", "trigger"]).optional(),
+    formula: z.string().min(1).max(4096)
+      .refine(v => Boolean(v.trim()) && !v.includes(String.fromCharCode(0)), "Nonempty bounded Grist formula."),
+    recalculation: triggerRecalculationSchema.optional()
+  };
   const tableSeedSchema=z.object({
     id:tableIdSchema,
     columns:boundedArray(z.object({
@@ -1430,14 +1436,19 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
-            formulaKind: z.enum(["calculated", "trigger"]).optional(),
-            formula: z.string().min(1).max(4096)
-              .refine(v => Boolean(v.trim()) && !v.includes(String.fromCharCode(0)),
-                "Nonempty bounded Grist formula."),
-            recalculation: triggerRecalculationSchema.optional()
+            ...formulaReplacementFields
           }).strict().refine(input => input.recalculation === undefined ||
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
+        z.object({
+          action:z.literal("replace_column_formulas"),
+          documentId:documentIdSchema,tableId:tableIdSchema,
+          replacements:z.array(z.object({columnId:publicStableIdSchema,...formulaReplacementFields})
+            .strict().refine(input=>input.recalculation===undefined||input.formulaKind==="trigger"))
+            .min(2).max(limits.maxSchemaItems>0?Math.min(8,limits.maxSchemaItems):8)
+            .refine(entries=>new Set(entries.map(entry=>entry.columnId)).size===entries.length,
+              "Formula targets must be distinct.")
+        }).strict(),
         z.object({
             action:z.literal("set_field_presentation_source"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
@@ -1797,6 +1808,9 @@ export function registerLeanTools(
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
             ));
+          case "replace_column_formulas":
+            return textResult(await grist.replaceColumnFormulas(
+              input.documentId,input.tableId,input.replacements));
           case "set_field_presentation_source":
             return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
           case "patch_appearance_options":

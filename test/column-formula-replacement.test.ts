@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  inspectColumnFormulas, planColumnFormulaReplacement, verifyColumnFormulaReplacement
+  inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements,
+  type ColumnFormulaKind, type TriggerRecalculation
 } from "../src/grist/columnFormulaReplacement.js";
 
 const inspectColumnFormula = (raw: unknown, columnId: string, limit: number, dependencies = false) =>
   inspectColumnFormulas(raw,[columnId],limit,dependencies)[0]!.observation;
+
+const planColumnFormulaReplacement=(raw:unknown,columnId:string,formula:string,limit:number,
+  formulaKind:ColumnFormulaKind="calculated",recalculation?:TriggerRecalculation)=>{
+  const [{fields}]=planColumnFormulaReplacements(raw,[{columnId,formula,formulaKind,recalculation}],limit) as [{fields:Record<string,unknown>}];
+  return {changed:Object.keys(fields).length>0,fields};
+};
+const verifyColumnFormulaReplacement=(before:unknown,after:unknown,columnId:string,formula:string,limit:number,
+  formulaKind:ColumnFormulaKind="calculated",recalculation?:TriggerRecalculation)=>
+  verifyColumnFormulaReplacements(before,after,[{columnId,formula,formulaKind,recalculation}],limit);
 
 const before = {
   columns: [
@@ -151,4 +161,23 @@ test("replacement supports the same trigger types as creation",()=>{
     assert.deepEqual(planColumnFormulaReplacement(trigger(null,{type}),"Trigger","1",10,"trigger"),
       {changed:true,fields:{formula:"1"}});
   }
+});
+
+
+test("formula-set planning and verification preserves every untargeted native field",()=>{
+  const source=trigger();
+  const replacements=[
+    {columnId:"Calculated",formula:"$Code + '!'"},
+    {columnId:"Trigger",formula:"$Code",formulaKind:"trigger",recalculation:{mode:"never",dependencyColumnIds:[]}},
+    {columnId:"Unrelated",formula:"1"}
+  ] as const;
+  const planned=planColumnFormulaReplacements(source,replacements,10);
+  assert.deepEqual(planned,[{id:"Calculated",fields:{formula:"$Code + '!'"}},
+    {id:"Trigger",fields:{recalcWhen:1,recalcDeps:null}},{id:"Unrelated",fields:{}}]);
+  const after={columns:source.columns.map(c=>({...c,fields:{...c.fields,...planned.find(p=>p.id===c.id)?.fields}}))};
+  verifyColumnFormulaReplacements(source,after,replacements,10);
+  assert.throws(()=>verifyColumnFormulaReplacements(source,{columns:after.columns.map(c=>
+    c.id==="Unrelated"?{...c,fields:{...c.fields,widgetOptions:"changed"}}:c)},replacements,10));
+  assert.throws(()=>planColumnFormulaReplacements(source,[replacements[0],replacements[0]],10));
+  assert.throws(()=>planColumnFormulaReplacements(source,[replacements[0],{columnId:"Code",formula:"1"}],10));
 });

@@ -3930,7 +3930,21 @@ async function run(): Promise<void> {
       isDeepStrictEqual(formulaMatrix.calculation.columnIds,["Dependent","Echo"]) &&
       isDeepStrictEqual(formulaMatrix.calculation.rows,[{recordId:defaulted!.id,
         observation:"returned",results:["non_boolean","error"]}]),"native_formula_matrix_wrong");
-    await callTool(bridgeBaseUrl,"grist_change_structure",{...echoFormula,formula:"$Base"});
+    const formulaSetRequest={action:"replace_column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
+      replacements:[{columnId:"Echo",formula:"$Base"},
+        {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger"},
+        {columnId:"Mixed",formula:mixedFormula}]};
+    const beforeFormulaSet=(await readFormulaRows()).records;
+    const formulaSet=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",formulaSetRequest),"native_formula_set");
+    assert(formulaSet.changed===true&&formulaSet.persistedFormulaVerified===true&&
+      isDeepStrictEqual(formulaSet.columnIds,["Echo","Dependent","Mixed"])&&
+      isDeepStrictEqual(formulaSet.updatedColumnIds,["Echo","Dependent"])&&
+      isDeepStrictEqual((await readFormulaRows()).records,beforeFormulaSet.map(row=>
+        ({...row,fields:{...row.fields,Echo:row.fields.Base}}))),"native_formula_set_wrong");
+    const formulaSetNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",formulaSetRequest),"native_formula_set_noop");
+    assert(formulaSetNoop.changed===false&&formulaSetNoop.persistedFormulaVerified===true&&
+      isDeepStrictEqual(formulaSetNoop.updatedColumnIds,[]),"native_formula_set_noop_wrong");
+    await callTool(bridgeBaseUrl,"grist_change_structure",{...replaceTrigger,formulaKind:"trigger"});
 
     // Compose native MCP changes with actual inserts and manual updates on a disposable document.
     await callTool(bridgeBaseUrl,"grist_add_structure",{action:"ensure_columns",documentId:emptyDocumentId,
