@@ -1048,6 +1048,29 @@ async function run(): Promise<void> {
         await apply([["UpdateRecord",table,1,{Value:"done"}],["UpdateRecord",table,3,{Untouched:"sentinel-2"}]]);
         assert(isDeepStrictEqual(await read(),desired),"native_text_match_bundle_restore");
 
+        // Exercise the real grouped MCP path, including a no-op row and replay.
+        const conditionalBatch={action:"reconcile_records",documentId:matchDoc,tableId:table,requireNativeMatch:true,
+          records:[
+            {recordId:2,expected:{Value:next[1]!,Untouched:"sentinel-1"},fields:{Value:"mcp-batch-2",Untouched:"sentinel-1"}},
+            {recordId:1,expected:{Value:"done",Untouched:"sentinel-0"},fields:{Value:"done",Untouched:"mcp-batch-1"}},
+            {recordId:3,expected:{Value:next[2]!},fields:{Value:next[2]!}}
+          ]};
+        const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...conditionalBatch,preview:true}),"native_conditional_batch_preview");
+        assert(preview.preview===true&&isDeepStrictEqual(preview.pendingChanges,[
+          {recordId:2,columnIds:["Value"]},{recordId:1,columnIds:["Untouched"]}])&&
+          isDeepStrictEqual(await read(),desired),"native_conditional_batch_preview");
+        const batchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_mcp");
+        assert(batchResult.changed===true&&batchResult.nativeMatch==="matched"&&batchResult.persistedRecordsVerified===true&&
+          isDeepStrictEqual(batchResult.updatedRecordIds,[2,1])&&isDeepStrictEqual(batchResult.recordIds,[2,1,3])&&
+          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Untouched:"mcp-batch-1"}}:
+            row.id===2?{...row,fields:{...row.fields,Value:"mcp-batch-2"}}:row))&&
+          isDeepStrictEqual(await columns(),schema),"native_conditional_batch_mcp_verified");
+        const batchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_replay");
+        assert(batchNoop.changed===false&&batchNoop.nativeMatch==="not_dispatched"&&
+          isDeepStrictEqual(batchNoop.updatedRecordIds,[]),"native_conditional_batch_replay");
+        await apply([["UpdateRecord",table,1,{Untouched:"sentinel-0"}],["UpdateRecord",table,2,{Value:next[1]!}]]);
+        assert(isDeepStrictEqual(await read(),desired),"native_conditional_batch_mcp_restore");
+
         // Row 1 was seeded at zero-based index 0. Check the baseline before testing the guard.
         assert(desired.find(row=>row.id===1)?.fields.Untouched==="sentinel-0","native_text_conjunction_baseline");
         // A guard that is already desired must still be a native condition.
@@ -1091,6 +1114,7 @@ async function run(): Promise<void> {
         assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_text_match_acl_ids");
         try{
           await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"done","denied-by-gia"));
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",conditionalBatch);
           assert(isDeepStrictEqual(await read(),replacement),"native_text_match_protected_policy");
         }finally{await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);}
         const viewer="compat-native-text-match-viewer@example.invalid";

@@ -138,12 +138,12 @@ or dispatching a native write.
 Explicit native conditional matching on 1–8 stored Text cells moves the
 conjunction of observed values and row ID into the native no-add update,
 including already-desired guards while writing only pending fields.
-It uses existing single-row reconciliation and strict native acknowledgement
-to separate verified match,
-corroborated skip, no dispatch and uncertain effects under unrestricted policy.
-Either native slot requires corroborating visible typed readback before its
-outcome is disclosed, without claiming atomic schema/policy or row-incarnation
-guarantees.
+It shares single-row and bounded multi-row reconciliation, grouping explicit
+guard and changed-field shapes into one native bundle. Strict native slot
+correlation separates verified match, corroborated skip, mixed application,
+no dispatch and uncertain effects under unrestricted policy. Both native slot
+outcomes require corroborating visible typed readback before disclosure,
+without claiming atomic batch CAS, schema/policy or row-incarnation guarantees.
 Explicit verified record deletion composes the same sparse typed expected
 field checks with unrestricted bootstrap policy, one native removal and
 bounded native absence observation under unchanged schema. It refuses already

@@ -4,17 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Bounded native conditional record batches
-
-Generalize the existing `reconcile_record` native Text-match protection to
-`reconcile_records`, retaining explicit per-row guards, changed-only fields,
-Owner and unrestricted bootstrap policy, and one bounded native request. First
-qualify mixed matched/skipped slots and heterogeneous guarded action bundles
-against the retained native fixture across the supported Grist versions. Then
-share the existing dispatch and readback mechanism, preserving the single-row
-contract and exposing partial/uncertain outcomes without claiming a batch CAS
-or disclosing cell values. Do not select broader native lookup types or fall
-back to unconditional writes.
+No selected unfinished work.
 
 ## Deferred work
 

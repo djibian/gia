@@ -107,12 +107,16 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    source-cell values are not proof of target-row existence or access.
    Explicit native conditional Text matching reuses fresh Owner, unrestricted
    bootstrap policy and stable schema checks. Only 1–8 selected stored Text
-   columns and a known row ID may form the fixed native no-add conjunction.
+   columns and a known row ID may form each fixed native no-add conjunction.
    All selected observed values are guards, even already-desired fields;
-   only pending fields are written. Reserved lookup names are refused. Native acknowledgement must distinguish exactly
-   matched and skipped slots; neither outcome is disclosed without corroborating
+   only pending fields are written. Bounded batches group identical guard and
+   patch shapes in one native bundle; no-op rows are omitted. Reserved lookup
+   names are refused. Native acknowledgement must distinguish exactly the
+   request-correlated matched and skipped slots; no outcome is disclosed without corroborating
    visible typed observations of all selected cells, stable schema and renewed Owner/unrestricted
-   policy. Both uncorroborated outcomes remain uncertain. No raw match data,
+   policy. Uncorroborated outcomes leave the attempted subset uncertain;
+   skipped slots are never verified effects, and matched slots are not
+   verified desired state without exact readback. No raw match data,
    fallback after dispatch, atomic
    schema/policy or row-incarnation claim.
    Verified record deletion reuses exact typed expectations and stable schema
