@@ -726,18 +726,28 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         const isolated=await execute(`
           if(location.origin!==arguments[0]||location.pathname!=="/api/profile/user"||
             window.gristDocPageModel)return null;
-          const profile=JSON.parse(document.body.innerText);
+          const profile=JSON.parse(document.querySelector("pre")?.textContent??document.body.innerText);
           if(profile.id!==arguments[1]||profile.email!==arguments[2])return null;
           // These are the two supported persistent storage backends. No other keys
           // are touched, and the previous document is already gone.
           const stores=[localStorage,sessionStorage];
-          const hadSavedPosition=stores.some(store=>store.getItem(arguments[3])!==null);
+          const saved=stores.map(store=>store.getItem(arguments[3]));
+          const hadSavedPosition=saved.some(value=>value!==null);
+          // CursorMonitor ignores another page's position. Distinguish the
+          // input which could actually restore on this navigation.
+          const hadSamePagePosition=saved.some(value=>{
+            if(value===null)return false;
+            try{return JSON.parse(value)?.position?.viewId===arguments[4];}
+            catch{return false;}
+          });
           for(const store of stores)store.removeItem(arguments[3]);
-          return {hadSavedPosition,cleared:stores.every(store=>store.getItem(arguments[3])===null)};
-        `,[neutralUrl.origin,ownerProfile.id,ownerEmail,cursorKey]) as {hadSavedPosition:boolean;cleared:boolean}|null;
+          return {hadSavedPosition,hadSamePagePosition,cleared:stores.every(store=>store.getItem(arguments[3])===null)};
+        `,[neutralUrl.origin,ownerProfile.id,ownerEmail,cursorKey,drillPage]) as
+          {hadSavedPosition:boolean;hadSamePagePosition:boolean;cleared:boolean}|null;
         assertThat(isolated?.cleared===true,"native_drill_saved_cursor_isolation_unconfirmed");
         console.log(JSON.stringify({version,surface:"web",scope:"native_drill_cursor_isolation",
-          groupKey:fixture.key,hadSavedPosition:isolated.hadSavedPosition,status:"PASS"}));
+          groupKey:fixture.key,hadSavedPosition:isolated.hadSavedPosition,
+          hadSamePagePosition:isolated.hadSamePagePosition,status:"PASS"}));
         await navigate(driverBase,sessionId,drillUrl.toString());
       };
       const ordinaryDrillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
