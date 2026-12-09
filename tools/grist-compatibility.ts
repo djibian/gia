@@ -950,6 +950,102 @@ async function run(): Promise<void> {
       } finally { await apply([["RemoveTable",table]]); }
     }
 
+    // One selected Text cell: native exact matching and the actual MCP path.
+    {
+      const matchDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Native Text Match"}),"native_text_match_doc"),"create_document");
+      const table="Compat_NativeTextMatch";
+      const root="/api/docs/"+encodeURIComponent(matchDoc),path=root+"/tables/"+table+"/records";
+      const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,root+"/apply",
+        {method:"POST",body:JSON.stringify(actions)});
+      const read=async()=>(await gristApi(gristBaseUrl,apiKey,path+"?cellFormat=typed") as MetaRecords).records;
+      const columns=()=>gristApi(gristBaseUrl,apiKey,path.replace(/\/records$/,"/columns"));
+      const action=(ids:number[],old:string[],desired:string[])=>["BulkAddOrUpdateRecord",table,
+        {id:ids,Value:old},{Value:desired},{add:false,update:true,on_many:"none"}];
+      const run=async(ids:number[],old:string[],desired:string[])=>{
+        const native=await apply([action(ids,old,desired)]) as {retValues:unknown[]};
+        assert(Array.isArray(native.retValues)&&native.retValues.length===1,"native_text_match_ack");
+        const ack=native.retValues[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:number[][]};
+        assert(Array.isArray(ack?.recordIds)&&ack.recordIds.length===ids.length&&
+          ack.recordIds.every((slot,i)=>Array.isArray(slot)&&(slot.length===0||slot.length===1&&slot[0]===ids[i]))&&
+          isDeepStrictEqual(ack.addRecordIds,[])&&
+          isDeepStrictEqual(ack.updateRecordIds,ack.recordIds.filter(slot=>slot.length===1)),"native_text_match_slots");
+        return ack.recordIds;
+      };
+      const request=(recordId:number,old:string,desired:string)=>({action:"reconcile_record",documentId:matchDoc,
+        tableId:table,recordId,expected:{Value:old},fields:{Value:desired},requireNativeMatch:true});
+      const keys=["A","a"," A","A ","é","e\u0301","001","1","true",""," "],ids=keys.map((_k,i)=>i+1);
+      const next=ids.map(i=>i%2===0?" 00"+i:"é-"+i);
+      await apply([["AddTable",table,[{id:"Value",type:"Text"},{id:"Untouched",type:"Text"}]],
+        ...keys.map((key,i)=>["AddRecord",table,i+1,{Value:key,Untouched:"sentinel-"+i}])]);
+      try{
+        const before=await read(),schema=await columns();
+        assert(before.length===ids.length&&before.every(row=>row.fields.Value===keys[row.id-1]),"native_text_match_fixture");
+        const wrong=keys.map((_key,i)=>keys[(i+1)%keys.length]!);
+        assert((await run(ids,wrong,next)).every(slot=>slot.length===0)&&
+          isDeepStrictEqual(await read(),before),"native_text_match_wrong_text");
+        assert(isDeepStrictEqual(await run(ids,keys,next),ids.map(id=>[id]))&&
+          isDeepStrictEqual(await read(),before.map(row=>({...row,fields:{...row.fields,Value:next[row.id-1]}}))),
+          "native_text_match_exact");
+        const afterExact=await read();
+        assert(isDeepStrictEqual(await run([999],["absent"],["must-not-add"]),[[]])&&
+          isDeepStrictEqual(await read(),afterExact),"native_text_match_no_add");
+        await apply([["UpdateRecord",table,1,{Value:""}]]);
+        const empty=await read();
+        assert(empty.find(row=>row.id===1)?.fields.Value==="","native_text_match_empty_fixture");
+        const [one,two]=await Promise.all([run([1],[""],["left"]),run([1],[""],["right"])]);
+        assert(one[0]!.length+two[0]!.length===1&&isDeepStrictEqual(await read(),
+          empty.map(row=>row.id===1?{...row,fields:{...row.fields,Value:one[0]!.length?"left":"right"}}:row)),
+          "native_text_match_single_winner");
+        await apply([["UpdateRecord",table,1,{Value:null}]]);
+        const nullState=await read();
+        assert(nullState.find(row=>row.id===1)?.fields.Value===null&&
+          isDeepStrictEqual(await run([1],[""],["must-not-write"]),[[]])&&
+          isDeepStrictEqual(await read(),nullState),"native_text_match_null_not_empty");
+        await apply([["UpdateRecord",table,1,{Value:["E","ValueError","synthetic error"]}]]);
+        const errorState=await read(),errorValue=errorState.find(row=>row.id===1)?.fields.Value;
+        assert(Array.isArray(errorValue)&&errorValue[0]==="E"&&
+          isDeepStrictEqual(await run([1],["synthetic error"],["must-not-write"]),[[]])&&
+          isDeepStrictEqual(await read(),errorState),"native_text_match_error_not_string");
+        await apply([["UpdateRecord",table,1,{Value:"restored"}]]);
+        const snapshot=await read();
+        const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_mcp");
+        assert(changed.changed===true&&changed.persistedRecordVerified===true&&changed.nativeMatch==="matched"&&
+          isDeepStrictEqual(await read(),snapshot.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"done"}}:row)),
+          "native_text_match_mcp_changed");
+        const noop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_noop");
+        assert(noop.changed===false&&noop.nativeMatch==="not_dispatched"&&noop.persistedRecordVerified===true,"native_text_match_mcp_noop");
+        const desired=await read();
+        await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"restored","different"));
+        assert(isDeepStrictEqual(await read(),desired),"native_text_match_mcp_conflict_preservation");
+        const last=ids[ids.length-1]!;
+        await apply([["RemoveRecord",table,last],["AddRecord",table,last,{Value:"replacement",Untouched:"replacement"}]]);
+        const replacement=await read();
+        assert(isDeepStrictEqual(await run([last],[next[last-1]!],["must-not-write"]),[[]])&&
+          isDeepStrictEqual(await read(),replacement),"native_text_match_reused_id");
+        const added=await apply([["AddRecord","_grist_ACLResources",-1,{tableId:table,colIds:"*"}],
+          ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER",permissionsText:"-R"}]]) as {retValues:number[]};
+        const [resourceId,ruleId]=added.retValues;
+        assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_text_match_acl_ids");
+        try{
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"done","denied-by-gia"));
+          assert(isDeepStrictEqual(await read(),replacement),"native_text_match_protected_policy");
+        }finally{await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);}
+        const viewer="compat-native-text-match-viewer@example.invalid";
+        const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Native text match viewer");
+        const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
+          method:"PATCH",body:JSON.stringify({delta:{users:{[viewer]:role}}})});
+        await access("viewers");
+        try{
+          const denied=await gristStatus(gristBaseUrl,viewerKey,root+"/apply",{
+            method:"POST",body:JSON.stringify([action([1],["done"],["denied"])])});
+          assert(denied===403&&isDeepStrictEqual(await read(),replacement),"native_text_match_viewer_refusal");
+        }finally{await access(null);}
+        assert(isDeepStrictEqual(await columns(),schema),"native_text_match_schema_preservation");
+        console.log("native conditional Text reconciliation: exact match, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
+      }finally{await apply([["RemoveTable",table]]);}
+    }
+
     // Long valid Unicode seed keys exceed ordinary HTTP request-target budgets.
     // Exercise the actual MCP path, native read equivalence and ACL visibility.
     {

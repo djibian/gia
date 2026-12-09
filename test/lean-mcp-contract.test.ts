@@ -1353,3 +1353,17 @@ test("explicit query projection is bounded and retains the legacy query shape",(
     assert.equal(schema.safeParse({...request,columnIds}).success,false);
   assert.equal(schema.safeParse({...request,columnIds:[],hidden:true}).success,false);
 });
+
+test("native conditional matching is explicit and bounded to one Text field",()=>{
+  const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
+  const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:7,
+    expected:{Name:"A"},fields:{Name:"B"},requireNativeMatch:true};
+  assert.deepEqual(schema.parse(request),request);
+  for(const invalid of [{...request,requireNativeMatch:false},{...request,expected:{Name:1},fields:{Name:2}},
+    {...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:"D"}},
+    {...request,expected:{sort_by:"A"},fields:{sort_by:"B"}},
+    {action:"reconcile_records",documentId:"doc",tableId:"Items",records:[
+      {recordId:7,expected:{Name:"A"},fields:{Name:"B"}},{recordId:8,expected:{Name:"C"},fields:{Name:"D"}}],
+      requireNativeMatch:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

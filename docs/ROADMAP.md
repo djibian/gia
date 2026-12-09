@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Qualify the disposable native summary drill-down witness against cursor
-restoration and pending view loads (#543). Isolate saved position only in
-the synthetic browser before navigation; verify native loading completion,
-then observe one accepted cursor selection without redispatch on mismatch.
-Retain existing link, chain, unlink and preservation obligations. Adopt only
-if the experiment demonstrates a meaningful oracle boundary; keep production
-runtime unchanged and preserve #540 until its independent disposition.
+No selected unfinished work.
 
 ## Deferred work
 
