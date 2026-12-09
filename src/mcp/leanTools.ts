@@ -974,6 +974,16 @@ export function registerLeanTools(
           recordIds: z.array(positiveIdSchema).min(1).max(8)
             .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
         }).strict(),
+        z.object({
+          action: z.literal("column_formulas"),
+          documentId: documentIdSchema,
+          tableId: tableIdSchema,
+          columnIds: z.array(publicStableIdSchema).min(1).max(8)
+            .refine(ids=>new Set(ids).size===ids.length,"Column IDs must be distinct."),
+          includeDependencies: z.boolean().optional(),
+          recordIds: z.array(positiveIdSchema).min(1).max(8)
+            .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
+        }).strict(),
         z
           .object({
             action: z.literal("style_rules"),
@@ -1024,6 +1034,10 @@ export function registerLeanTools(
           case "column_formula":
             return textResult(await grist.inspectColumnFormula(
               input.documentId, input.tableId, input.columnId, input.includeDependencies, input.recordIds
+            ));
+          case "column_formulas":
+            return textResult(await grist.inspectColumnFormulas(
+              input.documentId, input.tableId, input.columnIds, input.includeDependencies, input.recordIds
             ));
           case "style_rules":
             return textResult(await grist.inspectStyleRules(

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement
+  inspectColumnFormulas, planColumnFormulaReplacement, verifyColumnFormulaReplacement
 } from "../src/grist/columnFormulaReplacement.js";
+
+const inspectColumnFormula = (raw: unknown, columnId: string, limit: number, dependencies = false) =>
+  inspectColumnFormulas(raw,[columnId],limit,dependencies)[0]!.observation;
 
 const before = {
   columns: [

@@ -94,7 +94,7 @@ import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type Form
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormula, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacement, verifyColumnFormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
@@ -594,6 +594,18 @@ export class AuthorizedGristService {
     documentIdOrUrl: string, tableId: string, columnId: string,
     includeDependencies = false, recordIds?: readonly number[]
   ): Promise<unknown> {
+    const result = await this.inspectColumnFormulas(
+      documentIdOrUrl, tableId, [columnId], includeDependencies, recordIds);
+    const base = {documentId:result.documentId,tableId:result.tableId,...result.columns[0]!};
+    if (!("calculation" in result)) return base;
+    const {columnIds: _columns, ...legacy} = result.calculation;
+    return {...base, calculation: legacy};
+  }
+
+  async inspectColumnFormulas(
+    documentIdOrUrl: string, tableId: string, columnIds: readonly string[],
+    includeDependencies = false, recordIds?: readonly number[]
+  ) {
     return this.execute("inspect_column_formula", documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
       await this.inner.assertDocumentOwner(id);
@@ -601,17 +613,20 @@ export class AuthorizedGristService {
       if (recordIds !== undefined) assertCalculationRecordIds(recordIds, limit);
       const read = () => this.inner.listColumns(id, tableId, {hidden:false});
       const before = await read();
-      const observation = inspectColumnFormula(before, columnId, limit, includeDependencies);
-      const base = {documentId:id,tableId,columnId,...observation};
+      const columns = inspectColumnFormulas(before, columnIds, limit, includeDependencies)
+        .map(({columnId, observation}) => ({columnId, ...observation}));
+      const base = {documentId:id,tableId,columns};
       if (recordIds === undefined) return base;
+      const eligible = columns.filter(column => column.status === "observed" &&
+        column.formulaKind !== "data").map(column => column.columnId);
       const context = {channel:"native_rest_api",identity:"current_grist_credential",
-        triggerEventQualified:false,recordIds};
-      if (observation.status !== "observed" || observation.formulaKind === "data") {
+        triggerEventQualified:false,recordIds,columnIds:eligible};
+      if (eligible.length === 0) {
         return {...base,calculation:{...context,status:"unsupported"}};
       }
       const calculation = await observeNativeCalculation(() => this.inner.queryRecords(id, tableId, {
         filter:{id:[...recordIds]},limit:recordIds.length,hidden:false,cellFormat:"typed"
-      }), read, before, recordIds, [columnId]);
+      }), read, before, recordIds, eligible);
       return {...base,calculation:{...context,...calculation}};
     });
   }

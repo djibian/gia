@@ -34,7 +34,10 @@ selected helper results without exposing raw cells or claiming visual rendering.
 Ordinary formula inspection observes visible calculated and trigger columns,
 persisted recalculation mode and stable dependency IDs, advisory lexical
 references and bounded native result classifications through the same
-observation mechanism as conditional styles. Differential formula replacement
+observation mechanism as conditional styles. Explicit bounded formula sets share
+one Owner-gated schema snapshot, native typed row read and metadata recheck,
+with ordered eligible-column classifications and independent structural
+observations for unqualified columns. Differential formula replacement
 can also change the recognized native trigger policy on supported
 ordinary columns, resolving explicit stable dependencies including self-dependency.
 Deterministic trigger-column seeds support the same policy for already existing

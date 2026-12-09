@@ -157,12 +157,27 @@ function inspectRecalculation(column: Column, columns: ReadonlyMap<string, Colum
   return {status: "observed" as const, mode, dependencyColumnIds: dependencies};
 }
 
-/** Observe only an ordinary public column; lexical hints are not a native dependency graph. */
-export function inspectColumnFormula(raw: unknown, columnId: string, limit: number, includeDependencies = false) {
-  if (!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public formula column ID.");
+/** Observe explicit ordinary columns from one complete snapshot; lexical hints are advisory. */
+export function inspectColumnFormulas(raw: unknown, columnIds: readonly string[], limit: number, includeDependencies = false) {
+  if (!Array.isArray(columnIds) || columnIds.length < 1 || columnIds.length > 8 ||
+      new Set(columnIds).size !== columnIds.length ||
+      columnIds.some(id => typeof id !== "string" || !PUBLIC_FORMULA_COLUMN_ID.test(id))) {
+    throw new Error("Provide one to eight distinct public formula column IDs.");
+  }
   const columns = snapshot(raw, limit);
-  const target = columns.get(columnId);
-  if (!target) throw new Error("Target column is not present in the visible native schema.");
+  const visible = [...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id));
+  const schema = visible.flatMap(([id, column]) => typeof column.fields.type === "string" && column.fields.type
+    ? [{id, type: column.fields.type}] : []);
+  return columnIds.map((columnId: string) => {
+    const target = columns.get(columnId);
+    if (!target) throw new Error("Target column is not present in the visible native schema.");
+    return {columnId, observation: inspectFormulaColumn(target, columns, includeDependencies,
+      schema, schema.length === visible.length)};
+  });
+}
+
+function inspectFormulaColumn(target: Column, columns: ReadonlyMap<string, Column>,
+  includeDependencies: boolean, schema: {id:string;type:string}[], completeSchema: boolean) {
   const {isFormula, formula, type} = target.fields;
   if (typeof isFormula !== "boolean" || typeof formula !== "string" ||
       typeof type !== "string" || !type) return {status: "incomplete" as const, formulaKind: "unknown" as const};
@@ -170,11 +185,8 @@ export function inspectColumnFormula(raw: unknown, columnId: string, limit: numb
   const recalculation = formulaKind === "trigger" ? inspectRecalculation(target, columns) : undefined;
   const context = {formulaKind, ...(recalculation ? {recalculation} : {})};
   if (formula.length > 4096 || formula.includes("\0")) return {...context, status: "protected" as const};
-  const visible = [...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id));
-  const schema = visible.flatMap(([id, column]) => typeof column.fields.type === "string" && column.fields.type
-    ? [{id, type: column.fields.type}] : []);
   const analysis = includeDependencies && formulaKind !== "data" && formula.trim()
-    ? schema.length === visible.length
+    ? completeSchema
       ? {dependencyAnalysis: new FormulaInspector().inspect(formula, schema)}
       : {dependencyAnalysisIncomplete: true as const}
     : {};

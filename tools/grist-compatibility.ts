@@ -3878,6 +3878,20 @@ async function run(): Promise<void> {
     }),"native_calculated_error_observation") as {calculation?:{status:string;rows?:unknown}};
     assert(errorResult.calculation?.status==="observed"&&isDeepStrictEqual(errorResult.calculation.rows,
       [{recordId:defaulted!.id,observation:"returned",results:["error"]}]),"native_calculated_error_not_observed");
+    const formulaMatrix = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
+      columnIds:["Dependent","Base","Echo"],includeDependencies:true,recordIds:[defaulted!.id]
+    }),"native_formula_matrix") as {columns?:{columnId:string;formulaKind:string;status:string}[];
+      calculation?:{status:string;columnIds?:string[];rows?:unknown}};
+    assert(isDeepStrictEqual(formulaMatrix.columns?.map(({columnId,formulaKind,status})=>
+      ({columnId,formulaKind,status})),[
+        {columnId:"Dependent",formulaKind:"trigger",status:"observed"},
+        {columnId:"Base",formulaKind:"data",status:"observed"},
+        {columnId:"Echo",formulaKind:"calculated",status:"observed"}]) &&
+      formulaMatrix.calculation?.status==="observed" &&
+      isDeepStrictEqual(formulaMatrix.calculation.columnIds,["Dependent","Echo"]) &&
+      isDeepStrictEqual(formulaMatrix.calculation.rows,[{recordId:defaulted!.id,
+        observation:"returned",results:["non_boolean","error"]}]),"native_formula_matrix_wrong");
     await callTool(bridgeBaseUrl,"grist_change_structure",{...echoFormula,formula:"$Base"});
 
     // Compose native MCP changes with actual inserts and manual updates on a disposable document.

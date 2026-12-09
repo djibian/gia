@@ -185,7 +185,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "column_dependencies", "reference_relation", "summary_group", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "column_formulas", "column_dependencies", "reference_relation", "summary_group", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
@@ -193,6 +193,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "reference_relation: {action,documentId,tableId,columnId,pairs?:[{sourceRecordId,targetRecordId}]}; Owner-visible stable reciprocal identity. Optional 1..8 distinct pairs classify both directions using current-credential typed REST: member/not_member/not_returned/censored/error/unknown; no raw values, private refs, atomic snapshot or propagation proof.",
       "column_dependencies: {action,documentId,tableId,columnId}; Owner-visible incoming direct native schema references and independent field-local reference display pointers plus navigable-widget fields, sorts, filter identities, select-by endpoints and supported chart/calendar/custom mapping roles, plus common and independent field-local dropdown AST operands and advisory ordinary formula/common column/raw-row/independent field style lexical hints. Per-domain bounded references, incomplete/truncated flags; no filter values/private options, complete graph or predicted mutation effect.",
       "column_formula: {action,documentId,tableId,columnId,includeDependencies?,recordIds?}; observe ordinary formula text/kind, persisted trigger mode and stable dependency IDs; optional advisory lexical hints and classified native results for 1..8 explicit row IDs. No raw cells or private refs.",
+      "column_formulas: {action,documentId,tableId,columnIds:[1..8 distinct public IDs],includeDependencies?,recordIds?}; request-ordered column observations from one snapshot; one optional shared native row observation and schema recheck, with calculation.columnIds selecting only observed calculated/trigger columns in order; results align to that list. Unqualified columns remain visible structurally; no raw cells.",
       "choice_options: {action,documentId,tableId,columnId,widgetId?}; observe common or persisted field-local configured Choice/ChoiceList labels and bounded supported colors independently, with protected/incomplete statuses. Field edits require existing separate settings and Owner; inherited settings are not activated.",
       "field_presentation_source: {action,documentId,tableId,columnId,widgetId}; observe persisted owner, bounded transition support and common rule count when verified, no raw options.",
       "appearance_options: {action,documentId,tableId,columnId,widgetId?}; persisted base cell/header appearance, wrap and alignment, not computed CSS or conditional override.",
@@ -203,7 +204,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "Document inspection reports persisted locale and timezone when available, with explicit settings completeness.",
       "Style inspection requires native Owner proof and complete bounded native metadata. It does not establish browser rendering.",
       "Choice inspection requires native Owner proof and an ordinary visible column. Observed common configured labels/colors do not prove local field appearance, menu membership or value validation.",
-      "Column formula inspection requires native Owner proof and a visible stable column ID. Native result classifications do not establish trigger events or a complete dependency graph.",
+      "Column formula inspection requires native Owner proof and explicit visible stable column IDs. Native result classifications do not establish trigger events or a complete dependency graph.",
       "Page widget inspection projects native form fields using stable table and column IDs. Persisted section publication intent does not establish public access.",
       "ACL inspection requires native Owner proof; optional schemaImpact identifies references, not effective security. Share context reports only whether a native share metadata row was observed, not dynamic rules or public access.",
       "Policy coverage classifies persisted components only. For native evidence, compose current-credential observation and explicitly authorized operations; never infer permissions from structural coverage."
