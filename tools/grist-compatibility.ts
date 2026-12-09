@@ -947,6 +947,94 @@ async function run(): Promise<void> {
           assert(denied===403&&isDeepStrictEqual(await read(),before),"native_create_only_viewer_refusal");
         } finally { await access(null); }
         console.log("native create-only regression: exact Text, mixed ack, no update, overlapping concurrent requests, duplicates and viewer refusal PASS");
+        // Native tuple identity is a conjunction, not a concatenated synthetic key.
+        const tupleTable="Compat_CompositeKey";
+        const tuplePath=root+"/tables/"+tupleTable+"/records";
+        const tupleRead=async(filter?:Record<string,string[]>,limit?:number)=>
+          (await gristApi(gristBaseUrl,apiKey,tuplePath+
+            (filter?"?filter="+encodeURIComponent(JSON.stringify(filter))+
+              (limit===undefined?"":"&limit="+limit):"")) as MetaRecords).records;
+        const tupleSeed=(name:string,group:string,qty:number)=>({require:{Name:name,GroupCode:group},fields:{Qty:qty}});
+        const tuplePut=(records:ReturnType<typeof tupleSeed>[],key=apiKey)=>
+          gristApi(gristBaseUrl,key,tuplePath+"?noupdate=true&onmany=none",
+            {method:"PUT",body:JSON.stringify({records})}) as ReturnType<typeof put>;
+        const exact=(name:string,group:string)=>tupleRead({Name:[name],GroupCode:[group]},2);
+        await apply([["AddTable",tupleTable,[
+          {id:"Name",type:"Text"},{id:"GroupCode",type:"Text"},{id:"Qty",type:"Int"}
+        ]]]);
+        try {
+          const schema=await gristApi(gristBaseUrl,apiKey,tuplePath.replace(/\/records$/,"/columns"));
+          const seeds=[tupleSeed("A","X",1),tupleSeed("A","Y",2),tupleSeed("a","X",3),
+            tupleSeed("a","Y",4),tupleSeed("A"," X",5),tupleSeed("A","X ",6),
+            tupleSeed("é","e\u0301",7),tupleSeed("e\u0301","é",8),
+            tupleSeed("a|b","c",9),tupleSeed("a","b|c",10)];
+          const slots=ack(await tuplePut(seeds),seeds.length);
+          const baseline=await tupleRead();
+          assert(baseline.length===seeds.length&&seeds.every((seed,i)=>
+            slots[i]!.length===1&&baseline.some(row=>row.id===slots[i]![0]&&
+              row.fields.Name===seed.require.Name&&row.fields.GroupCode===seed.require.GroupCode&&
+              row.fields.Qty===seed.fields.Qty)),"native_tuple_seed_identity");
+          for(const [i,seed] of seeds.entries()){
+            const found=await exact(seed.require.Name,seed.require.GroupCode);
+            assert(found.length===1&&found[0]!.id===slots[i]![0]&&
+              isDeepStrictEqual(found[0],baseline.find(row=>row.id===slots[i]![0])),
+              "native_tuple_exact_read");
+          }
+          assert((await exact("A","missing")).length===0&&(await exact("missing","X")).length===0,
+            "native_tuple_missing_component");
+          // A combined IN filter is a Cartesian candidate superset, not a
+          // set of paired tuples. Demonstrate both extra pairs and saturation.
+          const broad={Name:["A","a"],GroupCode:["X","Y"]};
+          const candidates=await tupleRead(broad,5),saturated=await tupleRead(broad,2);
+          assert(candidates.length===4&&
+            isDeepStrictEqual(candidates.map(row=>row.id).sort((a,b)=>a-b),
+              slots.slice(0,4).flat().sort((a,b)=>a-b))&&saturated.length===2&&
+            saturated.every(row=>candidates.some(candidate=>isDeepStrictEqual(row,candidate))),
+            "native_tuple_cross_product_limit");
+          const replay=ack(await tuplePut(seeds.map(seed=>({...seed,fields:{Qty:999}}))),seeds.length);
+          assert(replay.every(slot=>slot.length===0)&&isDeepStrictEqual(await tupleRead(),baseline),
+            "native_tuple_no_update");
+          const mixed=ack(await tuplePut([tupleSeed("A","X",999),tupleSeed("A","Z",11),
+            tupleSeed("a","Y",999)]),3);
+          const afterMixed=await tupleRead();
+          assert(mixed[0]!.length===0&&mixed[1]!.length===1&&mixed[2]!.length===0&&
+            afterMixed.length===baseline.length+1&&baseline.every(row=>
+              afterMixed.some(item=>isDeepStrictEqual(item,row)))&&
+            afterMixed.some(row=>row.id===mixed[1]![0]&&row.fields.Name==="A"&&
+              row.fields.GroupCode==="Z"&&row.fields.Qty===11),"native_tuple_mixed_slots");
+          const [left,right]=await Promise.all([
+            tuplePut([tupleSeed("race","L",20),tupleSeed("race","shared",21)]),
+            tuplePut([tupleSeed("race","shared",31),tupleSeed("other","shared",32)])
+          ]);
+          const l=ack(left,2),r=ack(right,2),shared=await exact("race","shared");
+          const raceRows=await tupleRead();
+          assert(l[0]!.length===1&&r[1]!.length===1&&l[1]!.length+r[0]!.length===1&&
+            shared.length===1&&shared[0]!.id===(l[1]![0]??r[0]![0])&&
+            shared[0]!.fields.Qty===(l[1]!.length?21:31)&&
+            raceRows.length===afterMixed.length+3&&afterMixed.every(row=>
+              raceRows.some(item=>isDeepStrictEqual(item,row)))&&
+            raceRows.some(row=>row.id===l[0]![0]&&row.fields.Name==="race"&&row.fields.GroupCode==="L"&&row.fields.Qty===20)&&
+            raceRows.some(row=>row.id===r[1]![0]&&row.fields.Name==="other"&&row.fields.GroupCode==="shared"&&row.fields.Qty===32),
+            "native_tuple_concurrent_overlap");
+          await gristApi(gristBaseUrl,apiKey,tuplePath,{method:"POST",body:JSON.stringify({
+            records:[{fields:{Name:"A",GroupCode:"X",Qty:88}}]})});
+          const duplicates=await exact("A","X"),beforeDuplicate=await tupleRead();
+          const skipped=ack(await tuplePut([tupleSeed("A","X",999)]),1);
+          assert(duplicates.length===2&&new Set(duplicates.map(row=>row.id)).size===2&&
+            skipped[0]!.length===0&&isDeepStrictEqual(await tupleRead(),beforeDuplicate),
+            "native_tuple_duplicate_existing");
+          await access("viewers");
+          try{
+            const before=await tupleRead();
+            const denied=await gristStatus(gristBaseUrl,viewerKey,tuplePath+"?noupdate=true&onmany=none",{
+              method:"PUT",body:JSON.stringify({records:[tupleSeed("viewer","forbidden",1)]})});
+            assert(denied===403&&isDeepStrictEqual(await tupleRead(),before),"native_tuple_viewer_refusal");
+          }finally{await access(null);}
+          assert(isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,tuplePath.replace(/\/records$/,"/columns")),schema),
+            "native_tuple_schema_preservation");
+          console.log("native composite-key evidence: exact tuple reads, cross-product limit, create-only slots, race, duplicates and viewer refusal PASS");
+        }finally{await apply([["RemoveTable",tupleTable]]);}
+
       } finally { await apply([["RemoveTable",table]]); }
     }
 
