@@ -168,7 +168,7 @@ export function inspectColumnFormulas(raw: unknown, columnIds: readonly string[]
   const visible = [...columns].filter(([id]) => PUBLIC_FORMULA_COLUMN_ID.test(id));
   const schema = visible.flatMap(([id, column]) => typeof column.fields.type === "string" && column.fields.type
     ? [{id, type: column.fields.type}] : []);
-  return columnIds.map(columnId => {
+  return columnIds.map((columnId: string) => {
     const target = columns.get(columnId);
     if (!target) throw new Error("Target column is not present in the visible native schema.");
     return {columnId, observation: inspectFormulaColumn(target, columns, includeDependencies,

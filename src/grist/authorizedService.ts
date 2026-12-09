@@ -594,11 +594,11 @@ export class AuthorizedGristService {
     documentIdOrUrl: string, tableId: string, columnId: string,
     includeDependencies = false, recordIds?: readonly number[]
   ): Promise<unknown> {
-    const {columns, calculation, ...scope} = await this.inspectColumnFormulas(
+    const result = await this.inspectColumnFormulas(
       documentIdOrUrl, tableId, [columnId], includeDependencies, recordIds);
-    const base = {...scope, ...columns[0]!};
-    if (!calculation) return base;
-    const {columnIds: _columns, ...legacy} = calculation;
+    const base = {documentId:result.documentId,tableId:result.tableId,...result.columns[0]!};
+    if (!("calculation" in result)) return base;
+    const {columnIds: _columns, ...legacy} = result.calculation;
     return {...base, calculation: legacy};
   }
 

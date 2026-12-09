@@ -89,11 +89,13 @@ test("formula matrix shares Owner proof, schema and one native read, preserving 
   assert(!JSON.stringify(actual).includes("private"));
   const stale=harness(true,true,true);
   const result=await stale.service.inspectColumnFormulas("doc-1","Items",["Total","Other"],false,[1,2]);
-  assert.equal(result.calculation?.status,"unknown");
+  assert("calculation" in result);
+  assert.equal(result.calculation.status,"unknown");
   const noFormula=harness();
   const unsupported=await noFormula.service.inspectColumnFormulas("doc-1","Items",["Base"],false,[1,2]);
-  assert.equal(unsupported.calculation?.status,"unsupported");
-  assert.deepEqual(unsupported.calculation?.columnIds,[]);
+  assert("calculation" in unsupported);
+  assert.equal(unsupported.calculation.status,"unsupported");
+  assert.deepEqual(unsupported.calculation.columnIds,[]);
   assert.deepEqual(noFormula.calls,["doc:read","owner","columns"]);
   const denied=harness(false);
   await assert.rejects(()=>denied.service.inspectColumnFormulas("doc-1","Items",["Other","Total"]),/owner required/);
