@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Expose a bounded read-only preview of `reconcile_record` and `reconcile_records`
-through their existing action branches. Reuse the exact typed plan, grants,
-Owner proof, applicable native policy, freshness checks and deployment limits.
-Return only ordered pending record and column IDs. Qualify against native
-Grist with readback, verify execution recomputes the plan, and retain the
-current distinction between a prediction and a verified write effect.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -1156,12 +1156,13 @@ export function registerLeanTools(
           .strict(),
         reconcileRowSchema.extend({
           action:z.literal("reconcile_record"),documentId:documentIdSchema,tableId:publicStableIdSchema,
-          requireNativeMatch:z.literal(true).optional()
+          requireNativeMatch:z.literal(true).optional(),preview:z.literal(true).optional()
         }).refine(matchingReconcileFields,"Expected and desired field sets must match.")
           .refine(input=>!input.requireNativeMatch||nativeTextMatchSupported(input.expected,input.fields),
             "Native conditional matching requires one selected Text field."),
         z.object({
           action:z.literal("reconcile_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          preview:z.literal(true).optional(),
           records:z.array(reconcileRowSchema.refine(matchingReconcileFields,"Expected and desired field sets must match."))
             .min(2).max(limits.maxWriteRecords>0?Math.min(16,limits.maxWriteRecords):16)
             .refine(rows=>new Set(rows.map(row=>row.recordId)).size===rows.length,"Record IDs must be unique.")
@@ -1204,9 +1205,11 @@ export function registerLeanTools(
               )
             );
           case "reconcile_record":
-            return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields,input.requireNativeMatch));
+            return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields,{
+              requireNativeMatch:input.requireNativeMatch===true,preview:input.preview===true
+            }));
           case "reconcile_records":
-            return textResult(await grist.reconcileRecords(input.documentId,input.tableId,input.records));
+            return textResult(await grist.reconcileRecords(input.documentId,input.tableId,input.records,input.preview));
           case "delete_verified_records":
             return textResult(await grist.deleteVerifiedRecords(input.documentId,input.tableId,input.records));
           case "delete":
