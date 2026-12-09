@@ -106,11 +106,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
    Explicit native conditional Text matching reuses fresh Owner, unrestricted
-   bootstrap policy and stable schema checks. Only one selected stored Text
-   column and known row ID may form the fixed native no-add condition; reserved
-   lookup names are refused. Native acknowledgement must distinguish exactly
+   bootstrap policy and stable schema checks. Only 1–8 selected stored Text
+   columns and a known row ID may form the fixed native no-add conjunction.
+   All selected observed values are guards, even already-desired fields;
+   only pending fields are written. Reserved lookup names are refused. Native acknowledgement must distinguish exactly
    matched and skipped slots; neither outcome is disclosed without corroborating
-   visible typed cell observation, stable schema and renewed Owner/unrestricted
+   visible typed observations of all selected cells, stable schema and renewed Owner/unrestricted
    policy. Both uncorroborated outcomes remain uncertain. No raw match data,
    fallback after dispatch, atomic
    schema/policy or row-incarnation claim.

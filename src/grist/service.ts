@@ -1365,19 +1365,23 @@ export class GristService {
     };
   }
 
-  /** One fixed no-add native match on row ID and one observed Text cell.
+  /** One fixed no-add native match on row ID and all observed selected Text cells.
    * Strict nested acknowledgement distinguishes matched from skipped. */
   async updateConditionallyReconciledText(documentIdOrUrl:string,tableId:string,
-    recordId:number,columnId:string,expected:string,desired:string):Promise<boolean> {
+    recordId:number,expected:Record<string,unknown>,changes:Record<string,unknown>):Promise<boolean> {
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertWriteCount(1);
     if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!Number.isSafeInteger(recordId)||recordId<1||
-      this.options.writeBatchRecords<1||!nativeTextMatchSupported({[columnId]:expected},{[columnId]:desired})||
-      expected===desired)
+      this.options.writeBatchRecords<1||
+      !nativeTextMatchSupported(expected,{...expected,...changes})||
+      Object.keys(changes).length===0||Object.entries(changes).some(([key,value])=>
+        !Object.hasOwn(expected,key)||expected[key]===value))
       throw Error("Invalid native conditional Text update.");
     const response=jsonRecord(await this.client.applyUserActions(documentId,[
-      ["BulkAddOrUpdateRecord",tableId,{id:[recordId],[columnId]:[expected]},
-        {[columnId]:[desired]},{add:false,update:true,on_many:"none"}]
+      ["BulkAddOrUpdateRecord",tableId,
+        {id:[recordId],...Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,[value]]))},
+        Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,[value]])),
+        {add:false,update:true,on_many:"none"}]
     ]));
     const values=response?.retValues;
     const ack=Array.isArray(values)&&values.length===1?jsonRecord(values[0]):undefined;

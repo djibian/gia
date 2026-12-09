@@ -950,7 +950,7 @@ async function run(): Promise<void> {
       } finally { await apply([["RemoveTable",table]]); }
     }
 
-    // One selected Text cell: native exact matching and the actual MCP path.
+    // Bounded Text conjunction: native exact matching and the actual MCP path.
     {
       const matchDoc=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
         action:"create_document",workspaceId,name:"Compatibility Native Text Match"}),"native_text_match_doc"),"create_document");
@@ -1018,6 +1018,44 @@ async function run(): Promise<void> {
         const desired=await read();
         await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"restored","different"));
         assert(isDeepStrictEqual(await read(),desired),"native_text_match_mcp_conflict_preservation");
+        // Row 1 was seeded at zero-based index 0. Check the baseline before testing the guard.
+        assert(desired.find(row=>row.id===1)?.fields.Untouched==="sentinel-0","native_text_conjunction_baseline");
+        // A guard that is already desired must still be a native condition.
+        const conjunctive=async(required:Record<string,string>,patch:Record<string,string>)=>{
+          const response=await apply([["BulkAddOrUpdateRecord",table,
+            {id:[1],...Object.fromEntries(Object.entries(required).map(([key,value])=>[key,[value]]))},
+            Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,[value]])),
+            {add:false,update:true,on_many:"none"}]]) as {retValues:unknown[]};
+          const ack=response.retValues[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:unknown};
+          assert(response.retValues.length===1&&
+            (isDeepStrictEqual(ack.recordIds,[[1]])||isDeepStrictEqual(ack.recordIds,[[]]))&&
+            isDeepStrictEqual(ack.addRecordIds,[])&&
+            isDeepStrictEqual(ack.updateRecordIds,ack.recordIds.filter(slot=>slot.length===1)),
+            "native_text_conjunction_ack");
+          return ack.recordIds[0]!.length===1;
+        };
+        assert(!await conjunctive({Value:"done",Untouched:"wrong"},{Value:"must-not-write"})&&
+          !await conjunctive({Value:"wrong",Untouched:"sentinel-0"},{Value:"must-not-write"})&&
+          isDeepStrictEqual(await read(),desired),"native_text_conjunction_mismatch");
+        const required={Value:"done",Untouched:"sentinel-0"};
+        const [valueWon,guardWon]=await Promise.all([
+          conjunctive(required,{Value:"race-value"}),conjunctive(required,{Untouched:"race-guard"})
+        ]);
+        assert(Number(valueWon)+Number(guardWon)===1&&
+          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,
+            ...(valueWon?{Value:"race-value"}:{Untouched:"race-guard"})}}:row)),
+          "native_text_conjunction_race");
+        await apply([["UpdateRecord",table,1,required]]);
+        const matrixRequest={...request(1,"done","conjunctive"),expected:{Value:"done",Untouched:"old-guard"},
+          fields:{Value:"conjunctive",Untouched:"sentinel-0"}};
+        const matrix=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_mcp");
+        assert(matrix.changed===true&&matrix.nativeMatch==="matched"&&matrix.persistedRecordVerified===true&&
+          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"conjunctive"}}:row)),
+          "native_text_conjunction_mcp_verified");
+        const matrixNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_noop");
+        assert(matrixNoop.changed===false&&matrixNoop.nativeMatch==="not_dispatched","native_text_conjunction_noop_wrong");
+        await apply([["UpdateRecord",table,1,required]]);
+        assert(isDeepStrictEqual(await read(),desired),"native_text_conjunction_fixture_restore");
         const last=ids[ids.length-1]!;
         await apply([["RemoveRecord",table,last],["AddRecord",table,last,{Value:"replacement",Untouched:"replacement"}]]);
         const replacement=await read();

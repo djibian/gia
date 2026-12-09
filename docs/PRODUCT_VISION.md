@@ -132,10 +132,11 @@ the single bulk action underlying REST PATCH.
 The same typed record reconciliation can be previewed under the execution
 preconditions to identify pending rows and fields without exposing cell values
 or dispatching a native write.
-Explicit native conditional matching on one stored Text cell moves the
-decisive observed-value and row-ID predicate into the native no-add update,
-using the existing single-row reconciliation and strict native acknowledgement.
-It bounds lookup-key shapes to one column and separates verified match,
+Explicit native conditional matching on 1–8 stored Text cells moves the
+conjunction of observed values and row ID into the native no-add update,
+including already-desired guards while writing only pending fields.
+It uses existing single-row reconciliation and strict native acknowledgement
+to separate verified match,
 corroborated skip, no dispatch and uncertain effects under unrestricted policy.
 Either native slot requires corroborating visible typed readback before its
 outcome is disclosed, without claiming atomic schema/policy or row-incarnation
