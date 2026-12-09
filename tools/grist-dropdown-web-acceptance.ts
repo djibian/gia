@@ -804,10 +804,19 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
             // It updates activeRowId and its native linking observers.
             const accepted=src.cursor.setCursorPos({rowId:arguments[9],fieldIndex:0});
             return {accepted,selected:src.cursor.getCursorPos().rowId,active:src.viewSection.activeRowId()};
-          `,[...drillArgs,id]).catch(()=>undefined);
+          `,[...drillArgs,id]); // A lost response may follow a real cursor mutation: never retry it.
           if(isDeepStrictEqual(last,{accepted:true,selected:id,active:id})){
             await observeDrill(id,expected);
             return;
+          }
+          // Only explicit pre-dispatch non-readiness permits polling again.
+          // Cursor.setCursorPos may update row/field state and edit sequence
+          // even when it returns false; never reselect after any invocation.
+          if(last!==null&&!isDeepStrictEqual(last,{ready:false,reason:"source_row_missing"})){
+            console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",
+              groupKey:fixture.key,target:drillTarget,selected:id,status:"FAIL",
+              stage:"native_cursor_dispatch_mismatch",observed:last}));
+            throw Error("native_drill_cursor_dispatch_mismatch");
           }
           await delay(250);
         }
