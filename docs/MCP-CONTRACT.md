@@ -224,6 +224,17 @@ uncertainty retains native batch evidence with attemptedRecordIds identifying
 the dispatched subset, never the already-desired rows.
 No automatic retry, extra authority, CAS or guarantee of dependent effects.
 
+Both reconciliation actions accept optional `preview:true`. This uses the
+same current-credential reads, validation, write grant, Owner proof, freshness
+checks, applicable native policy and deployment bounds as execution. On success
+it returns `{documentId,tableId,preview:true,recordIds,pendingChanges}` before
+any write. `recordIds` follows request order. `pendingChanges` contains only
+rows with pending changes, in request order, as `{recordId,columnIds}` with
+sorted public column IDs and no cell values. An empty array indicates the
+requested values were already observed. The preview has no write effect,
+reservation, native condition result or persisted postcondition. A later
+execution repeats the checks and computes its own plan.
+
 `grist_change_records(action="delete_verified_records")` accepts
 `{action,documentId,tableId,records:[{recordId,expected}]}` with 1–16 distinct
 positive safe row IDs, nonempty explicit expected field maps from the same

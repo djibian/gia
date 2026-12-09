@@ -124,6 +124,9 @@ Multi-row plans accept independently selected fields per row, validate the
 bounded union of stable column identities and group changed-field sets into one bounded native
 bundle without padding cells or splitting requests. Homogeneous plans retain
 the single bulk action underlying REST PATCH.
+The same typed record reconciliation can be previewed under the execution
+preconditions to identify pending rows and fields without exposing cell values
+or dispatching a native write.
 Explicit native conditional matching on one stored Text cell moves the
 decisive observed-value and row-ID predicate into the native no-add update,
 using the existing single-row reconciliation and strict native acknowledgement.

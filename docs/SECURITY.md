@@ -93,7 +93,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    No arbitrary
    actions, padded fields or implicit multi-request splits. Incomplete native
    bundle acknowledgement is uncertain. Acknowledged row IDs are not verified
-   postconditions. ChoiceList reconciliation accepts only bounded native
+   postconditions. The optional preview retains the write grant and all
+   preflight checks and returns only pending row and column identifiers
+   before any native write. Execution repeats preflight. ChoiceList
+   reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible
    ordinary stable destination; ambiguous or reciprocal ownership refuses

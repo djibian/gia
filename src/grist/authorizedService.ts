@@ -2648,12 +2648,14 @@ export class AuthorizedGristService {
 
   /** Reconcile explicitly named supported stored cells; never infer a missing row or overwrite a conflict. */
   async reconcileRecord(documentIdOrUrl:string,tableId:string,recordId:number,
-    expected:Record<string,unknown>,fields:Record<string,unknown>,requireNativeMatch=false):Promise<unknown> {
-    return this.reconcileStoredRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}],requireNativeMatch);
+    expected:Record<string,unknown>,fields:Record<string,unknown>,
+    options:{requireNativeMatch?:boolean;preview?:boolean}={}):Promise<unknown> {
+    return this.reconcileStoredRows("reconcile_record",documentIdOrUrl,tableId,[{recordId,expected,fields}],options);
   }
 
-  async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[]):Promise<unknown> {
-    return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records);
+  async reconcileRecords(documentIdOrUrl:string,tableId:string,records:RecordReconciliation[],
+    preview=false):Promise<unknown> {
+    return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records,{preview});
   }
 
   async deleteVerifiedRecords(documentIdOrUrl:string,tableId:string,records:RecordExpectation[]):Promise<unknown> {
@@ -2663,7 +2665,8 @@ export class AuthorizedGristService {
   }
 
   private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records"|"delete_verified_records",
-    documentIdOrUrl:string,tableId:string,records:RecordReconciliation[],requireNativeMatch=false):Promise<unknown> {
+    documentIdOrUrl:string,tableId:string,records:RecordReconciliation[],
+    {requireNativeMatch=false,preview=false}:{requireNativeMatch?:boolean;preview?:boolean}={}):Promise<unknown> {
     const single=operation==="reconcile_record",deletion=operation==="delete_verified_records";
     const requiresPolicy=deletion||requireNativeMatch;
     assertPublicTableId(tableId);
@@ -2713,6 +2716,8 @@ export class AuthorizedGristService {
         throw Error("Native reconciliation values changed before writing; reconcile first.");
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
+      if(preview)return {documentId:id,tableId,preview:true,recordIds:ids,
+        pendingChanges:patches.map(({id,fields})=>({recordId:id,columnIds:Object.keys(fields).sort()}))};
       const writeIds=deletion?ids:patches.map(row=>row.id);
       const result=()=>({documentId:id,tableId,changed,
         ...(requireNativeMatch?{nativeMatch:changed?"matched":"not_dispatched"}:{}),...(deletion?
