@@ -40,13 +40,12 @@ export class RecordReconciliationVerificationError extends Error {
   }
 }
 
-/** One native lookup-key shape per selected Text column; no arbitrary predicates. */
+/** Bounded conjunction of native lookup keys; no arbitrary predicates. */
 export function nativeTextMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
   const keys=Object.keys(fields);
-  if(keys.length!==1||Object.keys(expected).length!==1)return false;
-  const key=keys[0]!;
-  return nativeLookupKeySupported(key)&&Object.hasOwn(expected,key)&&
-    [expected[key],fields[key]].every(value=>typeof value==="string"&&value.length<=4096);
+  return keys.length>=1&&keys.length<=8&&Object.keys(expected).length===keys.length&&
+    keys.every(key=>nativeLookupKeySupported(key)&&Object.hasOwn(expected,key)&&
+      [expected[key],fields[key]].every(value=>typeof value==="string"&&value.length<=4096));
 }
 
 export class NativeRecordMatchConflictError extends Error {

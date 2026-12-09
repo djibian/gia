@@ -1228,11 +1228,13 @@ test("native conditional Text update uses one fixed no-add action and strict nes
       calls.push(args);
       return {retValues:[{recordIds:matched?[[7]]:[[]],addRecordIds:[],updateRecordIds:matched?[[7]]:[]}]};
     }});
-    assert.equal(await grist.updateConditionallyReconciledText("doc","Items",7,"Name","","new"),matched);
-    assert.deepEqual(calls,[["doc",[["BulkAddOrUpdateRecord","Items",{id:[7],Name:[""]},{Name:["new"]},
+    assert.equal(await grist.updateConditionallyReconciledText("doc","Items",7,{Name:"",Guard:"kept"},{Name:"new"}),matched);
+    assert.deepEqual(calls,[["doc",[["BulkAddOrUpdateRecord","Items",{id:[7],Name:[""],Guard:["kept"]},{Name:["new"]},
       {add:false,update:true,on_many:"none"}]]]]);
     for(const key of ["self","sort_by","order_by","id"])
-      await assert.rejects(grist.updateConditionallyReconciledText("doc","Items",7,key,"old","new"));
+      await assert.rejects(grist.updateConditionallyReconciledText("doc","Items",7,{[key]:"old"},{[key]:"new"}));
+    for(const changes of [{},{Name:""},{Unknown:"new"},{Name:7}])
+      await assert.rejects(grist.updateConditionallyReconciledText("doc","Items",7,{Name:"",Guard:"kept"},changes));
     assert.equal(calls.length,1);
   }
   for(const ack of [null,{recordIds:[[8]],addRecordIds:[],updateRecordIds:[[8]]},
@@ -1240,7 +1242,7 @@ test("native conditional Text update uses one fixed no-add action and strict nes
     {recordIds:[[]],addRecordIds:[7],updateRecordIds:[]},
     {recordIds:[[]],addRecordIds:[],updateRecordIds:[[7]]}]){
     const {grist}=service(1000,100,2,20,{applyUserActions:async()=>({retValues:[ack]})});
-    await assert.rejects(grist.updateConditionallyReconciledText("doc","Items",7,"Name","old","new"),error=>{
+    await assert.rejects(grist.updateConditionallyReconciledText("doc","Items",7,{Name:"old"},{Name:"new"}),error=>{
       assert.ok(error instanceof GristTransportError);
       assert.equal(error.effectKnowledge,"UNCERTAIN");
       return true;

@@ -37,6 +37,7 @@ function harness(options:Options={}){
         options.drift==="postSchema"&&schemaReads===3?2:1,summarySourceTable:options.summary?1:0,onDemand:false},
         columns:[
           {id:"Name",fields:{colRef:10,type:"Text",isFormula:false,formula:""}},
+          {id:"Untouched",fields:{colRef:13,type:"Text",isFormula:false,formula:""}},
           {id:"Qty",fields:{colRef:(options.drift==="column"&&schemaReads===2||
             options.drift==="duringRowRead"&&reads>=2)?12:11,type:options.cellType??"Int",isFormula:options.formula??false,formula:options.trigger?"1":"",reverseCol:options.reverseCol??0}}
         ]},{id:"Targets",fields:{tableRef:options.targetDrift&&schemaReads>=2?4:3,summarySourceTable:0,onDemand:false},columns:[]}]};
@@ -65,11 +66,11 @@ function harness(options:Options={}){
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
-    updateConditionallyReconciledText:async(_id:string,_table:string,recordId:number,columnId:string,old:string,desired:string)=>{
-      writes.push([recordId,columnId,old,desired]);
+    updateConditionallyReconciledText:async(_id:string,_table:string,recordId:number,old:Record<string,unknown>,desired:Record<string,unknown>)=>{
+      writes.push([recordId,old,desired]);
       if(options.dispatch==="uncertain")throw new GristTransportError("Response lost","UNCERTAIN");
       if(options.nativeMatch==="skipped"){cells.Name="concurrent";return false;}
-      if(options.drift!=="postValues")cells[columnId]=desired;
+      if(options.drift!=="postValues")cells={...cells,...desired};
       return true;
     },
     deleteReconciledRecords:async(_id:string,_table:string,ids:number[])=>{
@@ -455,7 +456,7 @@ test("explicit native Text match shares reconciliation and does not fall back",a
   const match=()=>h.service.reconcileRecord("doc","Items",7,{Name:"A"},{Name:"B"},{requireNativeMatch:true});
   assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
     persistedRecordVerified:true,nativeMatch:"matched"});
-  assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+  assert.deepEqual(h.state().writes,[[7,{Name:"A"},{Name:"B"}]]);
   assert.equal(h.state().policyReads,3);
   assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:false,
     persistedRecordVerified:true,nativeMatch:"not_dispatched"});
@@ -490,7 +491,7 @@ test("native Text match preserves skipped, acknowledged-unverified and uncertain
       else assert.equal(body.recordId,7);
       return true;
     });
-    assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+    assert.deepEqual(h.state().writes,[[7,{Name:"A"},{Name:"B"}]]);
   }
 });
 
@@ -510,8 +511,25 @@ test("native Text match withholds both acknowledgement outcomes when visibility 
         bodies.push(body);
         return true;
       });
-      assert.deepEqual(h.state().writes,[[7,"Name","A","B"]]);
+      assert.deepEqual(h.state().writes,[[7,{Name:"A"},{Name:"B"}]]);
     }
     assert.deepEqual(bodies[0],bodies[1]);
   }
+});
+
+test("native Text conjunction guards already-desired fields without rewriting them",async()=>{
+  const h=harness();
+  const match=()=>h.service.reconcileRecord("doc","Items",7,
+    {Name:"A",Untouched:"previous"},{Name:"B",Untouched:"sentinel"},{requireNativeMatch:true});
+  assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
+    persistedRecordVerified:true,nativeMatch:"matched"});
+  assert.deepEqual(h.state().writes,[[7,{Name:"A",Untouched:"sentinel"},{Name:"B"}]]);
+  assert.equal(h.state().cells.Untouched,"sentinel");
+  assert.deepEqual(await match(),{documentId:"doc",tableId:"Items",recordId:7,changed:false,
+    persistedRecordVerified:true,nativeMatch:"not_dispatched"});
+  const skipped=harness({nativeMatch:"skipped"});
+  await assert.rejects(skipped.service.reconcileRecord("doc","Items",7,
+    {Name:"A",Untouched:"sentinel"},{Name:"B",Untouched:"sentinel"},{requireNativeMatch:true}),
+    error=>JSON.parse(errorResult(error).content[0]!.text).effectState==="NOT_APPLIED");
+  assert.deepEqual(skipped.state().writes,[[7,{Name:"A",Untouched:"sentinel"},{Name:"B"}]]);
 });

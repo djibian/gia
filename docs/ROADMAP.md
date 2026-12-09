@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize explicit single-row native conditional reconciliation to a bounded
-conjunction of stored Text fields. Match all observed selected values and row
-ID in one no-add native update, writing only pending fields. Retain the same
-Owner/unrestricted policy, slot corroboration and effect contract; qualify
-conjunctive mismatch, concurrent guards and sparse writes on disposable Grist.
-No multi-row CAS or new authority. Absorb selection on integration.
+No selected unfinished work.
 
 ## Deferred work
 

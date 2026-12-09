@@ -193,20 +193,21 @@ and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
 Optional `requireNativeMatch:true` on `reconcile_record` restricts the
-request to one selected stored Text column (not Choice or a formula/trigger),
+request to 1–8 selected stored Text columns (not Choice or formula/trigger),
 excluding native lookup keyword names self, sort_by and order_by. It additionally
 requires verified unrestricted bootstrap ACL/share policy and fresh Owner checks.
 A changed plan uses one fixed native BulkAddOrUpdateRecord with row ID and the
-freshly observed exact Text as the required match, add=false, update=true and
-on_many=none; only the selected cell is written. This moves the decisive cell
-condition into the native update rather than merely comparing before dispatch.
+freshly observed exact Text of every selected field as a conjunction, including
+already-desired fields, add=false, update=true and on_many=none; only pending
+cells are written. This moves the decisive selected-value conditions into the
+native update rather than merely comparing before dispatch.
 It neither adds a missing row nor falls back to unconditional update.
 The strict native nested slot acknowledgement and unchanged stable schema,
 typed desired readback and renewed Owner/policy checks are required for
 `changed:true,nativeMatch:"matched"`. Already-desired state returns
 `changed:false,nativeMatch:"not_dispatched"` without a native match claim.
-Both matched and skipped slots require a uniquely visible supported typed
-cell observation, unchanged schema and renewed Owner/unrestricted policy
+Both matched and skipped slots require uniquely visible supported typed
+observations of all selected cells, unchanged schema and renewed Owner/unrestricted policy
 before their outcome can be disclosed. A corroborated skipped slot yields
 `record_match_conflict`, `effectState:"NOT_APPLIED"`, recordId and
 retryWholeOperation:false, without disclosing why matching failed. Either

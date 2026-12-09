@@ -1185,7 +1185,7 @@ export function registerLeanTools(
           requireNativeMatch:z.literal(true).optional(),preview:z.literal(true).optional()
         }).refine(matchingReconcileFields,"Expected and desired field sets must match.")
           .refine(input=>!input.requireNativeMatch||nativeTextMatchSupported(input.expected,input.fields),
-            "Native conditional matching requires one selected Text field."),
+            "Native conditional matching requires 1–8 selected Text fields."),
         z.object({
           action:z.literal("reconcile_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
           preview:z.literal(true).optional(),

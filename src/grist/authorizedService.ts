@@ -2713,7 +2713,7 @@ export class AuthorizedGristService {
     if(keys.length>MAX_RECONCILIATION_COLUMNS)
       throw Error("Record reconciliation exceeds the 32-column union bound.");
     if(requireNativeMatch&&(!single||!nativeTextMatchSupported(records[0]!.expected,records[0]!.fields)))
-      throw Error("Native conditional matching requires one selected Text field.");
+      throw Error("Native conditional matching requires 1–8 selected Text fields.");
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
     return this.execute(operation,documentIdOrUrl,records.length,async id=>{
@@ -2736,8 +2736,8 @@ export class AuthorizedGristService {
       const readSchema=async()=>recordReconciliationSchema(
         await this.inner.listTables(id,{expandColumns:true}),tableId,keys,records);
       const before=await readSchema();
-      if(requireNativeMatch&&before.columns[0]?.type!=="Text")
-        throw Error("Native conditional matching requires a plain Text column.");
+      if(requireNativeMatch&&before.columns.some(column=>column.type!=="Text"))
+        throw Error("Native conditional matching requires plain Text columns.");
       const readRows=()=>this.inner.queryRecords(id,tableId,{filter:{id:ids},limit:ids.length,hidden:false,cellFormat:"typed"});
       const read=async()=>readReconciliationValues(await readRows(),records,before);
       const values=await read();
@@ -2767,7 +2767,7 @@ export class AuthorizedGristService {
       try {
         if(deletion)await this.inner.deleteReconciledRecords(id,tableId,ids);
         else if(requireNativeMatch)matched=await this.inner.updateConditionallyReconciledText(id,tableId,ids[0]!,
-          keys[0]!,values[0]![keys[0]!] as string,patches[0]!.fields[keys[0]!] as string);
+          values[0]!,patches[0]!.fields);
         else await this.inner.updateReconciledRecords(id,tableId,patches);
       } catch(error) {
         if(requireNativeMatch&&isUncertainGristEffect(error))throw uncertainNativeMatch(error);
