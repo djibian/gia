@@ -713,6 +713,33 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         action:"update_widget",documentId:docId,pageId:drillPage,widgetId,update:{selectBy}
       });
       const drillUrl=new URL("/o/"+encodeURIComponent(org.domain||"docs")+"/doc/"+encodeURIComponent(docId)+"/p/"+drillPage,baseUrl);
+      // Leave the previous GristDoc before clearing its one saved cursor key.
+      // The inert same-origin API response cannot write a cursor on unload.
+      // Do not change any document, section, filter or native application code.
+      const ownerProfile=await gristApi(baseUrl,ownerKey,"/api/profile/user") as {id?:number;email?:string};
+      assertThat(Number.isSafeInteger(ownerProfile.id)&&ownerProfile.email===ownerEmail,
+        "native_drill_cursor_profile_unconfirmed");
+      const cursorKey="grist-last-position-"+docId+ownerProfile.id;
+      const neutralUrl=new URL("/api/profile/user",baseUrl);
+      const navigateDrill=async()=>{
+        await navigate(driverBase,sessionId,neutralUrl.toString());
+        const isolated=await execute(`
+          if(location.origin!==arguments[0]||location.pathname!=="/api/profile/user"||
+            window.gristDocPageModel)return null;
+          const profile=JSON.parse(document.body.innerText);
+          if(profile.id!==arguments[1]||profile.email!==arguments[2])return null;
+          // These are the two supported persistent storage backends. No other keys
+          // are touched, and the previous document is already gone.
+          const stores=[localStorage,sessionStorage];
+          const hadSavedPosition=stores.some(store=>store.getItem(arguments[3])!==null);
+          for(const store of stores)store.removeItem(arguments[3]);
+          return {hadSavedPosition,cleared:stores.every(store=>store.getItem(arguments[3])===null)};
+        `,[neutralUrl.origin,ownerProfile.id,ownerEmail,cursorKey]) as {hadSavedPosition:boolean;cleared:boolean}|null;
+        assertThat(isolated?.cleared===true,"native_drill_saved_cursor_isolation_unconfirmed");
+        console.log(JSON.stringify({version,surface:"web",scope:"native_drill_cursor_isolation",
+          groupKey:fixture.key,hadSavedPosition:isolated.hadSavedPosition,status:"PASS"}));
+        await navigate(driverBase,sessionId,drillUrl.toString());
+      };
       const ordinaryDrillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,drillSource,drillDetail,summaryTable,drillTable];
       let drillArgs=ordinaryDrillArgs;
       let drillTarget="ordinary";
@@ -731,6 +758,12 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         };
         const src=grid(arguments[5],arguments[7]),dst=grid(arguments[6],arguments[8]);
         if(!src||!dst)return null;
+        // BaseView.onTableLoaded applies its pending cursor before clearing
+        // _isLoading, then makes the native cursor live. These source-backed
+        // readiness fields exist on all five supported versions.
+        if(typeof src._isLoading!=="function"||typeof dst._isLoading!=="function"||
+          src._isLoading()||dst._isLoading()||
+          src._pendingCursorPos!==null||dst._pendingCursorPos!==null)return null;
       `;
       const observeDrill=async(selected:number|null,expected:number[])=>{
         let stable=0,last:unknown;
@@ -738,9 +771,9 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           last=await execute(nativeDrillViews+`
             const ids=Array.from({length:dst.viewData.peekLength},(_,i)=>dst.viewData.getRowId(i)).filter(id=>id!=="new");
             if(ids.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(ids).size!==ids.length)return null;
-            return {selected:arguments[9]===null?null:src.cursor.getCursorPos().rowId,ids:ids.sort((a,b)=>a-b)};
+            return {selected:arguments[9]===null?null:src.cursor.getCursorPos().rowId,active:arguments[9]===null?null:src.viewSection.activeRowId(),ids:ids.sort((a,b)=>a-b)};
           `,[...drillArgs,selected]).catch(()=>undefined);
-          stable=isDeepStrictEqual(last,{selected,ids:expected})?stable+1:0;
+          stable=isDeepStrictEqual(last,{selected,active:selected,ids:expected})?stable+1:0;
           if(stable>=2){
             console.log(JSON.stringify({version,surface:"web",scope:"native_summary_drill_down",groupKey:fixture.key,target:drillTarget,selected,status:"PASS"}));
             return;
@@ -773,11 +806,11 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         throw Error("native_drill_selection_unconfirmed");
       };
       await linkDrill({sourceWidgetId:drillSource});
-      await navigate(driverBase,sessionId,drillUrl.toString());
+      await navigateDrill();
       for(const [region,value,expected] of fixture.groups)
         await selectDrill(selectGroupId(region,value),[...expected]);
       await linkDrill(null);
-      await navigate(driverBase,sessionId,drillUrl.toString());
+      await navigateDrill();
       await observeDrill(null,[1,2,3,4]);
       assertThat(isDeepStrictEqual(await drillRows(),drillBefore),"native_drill_changed_source_records");
 
@@ -802,7 +835,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       drillArgs=[drillUrl.origin,routeId,drillPage,docId,ownerEmail,coarse.widget.id,drillSource,coarseTable,summaryTable];
       drillTarget="summary";
       await linkDrill({sourceWidgetId:coarse.widget.id},drillSource);
-      await navigate(driverBase,sessionId,drillUrl.toString());
+      await navigateDrill();
       for(const [value,expected] of expectedByKey){
         const matches=coarseRows.filter(row=>row.fields[fixture.key]===value);
         assertThat(matches.length===1,"native_drill_coarse_group_missing");
@@ -813,7 +846,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         // the cursor in the finer summary. No reconstruction of a filter.
         const levelArgs=drillArgs;
         await linkDrill({sourceWidgetId:drillSource});
-        await navigate(driverBase,sessionId,drillUrl.toString());
+        await navigateDrill();
         const open=coarseRows.find(row=>row.fields.State==="Open");
         assertThat(open&&expectedByKey.has("Open"),"native_drill_chain_group_missing");
         await selectDrill(open.id,expectedByKey.get("Open")!);
@@ -827,7 +860,7 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         await linkDrill(null);
       }
       await linkDrill(null,drillSource);
-      await navigate(driverBase,sessionId,drillUrl.toString());
+      await navigateDrill();
       await observeDrill(null,allFineIds);
       const fineAfter=(await gristApi(baseUrl,ownerKey,docPath+"/tables/"+encodeURIComponent(summaryTable)+"/records") as MetaRecords).records;
       assertThat(isDeepStrictEqual(fineAfter,groups)&&isDeepStrictEqual(await drillRows(),drillBefore),
