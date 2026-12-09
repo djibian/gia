@@ -212,6 +212,13 @@ native document-history state and both synthetic tables before and after the
 observation. This is a bounded persisted-state check, not a proof of all
 browser network effects or production read-only enforcement.
 
+The disposable public Form lifecycle reuses the same key across publication,
+unpublication and republication. It checks refusal of the Form preview and
+synthetic table creation while disabled, independently rereads unchanged Owner
+records and observes a distinct published Form as a control. This scope covers
+one Form on the tested page share; it does not attest deletion or rotation of
+that key or behavior where the share still includes other published Forms.
+
 The compatibility and preservation probes start a local Gia process, provision
 synthetic native state, perform bounded tools and independently inspect native
 postconditions. The application probe uses `application-fixtures.ts` and
