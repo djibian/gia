@@ -3942,12 +3942,12 @@ export class AuthorizedGristService {
     }
   }
 
-  private async execute(
+  private async execute<T>(
     operation: string,
     documentIdOrUrl: string,
     itemCount: number | undefined,
-    action: (documentId: string) => Promise<unknown>
-  ): Promise<unknown> {
+    action: (documentId: string) => Promise<T>
+  ): Promise<T> {
     const definition = getOperation(operation);
     const capability = getRequiredCapability(operation);
     const requestId = this.audit.nextRequestId();
