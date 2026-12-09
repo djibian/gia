@@ -192,7 +192,9 @@ native dependent effects. After acknowledged update but failed readback, report
 and `retryWholeOperation:false`. Uncertain dispatch retains native uncertainty
 without automatic retry. Ordinary update and delete remain unchanged.
 
-Optional `requireNativeMatch:true` on `reconcile_record` requires an operator-attested qualified native lookup release (see [Operations](OPERATIONS.md)); otherwise preview, no-op and execution refuse without fallback. It restricts the
+Optional `requireNativeMatch:true` on `reconcile_record` requires an
+operator-attested qualified native lookup release (see [Operations](OPERATIONS.md));
+otherwise preview, no-op and execution refuse without fallback. It restricts the
 request to 1–8 selected plain stored Text, Choice, Bool, Int or Numeric
 columns, excluding native lookup keyword names self, sort_by and order_by.
 Expected, desired and observed values must have the exact supported native

@@ -157,7 +157,16 @@ checkout as the intended deployment and cross-checks the wire schemas against
 the configurable caps reported by selected help. It never prints the token or writes Grist. Running build revision,
 principal isolation and client catalog refresh require separate observations.
 
-Native lookup-based writes must remain disabled unless the operator verifies that every Grist engine reachable at `GRIST_BASE_URL` is the exact attested qualified release. This is a deployment assertion, not remote version discovery. Clear it before upgrades, rollbacks or topology changes and requalify before enabling. Grist 1.7.16 and 1.7.17 can retain stale lookup matches after a cell becomes erroneous; local preflight and readback cannot prevent a write under a stale match. Do not enable the native guarantee on those releases. Single-key legacy seeding retains its documented race limitations; explicit conditional reconciliation and composite seeding refuse unqualified deployments.
+Native lookup-based writes must remain disabled unless the operator verifies
+that every Grist engine reachable at `GRIST_BASE_URL` is the exact attested
+qualified release. This is a deployment assertion, not remote version
+discovery. Clear it before upgrades, rollbacks or topology changes and
+requalify before enabling. Grist 1.7.16 and 1.7.17 can retain stale lookup
+matches after a cell becomes erroneous; local preflight and readback cannot
+prevent a write under a stale match. Do not enable the native guarantee on
+those releases. Single-key legacy seeding retains its documented race
+limitations; explicit conditional reconciliation and composite seeding refuse
+unqualified deployments.
 
 Before release/deployment, require exact-head review and CI, run relevant native
 regressions, build the reviewed tree, and retain the previous deployable version.

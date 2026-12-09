@@ -106,7 +106,7 @@ function harness(options: {
       return {recordIds,addRecordIds:recordIds.flat(),updateRecordIds:[]};
     },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
-      assert.ok(!options.createOnly||options.policy==="restricted","unexpected legacy dispatch");
+      assert.ok(!options.createOnly||options.policy==="restricted"||options.nativeLookupQualified===false,"unexpected legacy dispatch");
       if (options.firstFailure) {
         // A concurrent writer creates matching rows; the attempted operation
         // does not necessarily create any of them.
@@ -564,4 +564,16 @@ test("unqualified lookup refuses composite seeds before dispatch, including no-o
     await assert.rejects(h.service.ensureRecord("doc","Stages",["Name","GroupCode"],row),/not qualified/);
     assert.equal(h.state().writes,0);
   }
+});
+
+test("unqualified native lookup retains documented legacy single-key creation and replay",async()=>{
+  const h=harness({createOnly:"mixed",nativeLookupQualified:false});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[0,1],
+    persistedRecordsVerified:true,changed:true});
+  assert.equal(h.state().policyReads,0);
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[],
+    persistedRecordsVerified:true,changed:false});
+  assert.equal(h.state().writes,1);
 });

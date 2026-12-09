@@ -109,7 +109,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    for supported temporal columns, never a substitute for missing or censored
    cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
-   All native lookup-based writes require the exact operator-attested qualified deployed engine; missing/unknown/refuted versions disable native create-only and conditional updates. Explicit composite/conditional requests refuse without fallback; legacy single-key seeds retain the documented POST path. Grist 1.7.16/17 have refuted cached lookup safety after error transitions. This deployment check does not replace native policy/identity checks.
+   All native lookup-based writes require the exact operator-attested qualified
+   deployed engine; missing/unknown/refuted versions disable native create-only
+   and conditional updates. Explicit composite/conditional requests refuse
+   without fallback; legacy single-key seeds retain the documented POST path.
+   Grist 1.7.16/17 have refuted cached lookup safety after error transitions.
+   This deployment check does not replace native policy/identity checks.
    Explicit native conditional scalar matching reuses fresh Owner, unrestricted
    bootstrap policy and stable schema checks. Only 1–8 selected plain stored
    Text, Choice, Bool, Int (signed 32-bit) or Numeric (finite) columns and a

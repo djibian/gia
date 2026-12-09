@@ -940,6 +940,32 @@ async function run(): Promise<void> {
         const duplicate=ack(await put([seed("duplicate",99)]),1);
         assert(duplicate[0]!.length===0&&isDeepStrictEqual(await read(),duplicatesBefore),
           "native_create_only_duplicate_existing");
+        // The same lookup-index error can refute create-only as well as
+        // no-add. Prime the actual native key, then make its cell erroneous.
+        const cacheBefore=await read();
+        const cachedKey="cache-create-only-refutation";
+        const cached=ack(await put([seed(cachedKey,1)]),1);
+        assert(cached[0]!.length===1,"native_create_only_cache_prime");
+        const cachedId=cached[0]![0]!;
+        await apply([["UpdateRecord",table,cachedId,{Name:["E","ValueError","synthetic key error"]}]]);
+        const typed=async()=>(await gristApi(gristBaseUrl,apiKey,path+"?cellFormat=typed") as MetaRecords).records;
+        const errorRows=await typed(),errorCell=errorRows.find(row=>row.id===cachedId)?.fields.Name;
+        assert(Array.isArray(errorCell)&&errorCell[0]==="E","native_create_only_cache_error_baseline");
+        const cachedResult=ack(await put([seed(cachedKey,2)]),1);
+        const afterCached=await typed();
+        if(refutedLookup){
+          assert(cachedResult[0]!.length===0&&isDeepStrictEqual(afterCached,errorRows),
+            "native_create_only_cached_refutation_changed");
+          console.log("native create-only lookup REFUTED: absent key skipped after cached cell error");
+        }else{
+          assert(cachedResult[0]!.length===1&&afterCached.length===errorRows.length+1&&
+            errorRows.every(row=>afterCached.some(item=>isDeepStrictEqual(row,item)))&&
+            afterCached.some(row=>row.id===cachedResult[0]![0]&&row.fields.Name===cachedKey&&row.fields.Qty===2),
+            "native_create_only_cached_error_match");
+          await apply([["RemoveRecord",table,cachedResult[0]![0]]]);
+        }
+        await apply([["RemoveRecord",table,cachedId]]);
+        assert(isDeepStrictEqual(await read(),cacheBefore),"native_create_only_cache_restore");
         const viewer="compat-create-only-viewer@example.invalid";
         const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Create-only viewer");
         const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
