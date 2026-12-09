@@ -1405,3 +1405,22 @@ test("ordinary formula matrix dispatch is explicit and bounded", async()=>{
     {...input,columnIds:Array.from({length:9},(_,i)=>"C"+i)},
     {...input,recordIds:[1,1]},{...input,columnId:"Total"}]) assert.throws(()=>schema.parse(invalid));
 });
+
+
+test("formula-set replacement is an explicit bounded schema action",async()=>{
+  const calls:unknown[]=[];
+  const registration=capture({replaceColumnFormulas:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema!;
+  const input={action:"replace_column_formulas",documentId:"doc-1",tableId:"Items",
+    replacements:[{columnId:"Total",formula:"1"},{columnId:"Trigger",formula:"$Total",formulaKind:"trigger",
+      recalculation:{mode:"default",dependencyColumnIds:["Total"]}}]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items",input.replacements]]);
+  for(const replacements of [[],[input.replacements[0]],
+    [input.replacements[0],input.replacements[0]],
+    [input.replacements[0],{columnId:"gristHelper_Private",formula:"1"}],
+    [input.replacements[0],{columnId:"Other",formula:"1",recalculation:{mode:"never",dependencyColumnIds:[]}}],
+    Array.from({length:9},(_,i)=>({columnId:"C"+i,formula:"1"}))])
+    assert.throws(()=>schema.parse({...input,replacements}));
+});

@@ -107,3 +107,42 @@ test("formula matrix shares Owner proof, schema and one native read, preserving 
     assert(!invalid.calls.includes("rows"));
   }
 });
+
+
+test("formula-set replacement makes one sparse schema write and verifies all selected and untouched fields",async()=>{
+  const principal:Principal={id:"formula-write",transport:"mcp",
+    grants:[{documentIds:["doc-1"],workspaceIds:[],capabilities:["doc.schema:write"]}]};
+  const source={columns:[
+    {id:"Total",fields:{colRef:1,type:"Numeric",isFormula:true,formula:"1"}},
+    {id:"Other",fields:{colRef:2,type:"Text",isFormula:true,formula:"'a'"}},
+    {id:"Untouched",fields:{colRef:3,type:"Text",isFormula:false,formula:"",label:"Keep"}}
+  ]};
+  let current=source,reads=0,allow=true;
+  const writes:unknown[]=[];
+  const inner={maxReadRecords:20,maxSchemaItems:8,listColumns:async()=>{reads++;return current;},
+    updateColumns:async(_id:string,_table:string,patches:{id:string;fields:Record<string,unknown>}[])=>{
+      writes.push(patches);
+      current={columns:current.columns.map(c=>({...c,fields:{...c.fields,...patches.find(p=>p.id===c.id)?.fields}}))};
+    }} as unknown as GristService;
+  const auth={assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
+    assert.equal(capability,"doc.schema:write");if(!allow)throw Error("grant denied");return id;
+  }} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
+  const replacements=[{columnId:"Other",formula:"'a'"},{columnId:"Total",formula:"2"}];
+  assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements),
+    {documentId:"doc-1",tableId:"Items",columnIds:["Other","Total"],updatedColumnIds:["Total"],
+      changed:true,persistedFormulaVerified:true});
+  assert.deepEqual(writes,[[{id:"Total",fields:{formula:"2"}}]]);
+  assert.equal(reads,3);
+  assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements),
+    {documentId:"doc-1",tableId:"Items",columnIds:["Other","Total"],updatedColumnIds:[],
+      changed:false,persistedFormulaVerified:true});
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",
+    [{columnId:"Total",formula:"3"},{columnId:"Untouched",formula:"1"}]));
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",
+    [{columnId:"Total",formula:"3"},{columnId:"gristHelper_X",formula:"1"}]));
+  allow=false;
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",replacements),/grant denied/);
+  assert.equal(writes.length,1);
+});
