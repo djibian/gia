@@ -3909,6 +3909,7 @@ async function run(): Promise<void> {
     // Native errors are qualified through the ordinary formula observation, not a simulator.
     const echoFormula = {action:"replace_column_formula",documentId:emptyDocumentId,
       tableId:"CompatFormula",columnId:"Echo"};
+    const beforeEchoError=(await readFormulaRows()).records;
     await callTool(bridgeBaseUrl,"grist_change_structure",{...echoFormula,formula:"1/0"});
     const errorResult = resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
       action:"column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Echo",
@@ -3934,13 +3935,24 @@ async function run(): Promise<void> {
       replacements:[{columnId:"Echo",formula:"$Base"},
         {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger"},
         {columnId:"Mixed",formula:mixedFormula}]};
-    const beforeFormulaSet=(await readFormulaRows()).records;
     const formulaSet=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",formulaSetRequest),"native_formula_set");
     assert(formulaSet.changed===true&&formulaSet.persistedFormulaVerified===true&&
       isDeepStrictEqual(formulaSet.columnIds,["Echo","Dependent","Mixed"])&&
-      isDeepStrictEqual(formulaSet.updatedColumnIds,["Echo","Dependent"])&&
-      isDeepStrictEqual((await readFormulaRows()).records,beforeFormulaSet.map(row=>
-        ({...row,fields:{...row.fields,Echo:row.fields.Base}}))),"native_formula_set_wrong");
+      isDeepStrictEqual(formulaSet.updatedColumnIds,["Echo","Dependent"]),"native_formula_set_result_wrong");
+    const afterFormulaSet=(await readFormulaRows()).records;
+    // The oracle is the actual native pre-error result, not an assumed
+    // equivalence between a Text formula's output and the source cell encoding.
+    assert(isDeepStrictEqual(afterFormulaSet.map(row=>row.id),beforeEchoError.map(row=>row.id)),
+      "native_formula_set_row_identity_changed");
+    for (const [index,row] of afterFormulaSet.entries()) {
+      const expected=beforeEchoError[index]!;
+      const fields=new Set([...Object.keys(row.fields),...Object.keys(expected.fields)]);
+      for (const key of fields) {
+        assert(Object.hasOwn(row.fields,key)===Object.hasOwn(expected.fields,key)&&
+          isDeepStrictEqual(row.fields[key],expected.fields[key]),
+          "native_formula_set_row_field_changed:"+key);
+      }
+    }
     const formulaSetNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",formulaSetRequest),"native_formula_set_noop");
     assert(formulaSetNoop.changed===false&&formulaSetNoop.persistedFormulaVerified===true&&
       isDeepStrictEqual(formulaSetNoop.updatedColumnIds,[]),"native_formula_set_noop_wrong");
