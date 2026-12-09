@@ -105,9 +105,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    for supported temporal columns, never a substitute for missing or censored
    cells. Other arbitrary object tags remain unsupported. Persisted
    source-cell values are not proof of target-row existence or access.
-   Explicit native conditional Text matching reuses fresh Owner, unrestricted
-   bootstrap policy and stable schema checks. Only 1–8 selected stored Text
-   columns and a known row ID may form each fixed native no-add conjunction.
+   Explicit native conditional scalar matching reuses fresh Owner, unrestricted
+   bootstrap policy and stable schema checks. Only 1–8 selected plain stored
+   Text, Choice, Bool, Int (signed 32-bit) or Numeric (finite) columns and a
+   known row ID may form each fixed native no-add conjunction. Exact typed
+   expected/desired/readback values are required; null, negative-zero input
+   and other unsupported domains are refused. Native numeric equality is not
+   bitwise identity.
    All selected observed values are guards, even already-desired fields;
    only pending fields are written. Bounded batches group identical guard and
    patch shapes in one native bundle; no-op rows are omitted. Reserved lookup

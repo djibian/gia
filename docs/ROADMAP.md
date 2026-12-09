@@ -4,16 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native conditional scalar reconciliation
-
-Qualify exact native matching of plain stored Choice, Bool, Int and Numeric
-cells alongside Text using the existing disposable native no-add fixture.
-Challenge wrong values, native null/error/invalid values, typed sparse writes
-and competing guarded updates. Generalize the existing conditional row/batch
-path only to the scalar types and storage domains supported by this evidence;
-retain exact typed comparison, no-add, full selected guards, sparse writes,
-Owner/unrestricted policy and slot corroboration. Do not select list, temporal
-or reference lookups or introduce a generic predicate engine.
+No selected unfinished work.
 
 ## Deferred work
 

@@ -1354,7 +1354,7 @@ test("explicit query projection is bounded and retains the legacy query shape",(
   assert.equal(schema.safeParse({...request,columnIds:[],hidden:true}).success,false);
 });
 
-test("native conditional matching is explicit and bounded to a Text conjunction",()=>{
+test("native conditional matching is explicit and bounded to a scalar conjunction",()=>{
   const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
   const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:7,
     expected:{Name:"A"},fields:{Name:"B"},requireNativeMatch:true};
@@ -1362,7 +1362,9 @@ test("native conditional matching is explicit and bounded to a Text conjunction"
   const conjunction={...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:"D"}};
   assert.deepEqual(schema.parse(conjunction),conjunction);
   const oversized=Object.fromEntries(Array.from({length:9},(_,i)=>["C"+i,"x"]));
-  for(const invalid of [{...request,requireNativeMatch:false},{...request,expected:{Name:1},fields:{Name:2}},
+  const mixed={...request,expected:{Name:"A",Flag:false,Qty:1},fields:{Name:"B",Flag:true,Qty:2}};
+  assert.deepEqual(schema.parse(mixed),mixed);
+  for(const invalid of [{...request,requireNativeMatch:false},{...request,expected:{Name:1},fields:{Name:"2"}},
     {...request,expected:oversized,fields:oversized},
     {...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:2}},
     {...request,expected:{sort_by:"A"},fields:{sort_by:"B"}},
@@ -1373,7 +1375,8 @@ test("native conditional matching is explicit and bounded to a Text conjunction"
   assert.deepEqual(schema.parse(batch),batch);
   assert.deepEqual(schema.parse({...batch,preview:true}),{...batch,preview:true});
   for(const invalid of [{...batch,requireNativeMatch:false},{...batch,records:[batch.records[0]]},
-    {...batch,records:[batch.records[0],{recordId:8,expected:{Qty:1},fields:{Qty:2}}]},
+    {...batch,records:[batch.records[0],{recordId:8,expected:{Qty:1},fields:{Qty:true}}]},
+    {...batch,records:[batch.records[0],{recordId:8,expected:{Qty:["d",0]},fields:{Qty:["d",86400]}}]},
     {...batch,records:[batch.records[0],{recordId:8,expected:oversized,fields:oversized}]},
     {...batch,records:[batch.records[0],{recordId:8,expected:{self:"a"},fields:{self:"b"}}]}])
     assert.equal(schema.safeParse(invalid).success,false);

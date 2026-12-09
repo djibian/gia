@@ -1206,7 +1206,40 @@ async function run(): Promise<void> {
           await update(initial);
           assert(isDeepStrictEqual(await scalarRead(),baseline)&&
             isDeepStrictEqual(await scalarColumns(),scalarSchema),"native_scalar_schema_restore");
-          console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes and mixed conjunction PASS");
+          // The same native scalar domains through the actual MCP path.
+          const singleRequest={action:"reconcile_record",documentId:matchDoc,tableId:scalarTable,
+            recordId:1,expected:initial,fields:{...initial,Status:"Done",Flag:true,Count:2147483647,Amount:-2.5},
+            requireNativeMatch:true};
+          const scalarPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...singleRequest,preview:true}),"native_scalar_mcp_preview");
+          assert(scalarPreview.preview===true&&isDeepStrictEqual(scalarPreview.pendingChanges,[
+            {recordId:1,columnIds:["Amount","Count","Flag","Status"]}])&&
+            isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_mcp_preview");
+          const scalarResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp");
+          assert(scalarResult.changed===true&&scalarResult.nativeMatch==="matched"&&scalarResult.persistedRecordVerified===true&&
+            isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_verified");
+          const scalarNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp_replay");
+          assert(scalarNoop.changed===false&&scalarNoop.nativeMatch==="not_dispatched","native_scalar_mcp_replay");
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...singleRequest,expected:singleRequest.fields,
+            fields:{...singleRequest.fields,Count:2147483648}});
+          assert(isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_int_bound");
+          // Two independently shaped sparse rows, including a mixed guard and
+          // an already-desired field. Keep native request order non-sorted.
+          await apply([["AddRecord",scalarTable,2,{...initial,Payload:"second"}]]);
+          const batchBefore=await scalarRead();
+          const scalarBatch={action:"reconcile_records",documentId:matchDoc,tableId:scalarTable,requireNativeMatch:true,
+            records:[{recordId:2,expected:{Flag:false,Amount:1.25},fields:{Flag:true,Amount:1.25}},
+              {recordId:1,expected:{Status:"Done",Count:2147483647},fields:{Status:"Ready",Count:-2147483648}}]};
+          const scalarBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp");
+          assert(scalarBatchResult.nativeMatch==="matched"&&scalarBatchResult.persistedRecordsVerified===true&&
+            isDeepStrictEqual(scalarBatchResult.updatedRecordIds,[2,1])&&
+            isDeepStrictEqual(await scalarRead(),batchBefore.map(row=>({...row,fields:{...row.fields,
+              ...(row.id===2?{Flag:true}:{Status:"Ready",Count:-2147483648})}}))),"native_scalar_batch_mcp_verified");
+          const scalarBatchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp_replay");
+          assert(scalarBatchNoop.changed===false&&scalarBatchNoop.nativeMatch==="not_dispatched","native_scalar_batch_mcp_replay");
+          await apply([["RemoveRecord",scalarTable,2],["UpdateRecord",scalarTable,1,initial]]);
+          assert(isDeepStrictEqual(await scalarRead(),baseline)&&isDeepStrictEqual(await scalarColumns(),scalarSchema),
+            "native_scalar_mcp_restore");
+          console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes, mixed conjunction and MCP single/batch PASS");
         }finally{await apply([["RemoveTable",scalarTable]]);}
 
         console.log("native conditional Text reconciliation: exact match, mixed slots, heterogeneous bundle, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");

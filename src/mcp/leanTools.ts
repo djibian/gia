@@ -1,4 +1,4 @@
-import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH, nativeTextMatchSupported } from "../grist/recordReconcile.js";
+import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH, nativeScalarMatchSupported } from "../grist/recordReconcile.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -1190,8 +1190,8 @@ export function registerLeanTools(
           action:z.literal("reconcile_record"),documentId:documentIdSchema,tableId:publicStableIdSchema,
           requireNativeMatch:z.literal(true).optional(),preview:z.literal(true).optional()
         }).refine(matchingReconcileFields,"Expected and desired field sets must match.")
-          .refine(input=>!input.requireNativeMatch||nativeTextMatchSupported(input.expected,input.fields),
-            "Native conditional matching requires 1–8 selected Text fields."),
+          .refine(input=>!input.requireNativeMatch||nativeScalarMatchSupported(input.expected,input.fields),
+            "Native conditional matching requires 1–8 selected supported scalar fields."),
         z.object({
           action:z.literal("reconcile_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
           requireNativeMatch:z.literal(true).optional(),preview:z.literal(true).optional(),
@@ -1200,8 +1200,8 @@ export function registerLeanTools(
             .refine(rows=>new Set(rows.map(row=>row.recordId)).size===rows.length,"Record IDs must be unique.")
             .refine(rows=>new Set(rows.flatMap(row=>Object.keys(row.fields))).size<=MAX_RECONCILIATION_COLUMNS,
               "Use at most 32 distinct columns across the request.")
-        }).strict().refine(input=>!input.requireNativeMatch||input.records.every(row=>nativeTextMatchSupported(row.expected,row.fields)),
-          "Native conditional matching requires 1–8 selected Text fields per row."),
+        }).strict().refine(input=>!input.requireNativeMatch||input.records.every(row=>nativeScalarMatchSupported(row.expected,row.fields)),
+          "Native conditional matching requires 1–8 selected supported scalar fields per row."),
         z.object({
           action:z.literal("delete_verified_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
           records:z.array(z.object({recordId:positiveIdSchema,expected:reconcileFieldsSchema}).strict())
