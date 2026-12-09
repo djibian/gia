@@ -16,7 +16,7 @@ export function seedKeyTuple(key:SeedKey,fields:Record<string,unknown>):string[]
   return seedKeyColumns(key).map(id=>{
     const value=fields?.[id];
     if(!fields||!Object.hasOwn(fields,id)||typeof value!=="string"||
-      !value.trim()||value.length>128)throw Error("Each key component requires a nonempty Text value of at most 128 characters.");
+      !value.trim()||value.length>128)throw Error("A nonempty Text reconciliation key component of at most 128 characters is required.");
     return value;
   });
 }

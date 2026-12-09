@@ -869,6 +869,8 @@ async function run(): Promise<void> {
 
     // Native create-only matching regression; disposable synthetic document.
     {
+      const documentId=createdDocumentId(resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+        action:"create_document",workspaceId,name:"Compatibility Native Key Seeds"}),"native_key_seed_doc"),"create_document");
       const table="Compat_CreateOnly";
       const root="/api/docs/"+encodeURIComponent(documentId);
       const path=root+"/tables/"+table+"/records";
@@ -1053,9 +1055,20 @@ async function run(): Promise<void> {
             const denied=await gristStatus(gristBaseUrl,viewerKey,tuplePath+"?noupdate=true&onmany=none",{
               method:"PUT",body:JSON.stringify({records:[tupleSeed("viewer","forbidden",1)]})});
             assert(denied===403&&isDeepStrictEqual(await tupleRead(),before),"native_tuple_viewer_refusal");
-            await callToolExpectError(bridgeBaseUrl,"grist_add_records",compositeRequest);
-            assert(isDeepStrictEqual(await tupleRead(),before),"native_tuple_mcp_restricted_policy");
           }finally{await access(null);}
+          // A direct viewer grant is not the native ACL/share metadata gate.
+          // Exercise a real restricted application policy separately.
+          const policy=await apply([["AddRecord","_grist_ACLResources",-1,{tableId:tupleTable,colIds:"*"}],
+            ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER",permissionsText:"-R"}]]) as {retValues:number[]};
+          const [resourceId,ruleId]=policy.retValues;
+          assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_tuple_policy_ids");
+          try{
+            const before=await tupleRead();
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",compositeRequest);
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...compositeRequest,records:[
+              {fields:{Name:"Restricted",GroupCode:"X",Qty:1}},{fields:{Name:"Restricted",GroupCode:"Y",Qty:2}}]});
+            assert(isDeepStrictEqual(await tupleRead(),before),"native_tuple_mcp_restricted_policy");
+          }finally{await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);}
           assert(isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,tuplePath.replace(/\/records$/,"/columns")),schema),
             "native_tuple_schema_preservation");
           console.log("native composite-key evidence: exact tuple reads, cross-product limit, create-only slots, race, duplicates and viewer refusal PASS");
