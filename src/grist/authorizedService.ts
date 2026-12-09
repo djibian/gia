@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
   planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError, nativeScalarMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
-import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords } from "./recordEnsure.js";
+import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords, seedKeyColumns, seedKeyTuple, compositeSeedKeySupported, type SeedKey } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -2510,7 +2510,7 @@ export class AuthorizedGristService {
 
   /** Reconcile one Owner-visible row by an explicit non-formula Text key. */
   async ensureRecord(
-    documentIdOrUrl: string, tableId: string, keyColumnId: string,
+    documentIdOrUrl: string, tableId: string, keyColumnId: SeedKey,
     record: NewGristRecord
   ): Promise<unknown> {
     return this.reconcileKeyedRecords("ensure_record", documentIdOrUrl, tableId, keyColumnId, [record]);
@@ -2518,7 +2518,7 @@ export class AuthorizedGristService {
 
   /** Reconcile a bounded homogeneous group of Owner-visible Text-keyed rows. */
   async ensureRecords(
-    documentIdOrUrl: string, tableId: string, keyColumnId: string,
+    documentIdOrUrl: string, tableId: string, keyColumnId: SeedKey,
     records: NewGristRecord[]
   ): Promise<unknown> {
     return this.reconcileKeyedRecords("ensure_records", documentIdOrUrl, tableId, keyColumnId, records);
@@ -2526,28 +2526,29 @@ export class AuthorizedGristService {
 
   private async reconcileKeyedRecords(
     operation: "ensure_record" | "ensure_records", documentIdOrUrl: string,
-    tableId: string, keyColumnId: string, records: NewGristRecord[]
+    tableId: string, keyColumnId: SeedKey, records: NewGristRecord[]
   ): Promise<unknown> {
     const single = operation === "ensure_record";
     assertPublicTableId(tableId);
-    if (!keyColumnId.trim() || keyColumnId.startsWith("_grist_") ||
+    const composite=typeof keyColumnId!=="string";
+    const keyColumns=seedKeyColumns(keyColumnId);
+    if ((typeof keyColumnId==="string"? !keyColumnId.trim()||keyColumnId.startsWith("_grist_"):
+        !compositeSeedKeySupported(keyColumnId)) ||
         records.length < (single ? 1 : 2) || records.length > (single ? 1 : 16)) {
       throw new Error(single
         ? "A nonempty Text reconciliation key and at most 32 explicit fields are required."
         : "Batch reconciliation requires 2–16 records and a public Text key.");
     }
     const keys = records.map(record => {
-      const fields = record?.fields, key = fields?.[keyColumnId];
-      if (!fields || !Object.hasOwn(fields, keyColumnId) ||
-          typeof key !== "string" || !key.trim() || key.length > 128 ||
-          Object.keys(fields).length < 1 || Object.keys(fields).length > 32) {
+      const fields = record?.fields;
+      if (!fields || Object.keys(fields).length < 1 || Object.keys(fields).length > 32) {
         throw new Error(single
           ? "A nonempty Text reconciliation key and at most 32 explicit fields are required."
           : "Each keyed record requires a nonempty Text key and at most 32 fields.");
       }
-      return key;
+      return seedKeyTuple(keyColumnId,fields);
     });
-    if (new Set(keys).size !== keys.length) {
+    if (new Set(keys.map(tuple=>JSON.stringify(tuple))).size !== keys.length) {
       throw new Error("Keyed batch contains duplicate requested Text keys.");
     }
     return this.execute(operation, documentIdOrUrl, records.length, async id => {
@@ -2561,12 +2562,40 @@ export class AuthorizedGristService {
       const readSchema = async () => readKeyedRecordSchema(
         await this.inner.listTables(id, {expandColumns:true}), tableId, keyColumnId, records);
       const schema = await readSchema();
+      const assertCompositePolicy=async()=>{
+        await this.inner.assertDocumentOwner(id);
+        if(!await this.inner.hasUnrestrictedBootstrapPolicy(id))
+          throw Error("Composite keys require verified unrestricted native bootstrap policy.");
+      };
+      if(composite){
+        if(!useNativeCreateOnly(schema,keyColumnId,records,this.inner.writeBatchRecords)||
+          (this.inner.maxWriteRecords>0&&records.length>this.inner.maxWriteRecords))
+          throw Error("Composite keys require one homogeneous qualified native create-only batch.");
+        await assertCompositePolicy();
+      }
       const read = async () => {
-        const response = await this.inner.queryRecords(id, tableId, {
-          filter: { [keyColumnId]: keys }, limit, hidden: false, cellFormat: "normal"
-        });
-        return single ? [readUniqueTextKeyRecord(response, records[0]!.fields)]
-          : readUniqueTextKeyRecords(response, keyColumnId, records, limit);
+        if(typeof keyColumnId==="string"){
+          const response = await this.inner.queryRecords(id, tableId, {
+            filter: { [keyColumnId]: keys.map(tuple=>tuple[0]!) }, limit, hidden: false, cellFormat: "normal"
+          });
+          return single ? [readUniqueTextKeyRecord(response, records[0]!.fields)]
+            : readUniqueTextKeyRecords(response, keyColumnId, records, limit);
+        }
+        // Independent IN sets form a Cartesian superset. Use one bounded
+        // exact native conjunction per tuple; never infer absence from a
+        // truncated candidate set or merge unrelated native row identities.
+        const ids:(number|undefined)[]=[];
+        for(const [index,tuple] of keys.entries()){
+          const response=await this.inner.queryRecords(id,tableId,{
+            filter:Object.fromEntries(keyColumns.map((column,i)=>[column,[tuple[i]!]])),
+            limit:2,hidden:false,cellFormat:"typed"
+          });
+          const recordId=readUniqueTextKeyRecord(response,records[index]!.fields);
+          if(recordId!==undefined&&ids.includes(recordId))
+            throw Error("Native tuple read returned an ambiguous row identity.");
+          ids.push(recordId);
+        }
+        return ids;
       };
       const before = await read();
       const missing = records.map((record, index) => ({record, index}))
@@ -2580,13 +2609,14 @@ export class AuthorizedGristService {
         changed: createdIndices.length>0
       });
       const seeds=missing.map(item=>item.record);
-      const createOnly=missing.length>0&&useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
+      const createOnly=composite||missing.length>0&&useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
         await this.inner.hasUnrestrictedBootstrapPolicy(id);
       if ((missing.length > 0 && !isDeepStrictEqual(before, await read())) ||
           !isDeepStrictEqual(schema, await readSchema())) {
         throw new Error(single ? "Native record or schema changed before creation; reconcile first."
           : "Native schema or keyed batch changed before creation; reconcile first.");
       }
+      if(composite)await assertCompositePolicy();
       if (!missing.length) return result(before, []);
       let acknowledged = false;
       let createdIds: (number|null)[] | undefined;
@@ -2599,6 +2629,7 @@ export class AuthorizedGristService {
           : acknowledgedRecordIds(response,missing.length);
         const after = await read();
         const schemaAfter=await readSchema();
+        if(composite)await this.inner.assertDocumentOwner(id);
         if(createOnly&&!await this.inner.hasUnrestrictedBootstrapPolicy(id)){
           createdIds=undefined;
           throw Error("Native create-only policy changed during reconciliation.");
@@ -2647,6 +2678,7 @@ export class AuthorizedGristService {
         const recoveryObservations: { requestIndex: number; recordId: number }[] = [];
         try {
           const after = await read();
+          if(composite)await this.inner.assertDocumentOwner(id);
           if (isDeepStrictEqual(schema, await readSchema()) &&
             (!createOnly||await this.inner.hasUnrestrictedBootstrapPolicy(id)) &&
             after.every((recordId, index) => before[index] === undefined || before[index] === recordId)) {

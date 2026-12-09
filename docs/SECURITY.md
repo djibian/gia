@@ -79,8 +79,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    alone; no private ACL/share data is returned. Native skip evidence requires
    unique exact visible readback, unchanged schema and unrestricted policy
    after observation; otherwise it is withheld and effects remain uncertain.
-   Skipped slots are never created effects. Other seeds retain legacy
-   creation semantics.
+   Skipped slots are never created effects. Explicit composite Text keys use
+   the same fixed create-only path with 2–4 distinct qualified stored key
+   columns, exact per-tuple bounded native reads, homogeneous one-batch
+   scalar payloads and renewed Owner/unrestricted policy evidence. No
+   composite fallback or Cartesian candidate scan is permitted. Nonqualified
+   single-key seeds retain legacy creation semantics.
    Recovery observations after uncertain
    dispatch are explicitly separate; definite pre-dispatch rejection is not
    response loss. Bounded stored-value reconciliation refuses unavailable typed cells

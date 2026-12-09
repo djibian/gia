@@ -3,6 +3,23 @@ import { readVisibleSchema, type VisibleTable } from "./visibleSchema.js";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type NativeObject = Record<string, unknown>;
+export type SeedKey = string | readonly string[];
+export function seedKeyColumns(key:SeedKey):readonly string[] {
+  return typeof key==="string"?[key]:key;
+}
+export function compositeSeedKeySupported(key:readonly string[]):boolean {
+  return key.length>=2&&key.length<=4&&new Set(key).size===key.length&&
+    Array.from(key).every(id=>typeof id==="string"&&nativeLookupKeySupported(id));
+}
+/** Encode an ordered tuple injectively; never concatenate with a delimiter. */
+export function seedKeyTuple(key:SeedKey,fields:Record<string,unknown>):string[] {
+  return seedKeyColumns(key).map(id=>{
+    const value=fields?.[id];
+    if(!fields||!Object.hasOwn(fields,id)||typeof value!=="string"||
+      !value.trim()||value.length>128)throw Error("Each key component requires a nonempty Text value of at most 128 characters.");
+    return value;
+  });
+}
 
 function object(value: unknown): NativeObject | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -11,7 +28,7 @@ function object(value: unknown): NativeObject | null {
 
 /** Bind the key and all submitted fields to a complete, stable native visible table. */
 export function readKeyedRecordSchema(
-  response: unknown, tableId: string, keyColumnId: string,
+  response: unknown, tableId: string, key: SeedKey,
   records: readonly {fields: Record<string, unknown>}[]
 ) {
   const table = readVisibleSchema(response).find(t => t.id === tableId);
@@ -19,9 +36,11 @@ export function readKeyedRecordSchema(
     throw new Error("Native table or column metadata is missing or exceeds the bounded read.");
   }
   const byId = new Map(table.columns.map(c => [c.id, c.fields]));
-  const key = byId.get(keyColumnId);
-  if (!key || key.type !== "Text" || key.isFormula !== false) {
-    throw new Error("The reconciliation key must be an existing non-formula Text column.");
+  for(const id of seedKeyColumns(key)){
+    const column=byId.get(id);
+    if (!column || column.type !== "Text" || column.isFormula !== false) {
+      throw new Error("Each reconciliation key must be an existing non-formula Text column.");
+    }
   }
   for (const {fields} of records) {
     for (const columnId of Object.keys(fields)) {
@@ -126,20 +145,21 @@ export function nativeLookupKeySupported(key:string):boolean {
   return PUBLIC_FORMULA_COLUMN_ID.test(key)&&!["self","sort_by","order_by"].includes(key);
 }
 
-export function createOnlyRecordsSupported(key:string,records:readonly {fields:Record<string,unknown>}[]):boolean {
-  if(!nativeLookupKeySupported(key)||records.length<1||records.length>16)return false;
+export function createOnlyRecordsSupported(key:SeedKey,records:readonly {fields:Record<string,unknown>}[]):boolean {
+  if((typeof key==="string"?!nativeLookupKeySupported(key):!compositeSeedKeySupported(key))||
+    records.length<1||records.length>16)return false;
   const keys=Object.keys(records[0]!.fields).sort();
-  const values=records.map(row=>row.fields[key]);
-  return keys.length>=1&&keys.length<=32&&keys.includes(key)&&
-    keys.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id))&&
-    values.every(value=>typeof value==="string"&&value.trim().length>0&&value.length<=128)&&
-    new Set(values).size===values.length&&records.every(row=>
+  let tuples:string[];
+  try { tuples=records.map(row=>JSON.stringify(seedKeyTuple(key,row.fields))); }
+  catch { return false; }
+  return keys.length>=1&&keys.length<=32&&seedKeyColumns(key).every(id=>keys.includes(id))&&
+    keys.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id))&&new Set(tuples).size===tuples.length&&records.every(row=>
       isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.values(row.fields).every(value=>
         typeof value==="string"||typeof value==="boolean"||
         typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)));
 }
 
-export function useNativeCreateOnly(table:VisibleTable,key:string,
+export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
   records:readonly {fields:Record<string,unknown>}[],batchLimit:number):boolean {
   if(!PUBLIC_FORMULA_COLUMN_ID.test(table.id)||table.fields.summarySourceTable!==0||table.fields.onDemand!==false||
     (table.fields.locked!==undefined&&table.fields.locked!==false)||
@@ -149,7 +169,8 @@ export function useNativeCreateOnly(table:VisibleTable,key:string,
     const col=byId.get(id);
     return col?.isFormula===false&&col.formula===""&&(
       col.type==="Text"?typeof value==="string":
-      col.type==="Int"?Number.isSafeInteger(value):
+      col.type==="Int"?Number.isSafeInteger(value)&&(typeof key==="string"||
+        typeof value==="number"&&value>= -2147483648&&value<=2147483647):
       col.type==="Numeric"?typeof value==="number":
       col.type==="Bool"?typeof value==="boolean":false);
   }));

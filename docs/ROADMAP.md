@@ -4,18 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Native composite-key record seeding
-
-Qualify exact conjunctive create-only Text matching and complete bounded
-native tuple reads with the existing disposable seed fixture, including shared
-components, case/whitespace, duplicate tuples, concurrent overlapping requests
-and strict ordered acknowledgement. Then generalize the existing keyed record
-seeding to explicit 2–4 nonempty stored Text key columns without requiring a
-synthetic concatenated key column. Keep the existing single-key contract and
-stable schema/readback/recovery mechanism. Composite requests require verified
-Owner/unrestricted bootstrap policy and one qualified native create-only batch;
-no ordinary creation fallback, unbounded cross-product search or new authority.
-Select no wider key types until independently justified.
+No selected unfinished work.
 
 ## Deferred work
 
