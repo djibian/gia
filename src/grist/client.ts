@@ -366,9 +366,23 @@ export class GristClient {
     if (options.cellFormat) query.set("cellFormat", options.cellFormat);
 
     const suffix = query.size ? `?${query.toString()}` : "";
-    return this.request(
-      `/api/docs/${encodeURIComponent(documentId)}/tables/${encodeURIComponent(tableId)}/records${suffix}`
-    );
+    const path = `/api/docs/${encodeURIComponent(documentId)}/tables/${encodeURIComponent(tableId)}/records`;
+    // Long exact-value filters (including ordinary bounded Unicode seed keys)
+    // can exceed native HTTP/proxy request-target limits. The fixed records/list
+    // endpoint is a read, not a write; preserve the native sort-token grammar.
+    if (options.filter && path.length + suffix.length > 4096) {
+      return this.request(`${path}/list`, {
+        method: "POST",
+        body: JSON.stringify({
+          filter: options.filter,
+          ...(options.sort ? {sort: options.sort.split(",")} : {}),
+          ...(options.limit !== undefined ? {limit: options.limit} : {}),
+          ...(options.hidden !== undefined ? {hidden: options.hidden} : {}),
+          ...(options.cellFormat !== undefined ? {cellFormat: options.cellFormat} : {})
+        })
+      }, true, true);
+    }
+    return this.request(`${path}${suffix}`);
   }
 
   async createRecords(
@@ -473,9 +487,10 @@ export class GristClient {
     );
   }
 
-  private async request(path: string, init: RequestInit = {}, requireJsonBody = false): Promise<unknown> {
+  private async request(path: string, init: RequestInit = {}, requireJsonBody = false,
+    readOnlyPost = false): Promise<unknown> {
     const method = (init.method ?? "GET").toUpperCase();
-    const mayMutate = method !== "GET" && method !== "HEAD";
+    const mayMutate = method !== "GET" && method !== "HEAD" && !readOnlyPost;
     let response: Response;
 
     try {

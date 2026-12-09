@@ -1046,6 +1046,67 @@ async function run(): Promise<void> {
       }finally{await apply([["RemoveTable",table]]);}
     }
 
+    // Long valid Unicode seed keys exceed ordinary HTTP request-target budgets.
+    // Exercise the actual MCP path, native read equivalence and ACL visibility.
+    {
+      const table="Compat_LongRecordFilters";
+      const root="/api/docs/"+encodeURIComponent(documentId);
+      const path=root+"/tables/"+table+"/records";
+      const apply=(actions:unknown[][])=>gristApi(gristBaseUrl,apiKey,root+"/apply",
+        {method:"POST",body:JSON.stringify(actions)});
+      const keys=Array.from({length:16},(_,i)=>"漢".repeat(126)+String(i).padStart(2,"0"));
+      const filter={Name:keys};
+      assert(encodeURIComponent(JSON.stringify(filter)).length>16000,"native_long_filter_fixture_size");
+      const records=keys.map((Name,i)=>({fields:{Name,Qty:i,Mask:i%2===0}}));
+      const seed={action:"ensure_records",documentId,tableId:table,keyColumnId:"Name",records};
+      const post=(body:unknown,key=apiKey)=>gristApi(gristBaseUrl,key,path+"/list",{
+        method:"POST",body:JSON.stringify(body)});
+      const get=(selected:string[],key=apiKey)=>gristApi(gristBaseUrl,key,path+
+        "?filter="+encodeURIComponent(JSON.stringify({Name:selected}))+"&sort=-Qty,Name&limit=2&hidden=false&cellFormat=typed");
+      await apply([["AddTable",table,[{id:"Name",type:"Text"},{id:"Qty",type:"Int"},{id:"Mask",type:"Bool"}]]]);
+      try{
+        const first=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",seed),"native_long_seed_create");
+        assert(first.changed===true&&first.persistedRecordsVerified===true&&
+          Array.isArray(first.recordIds)&&first.recordIds.length===16,"native_long_seed_first");
+        const repeated=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",seed),"native_long_seed_replay");
+        assert(repeated.changed===false&&isDeepStrictEqual(repeated.recordIds,first.recordIds),"native_long_seed_identity");
+        const body={filter,sort:["-Qty","Name"],limit:2,hidden:false,cellFormat:"typed"};
+        const expected=await post(body) as MetaRecords;
+        assert(expected.records.length===2&&expected.records[0]?.fields.Qty===15&&expected.records[1]?.fields.Qty===14,
+          "native_long_filter_sort_limit");
+        const observed=resultJson(await callTool(bridgeBaseUrl,"grist_query",{
+          documentId,tableId:table,filter,sort:"-Qty,Name",limit:2,hidden:false,cellFormat:"typed"
+        }),"native_long_filter_mcp");
+        assert(isDeepStrictEqual(observed,expected),"native_long_filter_mcp_equivalence");
+        const selected=keys.slice(12);
+        assert(isDeepStrictEqual(await get(selected),await post({...body,filter:{Name:selected}})),
+          "native_long_filter_get_post_equivalence");
+        const viewer="compat-long-filter-viewer@example.invalid";
+        const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Long filter viewer");
+        const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
+          method:"PATCH",body:JSON.stringify({delta:{users:{[viewer]:role}}})});
+        const added=await apply([
+          ["AddRecord","_grist_ACLResources",-1,{tableId:table,colIds:"*"}],
+          ["AddRecord","_grist_ACLRules",null,{resource:-1,aclFormula:"user.Access != OWNER and rec.Mask == True",permissionsText:"-R"}]
+        ]) as {retValues:number[]};
+        const [resourceId,ruleId]=added.retValues;
+        assert(Number.isSafeInteger(resourceId)&&Number.isSafeInteger(ruleId),"native_long_filter_acl_ids");
+        try{
+          await access("viewers");
+          const visible=await post({...body,limit:16},viewerKey) as MetaRecords;
+          assert(visible.records.length===8&&visible.records.every(row=>row.fields.Mask===false),
+            "native_long_filter_acl_visibility");
+          assert(isDeepStrictEqual(await get(selected,viewerKey),await post({...body,filter:{Name:selected}},viewerKey)),
+            "native_long_filter_acl_equivalence");
+        }finally{
+          await access(null);
+          await apply([["RemoveRecord","_grist_ACLRules",ruleId],["RemoveRecord","_grist_ACLResources",resourceId]]);
+        }
+        assert(isDeepStrictEqual(await post(body),expected),"native_long_filter_read_preservation");
+        console.log("native long-filter read: 16 Unicode keyed seeds, replay, sort/limit, GET/POST equivalence and ACL visibility PASS");
+      }finally{await apply([["RemoveTable",table]]);}
+    }
+
     // Qualify all advertised scalar types, mixed desired state, conflict
     // refusal and unrelated data preservation in an isolated native fixture.
     {

@@ -118,6 +118,9 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    unverified or uncertain outcomes forbid replay. No permanent row identity,
    atomicity or native cascade-preservation claim is made.
 8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
+   Long encoded filters may use the fixed native JSON records/list read route
+   under the same credential and limits. It is not generic POST forwarding;
+   failed read responses never classify as uncertain native mutations.
    Optional record projection only retains requested public fields from one
    authorized native read with hidden columns disabled. It preserves censored
    markers and omitted fields, never infers hidden data or absence; malformed

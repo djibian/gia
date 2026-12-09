@@ -37,6 +37,14 @@ the returned rows in native order to `{id,fields}` with only the requested
 own fields. Native cell encodings (including typed censored markers, nulls
 and errors) and omitted fields are preserved exactly, never filled or
 interpreted. Malformed, duplicate or oversized native rows fail closed.
+For a filtered request whose encoded record path and query exceed 4096
+characters, Gia uses the fixed native JSON `POST /records/list` read route
+instead of placing the filter in the URL. It preserves current-credential
+authorization, filter, comma-separated sort tokens, limits, hidden and cell
+format options. Short requests keep the existing GET route; no automatic
+retry or write effect is inferred from a failed POST read. No larger
+deployment read/write limits or pagination are introduced.
+
 The response adds `projection:{columnIds,limit,limitReached}` to
 `records`. The limit is the effective deployment-bounded requested limit;
 limitReached means exactly that many rows were returned. Neither saturation
