@@ -1128,6 +1128,87 @@ async function run(): Promise<void> {
           assert(denied===403&&isDeepStrictEqual(await read(),replacement),"native_text_match_viewer_refusal");
         }finally{await access(null);}
         assert(isDeepStrictEqual(await columns(),schema),"native_text_match_schema_preservation");
+        // Qualify native scalar predicates independently of the MCP adapter.
+        // Grist lookup converts inputs to native column types; exact typed
+        // readback and adversarial stored values are the oracle, not JS coercion.
+        const scalarTable="Compat_NativeScalarMatch";
+        const scalarPath=root+"/tables/"+scalarTable;
+        const scalarRead=async()=>(await gristApi(gristBaseUrl,apiKey,
+          scalarPath+"/records?cellFormat=typed") as MetaRecords).records;
+        const scalarColumns=()=>gristApi(gristBaseUrl,apiKey,scalarPath+"/columns");
+        const initial={Status:"Ready",Flag:false,Count:-2147483648,Amount:1.25,Payload:"keep"};
+        const changes=[
+          {columnId:"Status",type:"Choice",old:initial.Status,next:"Done",wrong:"ready"},
+          {columnId:"Flag",type:"Bool",old:initial.Flag,next:true,wrong:true},
+          {columnId:"Count",type:"Int",old:initial.Count,next:2147483647,wrong:-2147483647},
+          {columnId:"Amount",type:"Numeric",old:initial.Amount,next:-2.5,wrong:1.2500000000000002}
+        ];
+        await apply([["AddTable",scalarTable,[...changes.map(c=>({id:c.columnId,type:c.type})),
+          {id:"Payload",type:"Text"}]],["AddRecord",scalarTable,1,initial]]);
+        try {
+          const scalarSchema=await scalarColumns(),baseline=await scalarRead();
+          assert(baseline.length===1&&baseline[0]!.id===1&&Object.entries(initial).every(
+            ([key,value])=>isDeepStrictEqual(baseline[0]!.fields[key],value)),"native_scalar_match_baseline");
+          const update=async(fields:Record<string,unknown>)=>apply([["UpdateRecord",scalarTable,1,fields]]);
+          const scalarMatch=async(expected:Record<string,unknown>,patch:Record<string,unknown>)=>{
+            const slots=(await runActions([{ids:[1],action:["BulkAddOrUpdateRecord",scalarTable,
+              {id:[1],...Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,[value]]))},
+              Object.fromEntries(Object.entries(patch).map(([key,value])=>[key,[value]])),
+              {add:false,update:true,on_many:"none"}]}]))[0]!;
+            return slots[0]!.length===1;
+          };
+          const expectedRow=(patch:Record<string,unknown>)=>baseline.map(row=>
+            ({...row,fields:{...row.fields,...patch}}));
+          for(const {columnId,type,old,next,wrong} of changes){
+            assert(!await scalarMatch({[columnId]:wrong,Payload:"keep"},{Payload:"must-not-write"})&&
+              isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_wrong_"+type);
+            assert(await scalarMatch({[columnId]:old,Payload:"keep"},{[columnId]:next})&&
+              isDeepStrictEqual(await scalarRead(),expectedRow({[columnId]:next})),"native_scalar_match_"+type);
+            assert(await scalarMatch({[columnId]:next,Payload:"keep"},{[columnId]:old})&&
+              isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_reverse_"+type);
+            // Error-valued cells must not match valid scalar keys.
+            await update({[columnId]:["E","ValueError","synthetic scalar error"]});
+            const errorState=await scalarRead(),errorCell=errorState[0]?.fields[columnId];
+            assert(Array.isArray(errorCell)&&errorCell[0]==="E"&&
+              !await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
+              isDeepStrictEqual(await scalarRead(),errorState),"native_scalar_error_"+type);
+            await update({[columnId]:old});
+            // Choice accepts arbitrary text; the other scalar types have
+            // genuinely invalid textual values in native storage.
+            if(type!=="Choice"){
+              await update({[columnId]:"invalid-scalar-sentinel"});
+              const invalid=await scalarRead();
+              assert(invalid[0]?.fields[columnId]==="invalid-scalar-sentinel"&&
+                !await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
+                isDeepStrictEqual(await scalarRead(),invalid),"native_scalar_invalid_"+type);
+              await update({[columnId]:old});
+            }
+            // Native Bool input conversion maps null to false, not a null
+            // stored value. Do not treat that conversion as a negative control.
+            if(type!=="Bool"){
+              await update({[columnId]:null});
+              const empty=await scalarRead();
+              assert(empty[0]?.fields[columnId]===null&&
+                !await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
+                isDeepStrictEqual(await scalarRead(),empty),"native_scalar_null_"+type);
+              await update({[columnId]:old});
+            }
+            assert(isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_restore_"+type);
+          }
+          // A single conjunction includes differently typed guards. Two
+          // competing changes to guarded fields cannot both match it.
+          const [flagWon,countWon]=await Promise.all([
+            scalarMatch(initial,{Flag:true}),scalarMatch(initial,{Count:42})
+          ]);
+          assert(Number(flagWon)+Number(countWon)===1&&
+            isDeepStrictEqual(await scalarRead(),expectedRow(flagWon?{Flag:true}:{Count:42})),
+            "native_scalar_conjunction_race");
+          await update(initial);
+          assert(isDeepStrictEqual(await scalarRead(),baseline)&&
+            isDeepStrictEqual(await scalarColumns(),scalarSchema),"native_scalar_schema_restore");
+          console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes and mixed conjunction PASS");
+        }finally{await apply([["RemoveTable",scalarTable]]);}
+
         console.log("native conditional Text reconciliation: exact match, mixed slots, heterogeneous bundle, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
       }finally{await apply([["RemoveTable",table]]);}
     }
