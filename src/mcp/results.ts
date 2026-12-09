@@ -10,12 +10,13 @@ import {
   UncertainWriteError
 } from "../grist/service.js";
 import { UiWriteVerificationError } from "../grist/uiActionsAdapter.js";
-import { RecordReconciliationVerificationError } from "../grist/recordReconcile.js";
+import { RecordReconciliationVerificationError, NativeRecordMatchConflictError } from "../grist/recordReconcile.js";
 
 export type McpErrorCode =
   | "partial_write"
   | "uncertain_write"
   | "write_verification_failed"
+  | "record_match_conflict"
   | "grist_upstream"
   | "operation_failed";
 
@@ -74,6 +75,12 @@ export function errorResult(error: unknown) {
       remainingBatches: error.remainingBatches,
       remainingItems: error.remainingItems,
       retryWholeOperation: false
+    };
+  } else if (error instanceof NativeRecordMatchConflictError) {
+    body = {
+      code:"record_match_conflict",error:"Native conditional record match failed",
+      operation:"reconcile_record",recordId:error.recordId,effectState:"NOT_APPLIED",
+      retryWholeOperation:false
     };
   } else if (error instanceof RecordReconciliationVerificationError) {
     body = {

@@ -1,4 +1,4 @@
-import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH } from "../grist/recordReconcile.js";
+import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH, nativeTextMatchSupported } from "../grist/recordReconcile.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -1155,8 +1155,11 @@ export function registerLeanTools(
           })
           .strict(),
         reconcileRowSchema.extend({
-          action:z.literal("reconcile_record"),documentId:documentIdSchema,tableId:publicStableIdSchema
-        }).refine(matchingReconcileFields,"Expected and desired field sets must match."),
+          action:z.literal("reconcile_record"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          requireNativeMatch:z.literal(true).optional()
+        }).refine(matchingReconcileFields,"Expected and desired field sets must match.")
+          .refine(input=>!input.requireNativeMatch||nativeTextMatchSupported(input.expected,input.fields),
+            "Native conditional matching requires one selected Text field."),
         z.object({
           action:z.literal("reconcile_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
           records:z.array(reconcileRowSchema.refine(matchingReconcileFields,"Expected and desired field sets must match."))
@@ -1201,7 +1204,7 @@ export function registerLeanTools(
               )
             );
           case "reconcile_record":
-            return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields));
+            return textResult(await grist.reconcileRecord(input.documentId,input.tableId,input.recordId,input.expected,input.fields,input.requireNativeMatch));
           case "reconcile_records":
             return textResult(await grist.reconcileRecords(input.documentId,input.tableId,input.records));
           case "delete_verified_records":

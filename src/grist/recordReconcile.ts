@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
+import { nativeLookupKeySupported } from "./recordEnsure.js";
 
 export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
 export type RecordReconciliation=RecordExpectation&{fields:Record<string,unknown>};
@@ -36,6 +37,22 @@ export class RecordReconciliationVerificationError extends Error {
     public readonly acknowledgedRecordIds?:number[]) {
     super("Acknowledged native record change could not be verified; reconcile before retrying.");
     this.name="RecordReconciliationVerificationError";
+  }
+}
+
+/** One native lookup-key shape per selected Text column; no arbitrary predicates. */
+export function nativeTextMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
+  const keys=Object.keys(fields);
+  if(keys.length!==1||Object.keys(expected).length!==1)return false;
+  const key=keys[0]!;
+  return nativeLookupKeySupported(key)&&Object.hasOwn(expected,key)&&
+    [expected[key],fields[key]].every(value=>typeof value==="string"&&value.length<=4096);
+}
+
+export class NativeRecordMatchConflictError extends Error {
+  constructor(public readonly recordId:number) {
+    super("Native conditional record match failed; inspect before retrying.");
+    this.name="NativeRecordMatchConflictError";
   }
 }
 

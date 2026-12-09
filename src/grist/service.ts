@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { createOnlyRecordsSupported } from "./recordEnsure.js";
+import { nativeTextMatchSupported } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1362,6 +1363,30 @@ export class GristService {
       recordIds: records.map((record) => record.id),
       updated: true
     };
+  }
+
+  /** One fixed no-add native match on row ID and one observed Text cell.
+   * Strict nested acknowledgement distinguishes matched from skipped. */
+  async updateConditionallyReconciledText(documentIdOrUrl:string,tableId:string,
+    recordId:number,columnId:string,expected:string,desired:string):Promise<boolean> {
+    const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    this.assertWriteCount(1);
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!Number.isSafeInteger(recordId)||recordId<1||
+      this.options.writeBatchRecords<1||!nativeTextMatchSupported({[columnId]:expected},{[columnId]:desired})||
+      expected===desired)
+      throw Error("Invalid native conditional Text update.");
+    const response=jsonRecord(await this.client.applyUserActions(documentId,[
+      ["BulkAddOrUpdateRecord",tableId,{id:[recordId],[columnId]:[expected]},
+        {[columnId]:[desired]},{add:false,update:true,on_many:"none"}]
+    ]));
+    const values=response?.retValues;
+    const ack=Array.isArray(values)&&values.length===1?jsonRecord(values[0]):undefined;
+    const matched=isDeepStrictEqual(ack?.recordIds,[[recordId]]);
+    if(!(matched||isDeepStrictEqual(ack?.recordIds,[[]]))||
+      !isDeepStrictEqual(ack?.addRecordIds,[])||
+      !isDeepStrictEqual(ack?.updateRecordIds,matched?[[recordId]]:[]))
+      throw new GristTransportError("Native conditional update acknowledgement is incomplete.","UNCERTAIN");
+    return matched;
   }
 
   /** One fixed native delete request; null is the native acknowledgement,
