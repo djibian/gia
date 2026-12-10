@@ -4,7 +4,14 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize the existing ordinary formula-set observation to explicit sparse
+scalar result expectations (text, finite numbers, booleans and null). Compare
+only eligible visible calculated/trigger cells in the same bounded typed REST
+read and unchanged native column snapshot. Report ordered match/mismatch or
+not-qualified evidence without raw or expected values, new authority, extra
+native reads, tolerance/coercion, or a trigger-event claim. Reuse the existing
+native result projection, qualify against disposable Grist, and retain legacy
+inspection results when no expectations are supplied.
 
 ## Deferred work
 
