@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Native structured formula result expectations: extend the existing bounded
+formula-set observation to exact typed native Date, DateTime and ordered
+text-list values. Reuse the validated record reconciliation value domain and
+wire shapes, with no reference endpoint claim, no coercion, no value echo,
+no extra native reads or writes. Qualify against the retained native formula
+fixture and absorb selection at convergence.
 
 ## Deferred work
 
