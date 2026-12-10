@@ -3743,8 +3743,8 @@ export class AuthorizedGristService {
     });
   }
 
-  async patchStyleRules(documentId: string, target: StyleTarget, patch: StylePatch): Promise<unknown> {
-    return this.mutateStyleRules("patch_style_rules", documentId, target, patch, false);
+  async patchStyleRules(documentId: string, target: StyleTarget, patch: StylePatch, options:{preview?:boolean}={}): Promise<unknown> {
+    return this.mutateStyleRules("patch_style_rules", documentId, target, patch, false, options.preview===true);
   }
 
   // Existing MCP action names retain their contract; execution is shared.
@@ -3786,9 +3786,11 @@ export class AuthorizedGristService {
   }
 
   private async mutateStyleRules(operation: string, documentId: string, target: StyleTarget,
-    intent: StyleIntent, legacy: boolean): Promise<unknown> {
+    intent: StyleIntent, legacy: boolean, preview=false): Promise<unknown> {
     return this.execute(operation,documentId,1,async id => {
       assertPublicTableId(target.tableId);
+      if(preview&&target.columnId!==undefined&&!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))
+        throw new Error("Style preview requires a public column ID.");
       if (!legacy) await this.inner.assertDocumentOwner(id);
       const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
       const read=async()=>{
@@ -3798,7 +3800,11 @@ export class AuthorizedGristService {
       const before=await read();
       const plan=planStyleMutation(before.sequence,intent,legacy);
       const base={documentId:id,...target};
-      if (!plan.changed) return {...base,changed:false,persistedStyleVerified:true};
+      const previewResult={documentId:id,tableId:target.tableId,
+        ...(target.columnId===undefined?{}:{columnId:target.columnId}),
+        ...(target.widgetId===undefined?{}:{widgetId:target.widgetId}),
+        source:before.kind,preview:true,pendingChange:plan.changed};
+      if (!plan.changed) return preview?previewResult:{...base,changed:false,persistedStyleVerified:true};
       const exclusive=(snapshot:typeof before,helperRef:number)=>
         exclusiveStyleHelper(snapshot.metadata,snapshot.kind,snapshot.sequence.ownerRef,
           snapshot.tableRef,helperRef,limit);
@@ -3807,6 +3813,7 @@ export class AuthorizedGristService {
         exclusive(before,plan.formula.helperRef);
       }
       if (!isDeepStrictEqual(await read(),before)) throw new Error("Native style state changed before mutation; reconcile first.");
+      if(preview)return previewResult;
       const expected=plan.rules.map(rule=>({...rule}));
       let formula=plan.formula;
       const sameOwner=(snapshot:typeof before)=>snapshot.kind===before.kind &&

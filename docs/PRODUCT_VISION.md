@@ -33,7 +33,10 @@ This qualifies only the returned encoding, not policy or schema identity.
 Native conditional styles expose independent ordered inspection of column,
 raw-row and widget-field owners, persisted common/local source, advisory
 formula dependencies, and bounded differential edits preserving opaque
-paired neighbors. Native typed REST calculation observations classify
+paired neighbors. The differential style patch previews the same authorized
+initial plan and existing helper ownership checks without creating helpers
+or writing metadata, exposing only public owner and pending-change status.
+Native typed REST calculation observations classify
 selected helper results without exposing raw cells or claiming visual rendering.
 Ordinary formula inspection observes visible calculated and trigger columns,
 persisted recalculation mode and stable dependency IDs, advisory lexical

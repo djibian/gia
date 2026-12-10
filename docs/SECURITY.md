@@ -404,7 +404,10 @@ preserves opaque paired entries and refuses incomplete ownership, shared
 helper formula changes and deletion. Local widget patches never implicitly
 switch a field from common to separate settings. Uncertain native effects
 are not replayed. No raw action, helper identifier or arbitrary option JSON
-is exposed through the patch contract. Owner-only calculation observation
+is exposed through the patch contract. Explicit no-write preview preserves
+the same Owner/schema-write and initial owner, rule, exclusivity and
+freshness checks, with public selectors and redacted pending status only.
+It cannot qualify future helper creation or native effects. Owner-only calculation observation
 uses the current native credential, at most eight explicit public table
 record IDs, and only internally resolved helper columns. Typed native
 responses are classified; no raw cell values, error details, helper IDs,

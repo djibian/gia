@@ -739,7 +739,7 @@ uncertain effects before retrying. It does not accept arbitrary expressions or
 establish Form visibility/ACL rights.
 
 Prefer `grist_change_structure(action="patch_style_rules", documentId, tableId,
-columnId?, widgetId?, patch)` for differential native conditional-style
+columnId?, widgetId?, patch, preview?)` for differential native conditional-style
 changes. Owner selection matches inspection; a widget field must already use
 native separate settings (Gia does not implicitly change its display or
 reference settings). Fresh native Owner proof and schema-write capability
@@ -758,8 +758,15 @@ unpaired options or ambiguous selected formulas refuse mutation. Formula
 changes and deletion require exclusive helper ownership across columns,
 sections and fields. Readback verifies the requested owner and paired
 sequence; multi-request native effects are not CAS and may be uncertain.
-Existing actions below preserve their narrower legacy contracts and share
-the same execution path.
+Optional literal `preview:true` on the differential patch uses the same
+authorized initial plan, existing helper exclusivity checks and freshness
+check when a change is pending, without creating helpers or writing metadata.
+It returns only documentId, tableId, optional public columnId/widgetId,
+source ("column", "raw_row" or "field"), preview:true and pendingChange.
+It cannot attest newly created helper linkage, native acceptance, computed
+or rendered effects, reservation or persisted change. Execution repeats
+preflight. Omitted preview and existing actions retain their prior contracts;
+the latter share the same execution path.
 
 `grist_change_structure(action="style_rules")` creates or replaces one native
 column conditional-format rule on a column with zero/one rule. With **multiple**

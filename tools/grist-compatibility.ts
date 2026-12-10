@@ -5887,6 +5887,17 @@ async function run(): Promise<void> {
       action: "style_rules", documentId, tableId: TABLE_ID, columnId: "Name",
       conditionFormula: "$Qty > 10", style: { fillColor: "red" }
     });
+    const readStylePreviewMetadata=()=>Promise.all(["_grist_Tables_column","_grist_Views_section","_grist_Views_section_field"]
+      .map(table=>gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${table}/records?hidden=true`)));
+    const verifyStylePreview=async(target:Record<string,unknown>,patch:Record<string,unknown>,source:string,pendingChange:boolean)=>{
+      const before=await readStylePreviewMetadata();
+      const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+        action:"patch_style_rules",documentId,tableId:TABLE_ID,...target,patch,preview:true
+      }),"native_style_patch_preview");
+      assert(isDeepStrictEqual(preview,{documentId,tableId:TABLE_ID,...target,source,preview:true,pendingChange})&&
+        isDeepStrictEqual(await readStylePreviewMetadata(),before),"native_style_patch_preview_changed_state");
+    };
+    await verifyStylePreview({columnId:"Name"},{kind:"append",conditionFormula:"$Qty > 10",style:{fillColor:"#112233",fontBold:true}},"column",true);
     const styleCreated = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "style_rules", documentId, tableId: TABLE_ID, columnId: "Name",
       conditionFormula: "$Qty > 10", style: { fillColor: "#112233", fontBold: true }
@@ -5960,6 +5971,7 @@ async function run(): Promise<void> {
       {conditionFormula:"$Qty < 0",style:newOptions.rulesOptions[1]}
     ]), "native_style_inspection_lost_pair_or_order");
     const fieldPatch = async (patch: Record<string, unknown>, changed = true) => {
+      await verifyStylePreview({columnId:"Name",widgetId:formSection.id},patch,"field",changed);
       const result = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
         action:"patch_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,patch
       }), "native_field_style_patch");
@@ -5987,6 +5999,8 @@ async function run(): Promise<void> {
         pageId,widgetId:formSection.id,tableId:TABLE_ID,columnId:"Name",ruleIndex:0,role:"same_table"
       }))&&!JSON.stringify(fieldStyleIncoming.fieldStyleLexical).includes("$Qty"),
       "native_incoming_local_style_wrong");
+    await verifyStylePreview({columnId:"Name",widgetId:formSection.id},
+      {kind:"update",conditionFormula:"$Qty < 1",style:{fontBold:true}},"field",true);
     const patchedFieldStyle = resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
       action:"patch_style_rules",documentId,tableId:TABLE_ID,columnId:"Name",widgetId:formSection.id,
       patch:{kind:"update",conditionFormula:"$Qty < 1",style:{fontBold:true}}
@@ -6320,6 +6334,7 @@ async function run(): Promise<void> {
 
 
     // Changing one verified raw-row style must retain the native formula helper.
+    await verifyStylePreview({},{kind:"update",conditionFormula:"$Qty > 10",style:{fillColor:"#556677"}},"raw_row",true);
     const changedRowStyle = resultJson(await callTool(bridgeBaseUrl,
       "grist_change_structure", {
         action: "update_row_style_rule", documentId, tableId: TABLE_ID,

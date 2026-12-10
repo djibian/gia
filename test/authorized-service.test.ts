@@ -434,3 +434,60 @@ test("record access expectations reuse the native typed read and never qualify u
   await assert.rejects(()=>denied.service.observeRecordsAccess("doc-1","Items",ids,columns,expectations),/bridge grant denied/);
   assert.deepEqual(denied.queriedTables,[]);
 });
+
+test("conditional style preview retains native ownership, freshness and grant checks without helper creation",async()=>{
+  const make=(opts:{denied?:boolean;editor?:boolean;drift?:boolean;shared?:boolean}={})=>{
+    const calls:string[]=[];
+    const metadata:Record<string,unknown>={
+      _grist_Tables:{records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:2}}]},
+      _grist_Tables_column:{records:[
+        {id:3,fields:{parentId:1,colId:"Name",type:"Text",rules:["L",4],widgetOptions:'{"rulesOptions":[{"fontBold":true}],"untargeted":"private"}'}},
+        {id:4,fields:{parentId:1,colId:"gristHelper_ConditionalRule",type:"Any",isFormula:true,formula:"$Qty > 0",rules:null}}
+      ]},
+      _grist_Views_section:{records:[{id:2,fields:{tableRef:1,rules:opts.shared?["L",4]:null,options:"{}"}}]},
+      _grist_Views_section_field:{records:[]}
+    };
+    let reads=0;
+    const inner={maxReadRecords:100,maxSchemaItems:100,
+      assertDocumentOwner:async()=>{calls.push("owner");if(opts.editor)throw Error("Owner required");},
+      queryRecords:async(_id:string,table:string)=>{
+        calls.push(table);
+        const value=structuredClone(metadata[table]);
+        if(table==="_grist_Tables_column"&&++reads>1&&opts.drift){
+          (value as {records:Array<{fields:Record<string,unknown>}>}).records[0]!.fields.widgetOptions='{"rulesOptions":[{"fontBold":true}],"untargeted":"changed"}';
+        }
+        return value;
+      }
+    } as unknown as GristService;
+    const auth={assertDocumentAllowed:async(_principal:Principal,id:string,capability:string)=>{
+      calls.push(capability);if(opts.denied)throw Error("DENIED");return id;
+    }} as unknown as AuthorizationService;
+    const audit={nextRequestId:()=>"request",record:()=>undefined} as unknown as AuditLogger;
+    const principal:Principal={id:"test",transport:"mcp",grants:[]};
+    const ui={addStyleRule:async()=>{calls.push("write");throw Error("unexpected write");},
+      writeStyleMutation:async()=>{calls.push("write");throw Error("unexpected write");}} as unknown as GristUiActionsAdapter;
+    return {service:new AuthorizedGristService(inner,auth,audit,principal,ui),calls};
+  };
+  const target={tableId:"Items",columnId:"Name"},preview={preview:true};
+  const patch={kind:"append",conditionFormula:"$Qty < 0",style:{fontItalic:true}} as const;
+  const h=make();
+  assert.deepEqual(await h.service.patchStyleRules("doc",target,patch,preview),
+    {documentId:"doc",...target,source:"column",preview:true,pendingChange:true});
+  assert.equal(h.calls.filter(c=>c==="_grist_Tables_column").length,2);
+  assert(!h.calls.includes("write"));
+  const noop=make();
+  assert.deepEqual(await noop.service.patchStyleRules("doc",target,{kind:"append",conditionFormula:"$Qty > 0",style:{fontBold:true}},preview),
+    {documentId:"doc",...target,source:"column",preview:true,pendingChange:false});
+  assert.equal(noop.calls.filter(c=>c==="_grist_Tables_column").length,1);
+  for(const [opts,error] of [[{denied:true},/DENIED/],[{editor:true},/Owner required/],[{drift:true},/changed before mutation/]] as const){
+    const failed=make(opts);
+    await assert.rejects(()=>failed.service.patchStyleRules("doc",target,patch,preview),error);
+    assert(!failed.calls.includes("write"));
+  }
+  const shared=make({shared:true});
+  await assert.rejects(()=>shared.service.patchStyleRules("doc",target,{kind:"remove",conditionFormula:"$Qty > 0",confirmRemoveRule:true},preview),/shared or foreign ownership/);
+  assert(!shared.calls.includes("write"));
+  const privateTarget=make();
+  await assert.rejects(()=>privateTarget.service.patchStyleRules("doc",{tableId:"Items",columnId:"gristHelper_ConditionalRule"},patch,preview),/public column/);
+  assert(!privateTarget.calls.includes("_grist_Tables_column"));
+});
