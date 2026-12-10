@@ -416,7 +416,12 @@ Formula replacement previews retain the same schema-write grant, complete native
 planning and applicable freshness checks; source selectors must be public
 column IDs. Only selected and pending public IDs are returned, never formula
 text, private metadata or cell values. No native mutation, acceptance or
-trigger-event claim; execution repeats preflight.
+trigger-event claim; execution repeats preflight. Optional explicit expected
+formula and (when changing policy) complete expected trigger policy guard
+only public selected fields in the same authorized native planner. Conflicts
+are generic and refuse the whole plan before writes; neither formula nor
+policy values are returned. The expected-or-desired comparison and fresh
+snapshot do not constitute an atomic CAS or historical identity proof.
 Creation does not guess newly assigned native refs for self-dependencies.
 
 Choice inspection requires fresh Owner proof and doc:read on an ordinary

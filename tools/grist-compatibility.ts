@@ -4623,17 +4623,24 @@ async function run(): Promise<void> {
       recordIds:[defaulted!.id]});
     assert(isDeepStrictEqual(await readFormulaRows(),expectedBefore),"native_formula_expectation_changed_rows");
     const formulaSetRequest={action:"replace_column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
-      replacements:[{columnId:"Echo",formula:"$Base"},
-        {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger"},
-        {columnId:"Mixed",formula:mixedFormula}]};
+      replacements:[{columnId:"Echo",formula:"$Base",expected:{formula:"1/0"}},
+        {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger",expected:{formula:'$Base + "!"'}},
+        {columnId:"Mixed",formula:mixedFormula,expected:{formula:mixedFormula}}]};
     const beforeFormulaPreview=await renameRead(), beforeFormulaPreviewRows=await readFormulaRows();
+    const conflictingFormula={...formulaSetRequest,replacements:formulaSetRequest.replacements.map(c=>
+      c.columnId==="Dependent"?{...c,expected:{formula:"stale"}}:c)};
+    for(const request of [conflictingFormula,{...conflictingFormula,preview:true},
+      {...echoFormula,formula:"$Base",expected:{formula:"stale"}}])
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",request);
+    assert(isDeepStrictEqual(await renameRead(),beforeFormulaPreview)&&
+      isDeepStrictEqual(await readFormulaRows(),beforeFormulaPreviewRows),"native_formula_guard_conflict_changed_state");
     const previewFormulaSet=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
       {...formulaSetRequest,preview:true}),"native_formula_set_preview");
     const formulaPreviewBase={documentId:emptyDocumentId,tableId:"CompatFormula",preview:true};
     assert(isDeepStrictEqual(previewFormulaSet,{...formulaPreviewBase,columnIds:["Echo","Dependent","Mixed"],
       pendingColumnIds:["Echo","Dependent"]}),"native_formula_set_preview_wrong");
     const singleFormulaPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
-      {...echoFormula,formula:"$Base",preview:true}),"native_single_formula_preview");
+      {...echoFormula,formula:"$Base",expected:{formula:"1/0"},preview:true}),"native_single_formula_preview");
     assert(isDeepStrictEqual(singleFormulaPreview,{...formulaPreviewBase,columnIds:["Echo"],pendingColumnIds:["Echo"]}),
       "native_single_formula_preview_wrong");
     assert(isDeepStrictEqual(await renameRead(),beforeFormulaPreview)&&
@@ -4667,8 +4674,25 @@ async function run(): Promise<void> {
     const policyFormula = "$Base + ':' + str($Extra)";
     const setPolicy = async (mode:string,dependencyColumnIds:string[],formula=policyFormula) => {
       const before = await readFormulaRows();
+      const old=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"column_formula",
+        documentId:emptyDocumentId,tableId:"CompatFormula",columnId:"Policy"}),"native_policy_before") as {
+          formula:string;recalculation:{status:string;mode:string;dependencyColumnIds:string[]}
+        };
+      assert(old.recalculation.status==="observed","native_policy_before_incomplete");
+      const expected={formula:old.formula,recalculation:{mode:old.recalculation.mode,
+        dependencyColumnIds:old.recalculation.dependencyColumnIds}};
       const request={action:"replace_column_formula",documentId:emptyDocumentId,tableId:"CompatFormula",
-        columnId:"Policy",formulaKind:"trigger",formula,recalculation:{mode,dependencyColumnIds}};
+        columnId:"Policy",formulaKind:"trigger",formula,recalculation:{mode,dependencyColumnIds},expected};
+      // Neither current nor desired policy can equal this third supported policy.
+      const wrongMode=["default","never","manual_updates"].find(candidate=>candidate!==mode&&candidate!==expected.recalculation.mode)!;
+      const beforeGuard=await renameRead();
+      if(mode!==expected.recalculation.mode) {
+        for(const preview of [undefined,true])await callToolExpectError(bridgeBaseUrl,"grist_change_structure",
+          {...request,expected:{...expected,recalculation:{mode:wrongMode,dependencyColumnIds:[]}},
+            ...(preview===true?{preview:true}:{})});
+        assert(isDeepStrictEqual(await renameRead(),beforeGuard)&&
+          isDeepStrictEqual(await readFormulaRows(),before),"native_policy_guard_conflict_changed_state");
+      }
       const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_policy_patch");
       const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_policy_replay");
       assert(changed.changed===true&&changed.persistedFormulaVerified===true&&replay.changed===false&&

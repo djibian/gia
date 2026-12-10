@@ -47,6 +47,9 @@ native column PATCH and full-schema preservation checks, retaining the
 single-column contract and native effect limitations. Both replacement actions
 can preview that same differential plan without writes, returning only public
 selected and pending column IDs, not calculated results or native acceptance.
+Optional expected formula and complete requested trigger-policy guards
+extend the expected-or-desired reconciliation principle to calculation
+migrations, refusing stale conflicting intent before any native write.
 Deterministic trigger-column seeds support the same policy for already existing
 distinct dependencies, with exact native readback and replay reconciliation.
 It does not infer a trigger event or simulate calculations.

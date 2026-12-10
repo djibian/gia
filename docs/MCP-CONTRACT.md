@@ -1533,6 +1533,19 @@ all requested metadata already matches the observed native plan. No formula,
 private refs, cell values, native writes, acceptance, reservation, calculated
 result or trigger-event evidence is returned or claimed. Execution repeats
 preflight; omitted preview retains the existing mutation and result contract.
+Both actions also accept optional `expected:{formula,recalculation?}` on each
+public replacement target. Expected formula text is exact, up to 4096 code
+units (empty allowed, no NUL); an expected complete trigger policy is required
+if and only if a desired policy is supplied with the guard. The native
+current formula and, separately, the complete current policy must each equal
+the expected or already-desired state. Mode and ordered stable dependencies
+form one policy; only the native empty-list representation is normalized for
+comparison. A conflict refuses the entire plan, including preview, before
+any write and without returning formula or policy values. Already-desired
+replay remains a no-op under existing patch semantics; unrequested policy is
+preserved, and an omitted guard retains legacy behavior. The same fresh
+snapshot and postcondition checks apply. No historical identity proof,
+atomic CAS, native acceptance, or trigger-event qualification is claimed.
 
 For Ref/RefList columns, `grist_change_structure(action="update_columns")` additionally accepts `visibleColumnId`, always as the stable ID of a column on the referenced table. Numeric `visibleCol`/`displayCol` refs remain bridge-private. Gia resolves the target privately and applies Grist's paired native semantics—updating `visibleCol` and setting the display formula—in one fixed internal action bundle, then verifies the target relation, visible column and generated display formula after re-read. `label` and `visibleColumnId` are intentionally separate mutations because a native label change may also canonicalize the source stable column ID.
 
