@@ -724,7 +724,7 @@ export class GristService {
 
 
   /** Only absent tables are created; already-created seeds are verified, not overwritten. */
-  async ensureTables(documentIdOrUrl:string,tables:GristTableSpec[]):Promise<unknown>{
+  async ensureTables(documentIdOrUrl:string,tables:GristTableSpec[],{preview=false}:{preview?:boolean}={}):Promise<unknown>{
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertSchemaCount(tables.reduce((n,t)=>n+1+(t.columns?.length??0),0));
     this.assertUniqueStrings(tables.map(t=>t.id),"Table IDs");
@@ -746,11 +746,14 @@ export class GristService {
     const read=()=>this.client.listTables(documentId,{expandColumns:true});
     const before=tableSeedSnapshot(await read());
     const missing=missingTableSeeds(before,tables);
-    if(!missing.length)return {tables:tables.map(t=>({id:t.id,created:false})),
-      changed:false,persistedSchemaVerified:true};
-    if(!isDeepStrictEqual(before,tableSeedSnapshot(await read()))) {
+    if(missing.length&&!isDeepStrictEqual(before,tableSeedSnapshot(await read()))) {
       throw new Error("Native table metadata changed before creation; reconcile first.");
     }
+    if(preview)return {documentId,preview:true,
+      existingTableIds:tables.filter(t=>!missing.includes(t)).map(t=>t.id),
+      pendingTableIds:missing.map(t=>t.id)};
+    if(!missing.length)return {tables:tables.map(t=>({id:t.id,created:false})),
+      changed:false,persistedSchemaVerified:true};
     let acknowledged = false;
     try {
       const result=projectCreatedItems(
@@ -951,7 +954,8 @@ export class GristService {
 
   /** Reconcile typed columns after their owning table exists; preserve all prior IDs. */
   async ensureColumns(
-    documentIdOrUrl:string, tableId:string, columns:GristColumnSpec[]
+    documentIdOrUrl:string, tableId:string, columns:GristColumnSpec[],
+    {preview=false}:{preview?:boolean}={}
   ):Promise<unknown>{
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId,"Table ID");
@@ -1008,11 +1012,14 @@ export class GristService {
         throw new Error("Existing column seed conflicts with the requested type or formula.");
       return !stored;
     });
-    if(!missing.length)return {tableId,columns:columns.map(c=>({id:c.id,created:false})),
-      changed:false,persistedSchemaVerified:true};
-    if(!isDeepStrictEqual(before,typedColumnSeedSnapshot(await read()))) {
+    if(missing.length&&!isDeepStrictEqual(before,typedColumnSeedSnapshot(await read()))) {
       throw new Error("Native column metadata changed before creation; reconcile first.");
     }
+    if(preview)return {documentId,tableId,preview:true,
+      existingColumnIds:nativeColumns.filter(c=>!missing.includes(c)).map(c=>c.id),
+      pendingColumnIds:missing.map(c=>c.id)};
+    if(!missing.length)return {tableId,columns:columns.map(c=>({id:c.id,created:false})),
+      changed:false,persistedSchemaVerified:true};
     let acknowledged = false;
     try {
       const created=projectCreatedItems(

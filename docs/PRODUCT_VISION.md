@@ -146,6 +146,10 @@ only observed IDs and pending creation indices, changed fields or deletion IDs
 without cell values or native writes. Clients compose these previews to prepare
 data migrations; execution repeats checks and no reservation, shared snapshot,
 native acceptance or cross-operation transaction is claimed.
+Reconciled table, column, page and widget construction exposes the same
+bounded pre-dispatch planning principle, returning only observed/requested
+identities and pending creations. Clients can check incremental application
+construction before mutation without a second planner or shared snapshot.
 Explicit native conditional matching on 1–8 plain stored Text, Choice, Bool,
 signed 32-bit Int, finite Numeric or ordinary unpaired Ref cells moves the
 conjunction of observed values and row ID into the native no-add update,

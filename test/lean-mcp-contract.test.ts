@@ -1093,7 +1093,7 @@ test("trigger creation shares policy validation and preserves legacy input",asyn
   const fields={type:"Numeric",isFormula:false,formula:"$A+$B",recalculation:{mode:"default",dependencyColumnIds:["A","B"]}};
   const input={action:"ensure_columns",documentId:"doc-1",tableId:"Items",columns:[{id:"Total",fields}]};
   await registration.callback(schema.parse(input));
-  assert.deepEqual(calls,[["doc-1","Items",input.columns]]);
+  assert.deepEqual(calls,[["doc-1","Items",input.columns,{preview:false}]]);
   for(const policy of [{mode:"default",dependencyColumnIds:["Total"]},
     {mode:"never",dependencyColumnIds:["A"]},{mode:"default",dependencyColumnIds:["A","A"]}]) {
     assert.throws(()=>schema.parse({...input,columns:[{id:"Total",fields:{...fields,recalculation:policy}}]}));
@@ -1520,4 +1520,35 @@ test("record lifecycle preview is explicit and dispatched only through reconcile
     ["doc","Items","Name",records,{preview:true}],["doc","Items",deletions,{preview:true}]]);
   assert.throws(()=>add.options.inputSchema!.parse({...base,records,preview:true}));
   assert.throws(()=>change.options.inputSchema!.parse({...base,action:"delete",recordIds:[7],preview:true}));
+});
+
+test("construction preview is explicit on reconciled actions only",async()=>{
+  const calls:unknown[]=[];
+  const registration=capture(Object.fromEntries(["ensureTables","ensureColumns","ensurePage","ensurePageWidget","ensurePageWidgets"]
+    .map(name=>[name,async(...args:unknown[])=>{calls.push([name,...args]);return {};} ])));
+  const base={documentId:"doc"},column={id:"Name",fields:{type:"Text"}},widget={tableId:"Items",type:"record"};
+  const inputs=[
+    ["grist_add_structure",{...base,action:"ensure_tables",tables:[{id:"Items",columns:[column]}]}],
+    ["grist_add_structure",{...base,action:"ensure_columns",tableId:"Items",columns:[column]}],
+    ["grist_add_ui",{...base,action:"ensure_page",tableId:"Items",name:"Items"}],
+    ["grist_add_ui",{...base,action:"ensure_widget",pageId:7,...widget}],
+    ["grist_add_ui",{...base,action:"ensure_widgets",pageId:7,widgets:[widget,widget]}]
+  ] as const;
+  for(const [name,input] of inputs){
+    const tool=registration.find(entry=>entry.name===name)!,schema=tool.options.inputSchema! as z.ZodType;
+    await tool.callback(schema.parse({...input,preview:true}));
+    assert.equal(schema.safeParse({...input,preview:false}).success,false);
+    assert.equal(schema.safeParse({...input,preview:"true"}).success,false);
+  }
+  assert.deepEqual(calls,[
+    ["ensureTables","doc",inputs[0][1].tables,{preview:true}],
+    ["ensureColumns","doc","Items",[column],{preview:true}],
+    ["ensurePage","doc","Items","Items",{preview:true}],
+    ["ensurePageWidget","doc",7,"Items","record",undefined,{preview:true}],
+    ["ensurePageWidgets","doc",7,[widget,widget],{preview:true}]
+  ]);
+  assert.throws(()=>registration.find(e=>e.name==="grist_add_structure")!.options.inputSchema!.parse(
+    {...inputs[0][1],action:"create_tables",preview:true}));
+  assert.throws(()=>registration.find(e=>e.name==="grist_add_ui")!.options.inputSchema!.parse(
+    {...inputs[2][1],action:"create_page",preview:true}));
 });

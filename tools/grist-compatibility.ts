@@ -2087,6 +2087,14 @@ async function run(): Promise<void> {
     // subsequent column changes and reject conflicts before any native write.
     const seedAlpha={id:"Compat_SeedAlpha",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]};
     const seedBeta={id:"Compat_SeedBeta",columns:[{id:"Contact",fields:{type:"Date"}}]};
+    const seedTablePath=`/api/docs/${encodeURIComponent(documentId)}/tables?expand=column`;
+    const beforeSeedPreview=await gristApi(gristBaseUrl,apiKey,seedTablePath);
+    const tablePreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+      action:"ensure_tables",documentId,tables:[seedAlpha,seedBeta],preview:true
+    }),"native_table_seed_preview");
+    assert(isDeepStrictEqual(tablePreview,{documentId,preview:true,existingTableIds:[],
+      pendingTableIds:[seedAlpha.id,seedBeta.id]})&&
+      isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,seedTablePath),beforeSeedPreview),"native_table_seed_preview_preservation");
     const ensured=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
       action:"ensure_tables",documentId,tables:[seedAlpha,seedBeta]
     }),"native_table_seeds") as {changed:boolean;persistedSchemaVerified:boolean;
@@ -2182,6 +2190,13 @@ async function run(): Promise<void> {
       {id:"Compat_SeedDate",fields:{type:"Date"}},
       {id:"Compat_SeedBool",fields:{type:"Bool"}}
     ];
+    const beforeColumnPreview=await gristApi(gristBaseUrl,apiKey,creationColumnUrl);
+    const columnPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
+      action:"ensure_columns",documentId,tableId:creationTableId,columns:seedColumns,preview:true
+    }),"native_column_seed_preview");
+    assert(isDeepStrictEqual(columnPreview,{documentId,tableId:creationTableId,preview:true,
+      existingColumnIds:[],pendingColumnIds:seedColumns.map(c=>c.id)})&&
+      isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,creationColumnUrl),beforeColumnPreview),"native_column_seed_preview_preservation");
     const seeded=resultJson(await callTool(bridgeBaseUrl,"grist_add_structure",{
       action:"ensure_columns",documentId,tableId:creationTableId,
       columns:seedColumns
@@ -3294,6 +3309,14 @@ async function run(): Promise<void> {
 
     // Construct a real parent/child navigation relation from two freshly
     // created native flat pages. No source document import or copy.
+    const constructionUiRead=()=>Promise.all(["_grist_Pages","_grist_Views","_grist_Views_section","_grist_Views_section_field"]
+      .map(table=>gristApi(gristBaseUrl,apiKey,`/api/docs/${encodeURIComponent(documentId)}/tables/${table}/records?hidden=true`)));
+    const beforePagePreview=await constructionUiRead();
+    const pagePreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"ensure_page",documentId,tableId:TABLE_ID,name:"Gia Restart Page",preview:true
+    }),"native_page_preview");
+    assert(isDeepStrictEqual(pagePreview,{documentId,preview:true,pageId:null,pendingCreation:true})&&
+      isDeepStrictEqual(await constructionUiRead(),beforePagePreview),"native_page_preview_preservation");
     const ensuredNew = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action:"ensure_page",documentId,tableId:TABLE_ID,name:"Gia Restart Page"
     }), "native_ensure_page_create") as {changed:boolean;createdPageId:number;
@@ -3306,6 +3329,12 @@ async function run(): Promise<void> {
     assert(!ensuredRepeat.changed && ensuredRepeat.page.id===ensuredNew.page.id,
       "native_ensure_page_not_idempotent");
     // #295: a single native widget can be reconciled on a resumed empty page.
+    const beforeWidgetPreview=await constructionUiRead();
+    const widgetPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"ensure_widget",documentId,pageId:ensuredNew.page.id,tableId:TABLE_ID,type:"record",preview:true
+    }),"native_widget_preview");
+    assert(isDeepStrictEqual(widgetPreview,{documentId,pageId:ensuredNew.page.id,preview:true,widgetId:null,pendingCreation:true})&&
+      isDeepStrictEqual(await constructionUiRead(),beforeWidgetPreview),"native_widget_preview_preservation");
     const ensuredWidget = resultJson(await callTool(bridgeBaseUrl, "grist_add_ui", {
       action: "ensure_widget", documentId, pageId: ensuredNew.page.id,
       tableId: TABLE_ID, type: "record"
@@ -7284,6 +7313,13 @@ async function run(): Promise<void> {
       });
     const wanted = [{ tableId: TABLE_ID, type: "record" },
       { tableId: TABLE_ID, type: "chart" }, { tableId: TABLE_ID, type: "single" }];
+    const beforeWidgetBatchPreview=await constructionUiRead();
+    const widgetBatchPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"ensure_widgets",documentId,pageId:batchPageId,widgets:wanted,preview:true
+    }),"native_widget_batch_preview");
+    assert(isDeepStrictEqual(widgetBatchPreview,{documentId,pageId:batchPageId,preview:true,
+      widgetIds:[batchResult.createdWidgetIds[0],null,null],pendingCreationIndices:[1,2]})&&
+      isDeepStrictEqual(await constructionUiRead(),beforeWidgetBatchPreview),"native_widget_batch_preview_preservation");
     const reconciled = await reconcileWidgets(wanted);
     assert(reconciled.changed && reconciled.persistedWidgetsVerified &&
       reconciled.widgets[0]?.id === batchResult.createdWidgetIds[0] &&

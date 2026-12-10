@@ -767,3 +767,33 @@ test("existing UI mutations distinguish acknowledged mismatch and native uncerta
     }
   }
 });
+
+test("construction UI preview exposes only matched IDs and pending slots without native writes",async()=>{
+  const h=buildHarness(true),name="Vue générale";
+  assert.deepEqual(await h.service.ensurePage("doc-1","Personnes",name,{preview:true}),{
+    documentId:"doc-1",preview:true,pageId:null,pendingCreation:true});
+  assert.deepEqual(h.uiCalls,[]);
+  await h.service.ensurePage("doc-1","Personnes",name);
+  h.uiCalls.length=0;
+  assert.deepEqual(await h.service.ensurePage("doc-1","Personnes",name,{preview:true}),{
+    documentId:"doc-1",preview:true,pageId:7,pendingCreation:false});
+  assert.deepEqual(await h.service.ensurePageWidget("doc-1",7,"Personnes","record",undefined,{preview:true}),{
+    documentId:"doc-1",pageId:7,preview:true,widgetId:null,pendingCreation:true});
+  assert.deepEqual(h.uiCalls,[]);
+  await h.service.ensurePageWidget("doc-1",7,"Personnes","record");
+  h.uiCalls.length=0;
+  assert.deepEqual(await h.service.ensurePageWidget("doc-1",7,"Personnes","record",undefined,{preview:true}),{
+    documentId:"doc-1",pageId:7,preview:true,widgetId:11,pendingCreation:false});
+  assert.deepEqual(await h.service.ensurePageWidgets("doc-1",7,[
+    {tableId:"Personnes",type:"record"},{tableId:"Personnes",type:"record"}
+  ],{preview:true}),{documentId:"doc-1",pageId:7,preview:true,widgetIds:[11,null],pendingCreationIndices:[1]});
+  assert.deepEqual(h.uiCalls,[]);
+  assert.ok(h.capabilities.every(c=>c==="doc.schema:write"));
+  await assert.rejects(h.service.ensurePageWidget("doc-1",99,"Personnes","record",undefined,{preview:true}));
+  const duplicate=buildHarness();
+  await duplicate.service.createPage("doc-1","Personnes",name);
+  await duplicate.service.addPageWidget("doc-1",7,"Personnes","record");
+  duplicate.uiCalls.length=0;
+  await assert.rejects(duplicate.service.ensurePageWidget("doc-1",7,"Personnes","record",undefined,{preview:true}),/ambiguous/);
+  assert.deepEqual(duplicate.uiCalls,[]);
+});

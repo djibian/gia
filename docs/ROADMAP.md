@@ -4,14 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Preview of bounded reconciled construction
-
-Reuse the existing pre-dispatch plans of ensure_tables, ensure_columns,
-ensure_page, ensure_widget and ensure_widgets to expose pending construction
-and observed identities without mutation. Retain the same authorization,
-metadata completeness, conflict and freshness checks; preserve execution and
-no-op envelopes. Clients compose separate previews, not a document-wide plan,
-transaction, native acceptance proof or reservation. No generic preview engine.
+No selected unfinished work.
 
 ## Deferred work
 
