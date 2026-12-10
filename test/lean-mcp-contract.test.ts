@@ -1682,3 +1682,24 @@ test("update_widget preview uses literal true and preserves the legacy call shap
     ["doc",7,21,{title:"New title"},{preview:true}]
   ]);
 });
+
+test("differential style previews are explicit and preserve legacy dispatch",async()=>{
+  const calls:unknown[]=[];
+  const registration=capture({patchStyleRules:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema!;
+  const patch={kind:"append",conditionFormula:"$Qty > 0",style:{fontBold:true}};
+  const input={action:"patch_style_rules",documentId:"doc",tableId:"Items",columnId:"Name",widgetId:8,patch};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  await registration.callback(schema.parse({...input,columnId:undefined,widgetId:undefined,preview:true}));
+  assert.deepEqual(calls,[
+    ["doc",{tableId:"Items",columnId:"Name",widgetId:8},patch],
+    ["doc",{tableId:"Items",columnId:"Name",widgetId:8},patch,{preview:true}],
+    ["doc",{tableId:"Items",columnId:undefined,widgetId:undefined},patch,{preview:true}]
+  ]);
+  for(const invalid of [{...input,preview:false},{...input,preview:"true"},
+    {...input,columnId:"gristHelper_ConditionalRule",preview:true},
+    {...input,patch:{kind:"remove",conditionFormula:"$Qty > 0"},preview:true}])
+    assert.throws(()=>schema.parse(invalid));
+});
