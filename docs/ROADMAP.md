@@ -4,17 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Complete qualified composite record creation
-
-Allow ordinary positive typed unpaired Ref and Choice payload fields in
-explicit composite-key seeds, so association rows can be created with their
-additional references and statuses in one verified native creation. Reuse
-stable destination identity checks for all supplied Ref columns, the existing
-native value translation, exact typed readback and ordered acknowledgement.
-Qualify actual native creation, preview/replay, conflict and wrong destination
-refusal and target/schema preservation. Keep legacy single-key behavior,
-Text/Ref key domains, one-batch bounds, unrestricted policy and engine gate;
-no RefList, temporal or reciprocal lookup expansion or new authority.
+No selected unfinished work.
 
 ## Deferred work
 

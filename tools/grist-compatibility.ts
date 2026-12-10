@@ -1153,7 +1153,8 @@ async function run(): Promise<void> {
           ...[leftTable,rightTable].flatMap(tableId=>[1,2,3].map(id=>
             ["AddRecord",tableId,id,{Label:"same label"}])),
           ["AddTable",linkTable,[{id:"Left",type:"Ref:"+leftTable},{id:"Right",type:"Ref:"+rightTable},
-            {id:"Code",type:"Text"},{id:"Qty",type:"Int"}]]]);
+            {id:"Code",type:"Text"},{id:"Qty",type:"Int"},
+            {id:"Supervisor",type:"Ref:"+rightTable},{id:"Status",type:"Choice"}]]]);
         try{
           const schema=await schemas(),targets=await targetRows();
           const seedRows=[refSeed(1,1,"A",1),refSeed(2,1,"A",2),refSeed(1,2,"A",3),refSeed(1,1,"a",4)];
@@ -1257,8 +1258,10 @@ async function run(): Promise<void> {
           assert(isDeepStrictEqual(await typedRead(),baseline)&&isDeepStrictEqual(await schemas(),schema)&&
             isDeepStrictEqual(await targetRows(),targets),"native_ref_mcp_preservation");
           const composite={action:"ensure_records",documentId,tableId:linkTable,keyColumnIds:["Left","Right","Code"],records:[
-            {fields:{Left:typedRef(leftTable,1),Right:typedRef(rightTable,3),Code:"mcp",Qty:31}},
-            {fields:{Left:typedRef(leftTable,3),Right:typedRef(rightTable,1),Code:"mcp",Qty:32}}
+            {fields:{Left:typedRef(leftTable,1),Right:typedRef(rightTable,3),Code:"mcp",Qty:31,
+              Supervisor:typedRef(rightTable,2),Status:"Pending"}},
+            {fields:{Left:typedRef(leftTable,3),Right:typedRef(rightTable,1),Code:"mcp",Qty:32,
+              Supervisor:typedRef(rightTable,3),Status:"Done"}}
           ]};
           if(qualifiedLookup){
             const preview=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{...composite,preview:true}),"native_ref_seed_preview");
@@ -1278,8 +1281,18 @@ async function run(): Promise<void> {
               await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
                 {...composite.records[0],fields:{...composite.records[0]!.fields,Left:bad}},composite.records[1]]});
             }
+            for(const bad of [typedRef(leftTable,2),typedRef(rightTable,0),typedRef(rightTable,2147483648),2]){
+              await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
+                {...composite.records[0],fields:{...composite.records[0]!.fields,Code:"invalid-payload",Supervisor:bad}},
+                composite.records[1]]});
+            }
+            for(const fields of [{Qty:99},{Status:"Other"},{Supervisor:typedRef(rightTable,1)}]){
+              await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
+                {...composite.records[0],fields:{...composite.records[0]!.fields,...fields}},composite.records[1]]});
+            }
             await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
-              {...composite.records[0],fields:{...composite.records[0]!.fields,Qty:99}},composite.records[1]]});
+              {...composite.records[0],fields:{...composite.records[0]!.fields,Code:"invalid-status",Status:1}},
+              composite.records[1]]});
             assert(isDeepStrictEqual(await typedRead(),after),"native_ref_seed_mcp_refusal_preservation");
             await apply([["BulkRemoveRecord",linkTable,created.recordIds]]);
           }else{

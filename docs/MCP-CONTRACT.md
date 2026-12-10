@@ -379,8 +379,9 @@ references, display-label resolution or target-row existence claim. Each
 requested typed tuple must be distinct; no trimming, normalization or
 concatenation of values. The entire composite request,
 including already-present rows, must fit a single configured native create-only
-batch of homogeneous qualified fields (Text, Bool, signed 32-bit Int,
-finite Numeric, plus qualified Ref components only in key columns), on an ordinary unlocked table in a verified unrestricted
+batch of homogeneous qualified fields (Text, Choice, Bool, signed 32-bit Int,
+finite Numeric and positive typed ordinary unpaired Ref), on an ordinary
+unlocked table in a verified unrestricted
 bootstrap document. Native lookup qualification is required for composite requests; unqualified deployments retain only the existing single-key legacy seeding path. Composite requests have no legacy POST fallback, including
 when policy or metadata cannot be verified. Owner and unrestricted policy are
 checked before exact reads and again before dispatch or no-op; post-write
@@ -392,8 +393,10 @@ IN filters are not a paired tuple query; no Cartesian candidate search or
 unbounded scan is used. At most 16 tuples and the existing total read capacity
 requirement (2 for one row, 2n+1 for a batch) apply. The fixed create-only PUT
 places every component in the native require map and only remaining fields
-in the payload. Typed Ref keys retain destination identity for all comparisons;
-only native filter and PUT keys use the corresponding numeric row ID. Shared no-op, creation, acknowledgement and recovery envelopes
+in the payload. All supplied typed Ref fields (key and payload) retain stable
+destination identity for all comparisons; native filters and PUT translate
+them to the corresponding numeric row ID only at dispatch. Shared no-op,
+creation, acknowledgement and recovery envelopes
 are unchanged. No global unique index, transaction across reads or atomic
 policy/schema assertion is introduced.
 

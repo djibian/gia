@@ -49,33 +49,40 @@ export function readKeyedRecordSchema(
   if (!table || table.columns.length === 0 || table.columns.length >= 2000) {
     throw new Error("Native table or column metadata is missing or exceeds the bounded read.");
   }
-  const byId = new Map(table.columns.map(c => [c.id, c.fields]));
-  const keyTargets:{columnId:string;tableRef:number}[]=[];
+  const byId = new Map(table.columns.map(c => [c.id, c]));
+  const referenceTargets:{columnId:string;tableRef:number}[]=[];
+  const composite=typeof key!=="string";
   for(const id of seedKeyColumns(key)){
-    const column=table.columns.find(c=>c.id===id);
+    const column=byId.get(id);
     const type=column?.fields.type;
     if(column&&column.fields.isFormula===false&&type==="Text"&&
       (typeof key==="string"||records.every(row=>typeof row.fields[id]==="string")))continue;
-    if(typeof key!=="string"&&column&&column.fields.isFormula===false&&column.fields.formula===""&&
+    if(composite&&column&&column.fields.isFormula===false&&column.fields.formula===""&&
       typeof type==="string"&&type.startsWith("Ref:")&&records.every(row=>{
         const value=row.fields[id];
         return positiveNativeReference(value)&&type==="Ref:"+value[1];
-      })){
-      const target=ordinaryUnpairedReferenceTarget(tables,column,type.slice(4));
-      keyTargets.push({columnId:id,tableRef:target.fields.tableRef});
-      continue;
-    }
+      }))continue;
     throw new Error("Each reconciliation key must be an existing non-formula Text or qualified composite Ref column.");
   }
-  for (const {fields} of records) {
-    for (const columnId of Object.keys(fields)) {
-      const column = byId.get(columnId);
-      if (!column || column.isFormula !== false) {
-        throw new Error("Every supplied record field must resolve to an existing writable column.");
-      }
+  // Resolve each supplied destination once, whether the Ref is a key or
+  // a payload field. Both preflight and recovery bind the same stable IDs.
+  const supplied=[...new Set(records.flatMap(row=>Object.keys(row.fields)))].sort();
+  for (const columnId of supplied) {
+    const column = byId.get(columnId);
+    if (!column || column.fields.isFormula !== false) {
+      throw new Error("Every supplied record field must resolve to an existing writable column.");
+    }
+    const type=column.fields.type;
+    if(composite&&typeof type==="string"&&type.startsWith("Ref:")){
+      if(column.fields.formula!==""||!records.every(({fields})=>{
+        const value=fields[columnId];
+        return !Object.hasOwn(fields,columnId)||positiveNativeReference(value)&&type==="Ref:"+value[1];
+      }))throw Error("Composite Ref fields require an exact positive typed destination and a plain stored column.");
+      const target=ordinaryUnpairedReferenceTarget(tables,column,type.slice(4));
+      referenceTargets.push({columnId,tableRef:target.fields.tableRef});
     }
   }
-  return keyTargets.length?{...table,keyTargets}:table;
+  return referenceTargets.length?{...table,referenceTargets}:table;
 }
 
 /** Read exactly zero or one owner-visible native row; never guess between duplicates. */
@@ -179,10 +186,10 @@ export function createOnlyRecordsSupported(key:SeedKey,records:readonly {fields:
   catch { return false; }
   return keys.length>=1&&keys.length<=32&&seedKeyColumns(key).every(id=>keys.includes(id))&&
     keys.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id))&&new Set(tuples).size===tuples.length&&records.every(row=>
-      isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.entries(row.fields).every(([id,value])=>
+      isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.values(row.fields).every(value=>
         typeof value==="string"||typeof value==="boolean"||
         typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
-        typeof key!=="string"&&seedKeyColumns(key).includes(id)&&positiveNativeReference(value)));
+        typeof key!=="string"&&positiveNativeReference(value)));
 }
 
 export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
@@ -194,12 +201,12 @@ export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
   return records.every(row=>Object.entries(row.fields).every(([id,value])=>{
     const col=byId.get(id);
     return col?.isFormula===false&&col.formula===""&&(
-      col.type==="Text"?typeof value==="string":
+      col.type==="Text"||typeof key!=="string"&&col.type==="Choice"?typeof value==="string":
       col.type==="Int"?Number.isSafeInteger(value)&&(typeof key==="string"||
         typeof value==="number"&&value>= -2147483648&&value<=2147483647):
       col.type==="Numeric"?typeof value==="number":
       col.type==="Bool"?typeof value==="boolean":
-      typeof key!=="string"&&seedKeyColumns(key).includes(id)&&positiveNativeReference(value)&&
+      typeof key!=="string"&&positiveNativeReference(value)&&
         col.type==="Ref:"+value[1]&&col.reverseCol===0);
   }));
 }

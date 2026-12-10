@@ -114,7 +114,7 @@ test("composite key qualification preserves exact tuple identity without delimit
   assert.throws(()=>readKeyedRecordSchema({tables:[ordinary]},"Items",["Name","Qty"],rows),/Text/);
 });
 
-test("composite Ref keys bind stable native destination identity without admitting Ref payloads",()=>{
+test("composite Ref keys bind stable native destination identity",()=>{
   const target={id:"Targets",fields:{tableRef:9,summarySourceTable:0,onDemand:false},columns:[]};
   const source={...table,fields:{tableRef:4,summarySourceTable:0,onDemand:false},columns:[
     ...columns.map(c=>({...c,fields:{...c.fields,formula:""}})),
@@ -123,7 +123,7 @@ test("composite Ref keys bind stable native destination identity without admitti
     {fields:{Name:"A",Target:["R","Targets",2],Qty:2}}],key=["Name","Target"];
   assert.equal(useNativeCreateOnly(source,key,rows,2),true);
   assert.deepEqual(readKeyedRecordSchema({tables:[source,target]},"Items",key,rows),
-    {...source,keyTargets:[{columnId:"Target",tableRef:9}]});
+    {...source,referenceTargets:[{columnId:"Target",tableRef:9}]});
   assert.notDeepEqual(readKeyedRecordSchema({tables:[source,{...target,fields:{...target.fields,tableRef:10}}]},"Items",key,rows),
     readKeyedRecordSchema({tables:[source,target]},"Items",key,rows));
   for(const bad of [1,["R","Other",1],["R","Targets",0],["R","Targets",2147483648],["r","Targets",[1]]]){
@@ -136,4 +136,37 @@ test("composite Ref keys bind stable native destination identity without admitti
   const paired={...source,columns:source.columns.map(c=>c.id==="Target"?{...c,fields:{...c.fields,reverseCol:11}}:c)};
   assert.equal(useNativeCreateOnly(paired,key,rows,2),false);
   assert.throws(()=>readKeyedRecordSchema({tables:[paired,target]},"Items",key,rows),/unpaired/);
+});
+
+test("composite seed payloads share exact Ref destination checks and admit native Choice",()=>{
+  const target={id:"Targets",fields:{tableRef:9,summarySourceTable:0,onDemand:false},columns:[]};
+  const supervisor={id:"Staff",fields:{tableRef:10,summarySourceTable:0,onDemand:false},columns:[]};
+  const source={...table,fields:{tableRef:4,summarySourceTable:0,onDemand:false},columns:[
+    ...columns.map(c=>({...c,fields:{...c.fields,formula:""}})),
+    {id:"Target",fields:{colRef:14,type:"Ref:Targets",isFormula:false,formula:"",reverseCol:0}},
+    {id:"Supervisor",fields:{colRef:15,type:"Ref:Staff",isFormula:false,formula:"",reverseCol:0}},
+    {id:"Status",fields:{colRef:16,type:"Choice",isFormula:false,formula:""}}]};
+  const key=["Name","Target"];
+  const rows=[{fields:{Name:"A",Target:["R","Targets",1],Qty:2,Supervisor:["R","Staff",1],Status:"Pending"}},
+    {fields:{Name:"B",Target:["R","Targets",2],Qty:3,Supervisor:["R","Staff",2],Status:"Done"}}];
+  const snapshot=(staff=supervisor)=>readKeyedRecordSchema({tables:[source,target,staff]},"Items",key,rows);
+  assert.deepEqual(snapshot(),{...source,referenceTargets:[{columnId:"Supervisor",tableRef:10},{columnId:"Target",tableRef:9}]});
+  assert.notDeepEqual(snapshot({...supervisor,fields:{...supervisor.fields,tableRef:20}}),snapshot());
+  assert.equal(useNativeCreateOnly(source,key,rows,2),true);
+  assert.equal(useNativeCreateOnly(source,"Name",rows,2),false);
+  assert.equal(useNativeCreateOnly(source,["Name","Status"],rows,2),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[source,target,supervisor]},"Items",["Name","Status"],rows),/Text/);
+  for(const bad of [1,["R","Targets",1],["R","Staff",0],["R","Staff",2147483648],["r","Staff",[1]]]){
+    const invalid=[{fields:{...rows[0]!.fields,Supervisor:bad}}];
+    assert.equal(useNativeCreateOnly(source,key,invalid,2),false);
+    assert.throws(()=>readKeyedRecordSchema({tables:[source,target,supervisor]},"Items",key,invalid),/Ref/);
+  }
+  assert.equal(useNativeCreateOnly(source,key,[{fields:{...rows[0]!.fields,Status:1}}],2),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[source,target]},"Items",key,rows),/destination/);
+  const paired={...source,columns:source.columns.map(c=>c.id==="Supervisor"?{...c,fields:{...c.fields,reverseCol:11}}:c)};
+  assert.equal(useNativeCreateOnly(paired,key,rows,2),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[paired,target,supervisor]},"Items",key,rows),/unpaired/);
+  const row=rows[0]!;
+  assert.equal(readUniqueKeyRecord({records:[{id:7,fields:row.fields}]},row.fields),7);
+  assert.throws(()=>readUniqueKeyRecord({records:[{id:7,fields:{...row.fields,Supervisor:["R","Targets",1]}}]},row.fields),/conflicts/);
 });
