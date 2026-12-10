@@ -44,6 +44,9 @@ initial plan and existing helper ownership checks without creating helpers
 or writing metadata, exposing only public owner and pending-change status.
 Native typed REST calculation observations classify
 selected helper results without exposing raw cells or claiming visual rendering.
+Explicit same-table style owner sets share one authorized metadata acquisition
+and optional typed native row read/recheck, retaining ordered per-owner
+structural projections and independent calculation classifications.
 Ordinary formula inspection observes visible calculated and trigger columns,
 persisted recalculation mode and stable dependency IDs, advisory lexical
 references and bounded native result classifications through the same
