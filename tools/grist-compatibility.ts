@@ -4552,6 +4552,13 @@ async function run(): Promise<void> {
     const rename=async(oldColumnId:string,newColumnId:string)=>resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
       action:"rename_column",documentId:emptyDocumentId,tableId:"CompatFormula",oldColumnId,newColumnId
     }),"native_verified_rename");
+    const renamePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+      action:"rename_column",documentId:emptyDocumentId,tableId:"CompatFormula",
+      oldColumnId:"Base",newColumnId:"RenamedBase",preview:true
+    }),"native_rename_preview");
+    assert(isDeepStrictEqual(renamePreview,{documentId:emptyDocumentId,tableId:"CompatFormula",preview:true,
+      oldColumnId:"Base",requestedNewColumnId:"RenamedBase",pendingRename:true})&&
+      isDeepStrictEqual(await renameRead(),renameBefore),"native_rename_preview_changed_schema");
     const renamed=await rename("Base","RenamedBase");
     const renameAfter=await renameRead();
     assert(renamed.persistedIdentityVerified===true&&renamed.newColumnId==="RenamedBase"&&
@@ -7174,6 +7181,15 @@ async function run(): Promise<void> {
         targetColumns.every(target=>restrictedColumns.some(r=>r.id===target.id&&
           r.fields.parentId===deletionTarget.id&&r.fields.colId===target.fields.colId)),
         "native_delete_columns_censored_ref_not_retained");
+      const columnDeletionPreview=resultJson(await callTool(deletionBase,"grist_change_structure",{
+        action:"delete_columns",documentId,tableId:deletionTable,columnIds:["RemoveA","RemoveB"],preview:true
+      }),"native_delete_columns_preview");
+      assert(isDeepStrictEqual(columnDeletionPreview,{documentId,tableId:deletionTable,preview:true,
+        pendingDeletionColumnIds:["RemoveA","RemoveB"]})&&
+        isDeepStrictEqual(await readDeletionColumns(apiKey),beforeColumns),"native_delete_columns_preview_changed_schema");
+      await callToolExpectError(deletionBase,"grist_change_structure",{
+        action:"delete_columns",documentId,tableId:deletionHidden,columnIds:["Name"],preview:true
+      });
       const columnsResult = resultJson(await callTool(deletionBase,"grist_change_structure",{
         action:"delete_columns",documentId,tableId:deletionTable,columnIds:["RemoveA","RemoveB"]
       }),"native_delete_columns_restricted_editor");
@@ -7184,6 +7200,16 @@ async function run(): Promise<void> {
         (r.fields.parentId===deletionTarget.id&&r.fields.colId===target.fields.colId)))&&
         afterColumns.some(r=>isDeepStrictEqual(r,hiddenColumn))&&
         afterColumns.some(r=>isDeepStrictEqual(r,preservedName)),"native_delete_columns_control_or_target_mismatch");
+      const tablesBeforePreview=await deletionMetadata(apiKey);
+      const tableDeletionPreview=resultJson(await callTool(deletionBase,"grist_change_structure",{
+        action:"delete_table",documentId,tableId:deletionTable,preview:true
+      }),"native_delete_table_preview");
+      assert(isDeepStrictEqual(tableDeletionPreview,{documentId,tableId:deletionTable,preview:true,
+        pendingDeletionTableId:deletionTable})&&
+        isDeepStrictEqual(await deletionMetadata(apiKey),tablesBeforePreview),"native_delete_table_preview_changed_schema");
+      await callToolExpectError(deletionBase,"grist_change_structure",{
+        action:"delete_table",documentId,tableId:deletionHidden,preview:true
+      });
       const result = resultJson(await callTool(deletionBase,"grist_change_structure",{
         action:"delete_table",documentId,tableId:deletionTable
       }),"native_delete_restricted_editor");
