@@ -1773,6 +1773,7 @@ export function registerLeanTools(
           .strict(),
         z.object({
           action: z.literal("retarget_access_rule_columns"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema.extend({columnIds: accessRuleTargetSchema.shape.columnIds.unwrap()}),
           expectedRules: z.array(accessRuleSchema).min(1).max(MAX_ACCESS_RULES_PER_GROUP),
@@ -1780,6 +1781,7 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action: z.literal("patch_access_rule_permissions"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
           expected: accessRuleSchema,
@@ -1787,6 +1789,7 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action: z.literal("patch_access_rule_condition"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
           expected: accessRuleSchema,
@@ -1794,6 +1797,7 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action: z.literal("insert_access_rule_before"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
           expected: accessRuleSchema,
@@ -1801,12 +1805,14 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action: z.literal("remove_access_rule"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
           expected: accessRuleSchema
         }).strict(),
         z.object({
           action: z.literal("swap_access_rule_order"),
+          preview: z.literal(true).optional(),
           documentId: documentIdSchema,
           target: accessRuleTargetSchema,
           expected: accessRuleSchema,
@@ -1815,6 +1821,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("access_rule_group"),
+          preview: z.literal(true).optional(),
             documentId: documentIdSchema,
             mode: z.enum(["create", "ensure", "replace", "delete"]),
             target: z.union([accessRuleTargetSchema, accessUserAttributeTargetSchema]),
@@ -1999,27 +2006,33 @@ export function registerLeanTools(
             ));
           case "retarget_access_rule_columns":
             return textResult(await grist.retargetAccessRuleColumns(
-              input.documentId, input.target, input.expectedRules, input.newColumnIds
+              input.documentId, input.target, input.expectedRules, input.newColumnIds,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "patch_access_rule_permissions":
             return textResult(await grist.patchAccessRule(
-              input.documentId, input.target, input.expected, {permissions: input.permissions}
+              input.documentId, input.target, input.expected, {permissions: input.permissions},
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "patch_access_rule_condition":
             return textResult(await grist.patchAccessRule(
-              input.documentId, input.target, input.expected, {condition: input.condition}
+              input.documentId, input.target, input.expected, {condition: input.condition},
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "insert_access_rule_before":
             return textResult(await grist.patchAccessRule(
-              input.documentId, input.target, input.expected, {insertBefore: input.rule}
+              input.documentId, input.target, input.expected, {insertBefore: input.rule},
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "remove_access_rule":
             return textResult(await grist.patchAccessRule(
-              input.documentId, input.target, input.expected, {remove: true}
+              input.documentId, input.target, input.expected, {remove: true},
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "swap_access_rule_order":
             return textResult(await grist.patchAccessRule(
-              input.documentId, input.target, input.expected, {swapWith: input.swapWith}
+              input.documentId, input.target, input.expected, {swapWith: input.swapWith},
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "access_rule_group":
             return textResult(
@@ -2028,7 +2041,8 @@ export function registerLeanTools(
                 input.target,
                 input.mode,
                 input.rules,
-                input.definition
+                input.definition,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
         }
