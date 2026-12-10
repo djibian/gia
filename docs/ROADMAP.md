@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Complete the shared bounded native value domain for formula expectations
-and record reconciliation with explicit R/r typed reference results. Reuse
-existing reference validators and wire schemas; compare same valid tag,
-public destination name and ordered row IDs exactly. No reference traversal,
-destination existence/incarnation proof, additional native I/O, authority,
-write or event claim. Preserve scalar, temporal/list and record semantics;
-qualify real reference formula results using the existing disposable fixture.
+No selected unfinished work.
 
 ## Deferred work
 

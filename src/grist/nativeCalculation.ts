@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { GristApiError } from "./client.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -48,12 +49,28 @@ export function choiceList(value:unknown):value is string[] {
     new Set(value.slice(1)).size===value.length-1;
 }
 
-type CalculationValue=string|number|boolean|null|TemporalValue|string[];
+type ReferenceValue=["R",string,number]|["r",string,number[]];
+export const MAX_RECONCILIATION_REFERENCE_IDS=64;
+export function referenceValue(value:unknown):value is ReferenceValue {
+  if(!Array.isArray(value)||value.length!==3||typeof value[1]!=="string"||
+    !PUBLIC_FORMULA_COLUMN_ID.test(value[1]))return false;
+  const positive=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0;
+  if(value[0]==="R")return positive(value[2])||Object.is(value[2],0);
+  return value[0]==="r"&&Array.isArray(value[2])&&
+    value[2].length<=MAX_RECONCILIATION_REFERENCE_IDS&&Array.from(value[2]).every(positive)&&
+    new Set(value[2]).size===value[2].length;
+}
+
+export type NativeComparableValue=string|number|boolean|null|TemporalValue|string[]|ReferenceValue;
+
+export function isNativeComparableValue(value:unknown):value is NativeComparableValue {
+  return value===null||isNativeComparableScalar(value)||choiceList(value)||temporalValue(value)||referenceValue(value);
+}
 
 export type CalculationExpectation = {
   recordId:number;
   columnId:string;
-  expected:CalculationValue;
+  expected:NativeComparableValue;
 };
 
 /** The shared exact scalar comparison domain; no coercion or tolerance. */
@@ -63,11 +80,11 @@ export function isNativeComparableScalar(value:unknown):value is string|number|b
 }
 
 /** Only an explicitly requested structured domain opts into comparison.
- * Preserve the scalar comparison contract and never decode other native tags. */
-function compareCalculationValue(actual:unknown,expected:CalculationValue) {
+ * Preserve scalar semantics and compare structured tags without traversing references. */
+function compareCalculationValue(actual:unknown,expected:NativeComparableValue) {
   if(Array.isArray(expected)){
-    const comparable=expected[0]==="L"?choiceList(actual):
-      temporalValue(actual)&&actual[0]===expected[0];
+    const comparable=(choiceList(actual)||temporalValue(actual)||referenceValue(actual))&&
+      actual[0]===expected[0];
     return comparable?(isDeepStrictEqual(actual,expected)?"match" as const:"mismatch" as const):
       "not_qualified" as const;
   }
@@ -88,8 +105,7 @@ export function validCalculationExpectations(
         !["recordId","columnId","expected"].every(key=>Object.hasOwn(item,key)) ||
         typeof item.recordId!=="number" || !recordIds.includes(item.recordId) ||
         typeof item.columnId!=="string" || !columnIds.includes(item.columnId) ||
-        !(item.expected===null || isNativeComparableScalar(item.expected) ||
-          choiceList(item.expected) || temporalValue(item.expected))) return false;
+        !isNativeComparableValue(item.expected)) return false;
     const key=JSON.stringify([item.recordId,item.columnId]);
     if (seen.has(key)) return false;
     seen.add(key);

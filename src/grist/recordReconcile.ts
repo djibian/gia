@@ -1,15 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, ordinaryUnpairedReferenceTarget } from "./visibleSchema.js";
-import { selectNativeRows, isNativeComparableScalar as nativeMatchScalar, choiceList, temporalValue, timezone, type TemporalValue } from "./nativeCalculation.js";
+import { selectNativeRows, isNativeComparableScalar as nativeMatchScalar, choiceList, temporalValue, timezone, referenceValue, isNativeComparableValue as supportedValue, type NativeComparableValue as ReconciliationValue } from "./nativeCalculation.js";
 import { nativeLookupKeySupported, positiveNativeReference } from "./recordEnsure.js";
 
 export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
 export type RecordReconciliation=RecordExpectation&{fields:Record<string,unknown>};
-type ReferenceValue=["R",string,number]|["r",string,number[]];
-type ReconciliationValue=string|number|boolean|string[]|ReferenceValue|TemporalValue|null;
 export const MAX_RECONCILIATION_COLUMNS=32;
-export const MAX_RECONCILIATION_REFERENCE_IDS=64;
 type Schema={tableRef:number;columns:{id:string;colRef:number;type:string;targetTableRef?:number}[]};
 
 export class RecordReconciliationVerificationError extends Error {
@@ -50,18 +47,6 @@ export class NativeRecordBatchMatchError extends Error {
   }
 }
 
-function referenceValue(value:unknown):value is ReferenceValue {
-  if(!Array.isArray(value)||value.length!==3||typeof value[1]!=="string"||
-    !PUBLIC_FORMULA_COLUMN_ID.test(value[1]))return false;
-  const positive=(id:unknown):id is number=>typeof id==="number"&&Number.isSafeInteger(id)&&id>0;
-  if(value[0]==="R")return positive(value[2])||Object.is(value[2],0);
-  return value[0]==="r"&&Array.isArray(value[2])&&
-    value[2].length<=MAX_RECONCILIATION_REFERENCE_IDS&&Array.from(value[2]).every(positive)&&
-    new Set(value[2]).size===value[2].length;
-}
-function supportedValue(value:unknown):value is ReconciliationValue {
-  return nativeMatchScalar(value)||choiceList(value)||referenceValue(value)||temporalValue(value)||value===null;
-}
 function matchesType(value:unknown,type:string,nativeMatch=false):value is ReconciliationValue {
   // Native Int lookup converts through float to signed 32-bit storage. Do not
   // accept an out-of-domain typed observation even after acknowledgement.

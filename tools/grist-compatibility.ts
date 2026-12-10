@@ -4811,6 +4811,26 @@ async function run(): Promise<void> {
     assert(matchedStructured.calculation?.status==="observed"&&
       isDeepStrictEqual(matchedStructured.calculation.expectations,structuredMatch.map(({recordId,columnId})=>({recordId,columnId,result:"match"})))&&
       isDeepStrictEqual(await readFormulaRows(),structuredBefore),"native_structured_formula_match_or_preservation_wrong");
+    const refExpectationRequest={action:"column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
+      columnIds:["SeedRef","SeedRefs"],recordIds:[seedRow.id]};
+    const qualifyReferences=async(expectedRef:unknown,expectedRefs:unknown,expectedResults:string[])=>{
+      const expectations=[{recordId:seedRow.id,columnId:"SeedRef",expected:expectedRef},
+        {recordId:seedRow.id,columnId:"SeedRefs",expected:expectedRefs}];
+      const result=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...refExpectationRequest,expectations}),
+        "native_reference_formula_expectations") as {calculation?:{status:string;expectations?:unknown;triggerEventQualified?:boolean}};
+      assert(result.calculation?.status==="observed"&&result.calculation.triggerEventQualified===false&&
+        isDeepStrictEqual(result.calculation.expectations,expectations.map(({recordId,columnId},i)=>({
+          recordId,columnId,result:expectedResults[i]}))),"native_reference_formula_expectations_wrong");
+    };
+    await qualifyReferences(["R","CompatFormulaTargets",targetFirst.id],
+      ["r","CompatFormulaTargets",[targetFirst.id,targetSecond.id]],["match","match"]);
+    await qualifyReferences(["R","CompatFormulaTargets",targetSecond.id],
+      ["r","CompatFormulaTargets",[targetSecond.id,targetFirst.id]],["mismatch","mismatch"]);
+    await qualifyReferences(["R","CompatFormula",targetFirst.id],
+      ["r","CompatFormula",[]],["mismatch","mismatch"]);
+    await qualifyReferences(["r","CompatFormulaTargets",[targetFirst.id]],
+      ["R","CompatFormulaTargets",targetFirst.id],["not_qualified","not_qualified"]);
+    assert(isDeepStrictEqual(await readFormulaRows(),structuredBefore),"native_reference_formula_changed_rows");
     await updatePolicy(seedRow.id,{Base:"SeedChanged",Extra:"4"});
     const changedSeed=(await readFormulaRows()).records.find(r=>r.id===seedRow.id)!;
     assert(changedSeed.fields.SeedMulti==="SeedChanged:4"&&changedSeed.fields.SeedManual==="SeedChanged"&&
