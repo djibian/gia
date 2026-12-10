@@ -91,7 +91,7 @@ owner resolution, retaining their independent domain projections and status.
 Scalar format and base appearance changes can also compose their existing
 closed differential plans for one supported native owner, with one
 changed-only options write, shared preview and exact preservation readback.
-All six shared differential common/local presentation operations can preview
+All seven shared differential common/local presentation operations can preview
 their actual plan without native writes, returning public target and pending
 change status only; no rendering, acceptance or reservation is inferred.
 Native reference-dropdown predicate replacement and removal also preview
