@@ -1496,6 +1496,7 @@ export function registerLeanTools(
             action:z.literal("patch_appearance_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             update:z.object({
               textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
               fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
@@ -1512,6 +1513,7 @@ export function registerLeanTools(
             action:z.literal("patch_format_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             update:z.object({
               numMode:z.enum(NUMBER_MODES).nullable().optional(),
               decimals:z.number().int().min(0).max(20).nullable().optional(),
@@ -1527,6 +1529,7 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: publicStableIdSchema,
             widgetId: positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             label: z.string().min(1).max(120).refine(value => value.trim() === value &&
               !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded label only."),
             confirmRemoveChoice: z.literal(true)
@@ -1537,6 +1540,7 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: columnIdSchema,
             widgetId: positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             values: z.array(z.string().min(1).max(120)
               .refine(value => value.trim() === value &&
                 !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
@@ -1550,6 +1554,7 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: columnIdSchema,
             widgetId: positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             orderedLabels: z.array(z.string().min(1).max(120)
               .refine(value => value.trim() === value &&
                 !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
@@ -1564,6 +1569,7 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: columnIdSchema,
             widgetId: positiveIdSchema.optional(),
+            preview:z.literal(true).optional(),
             label: z.string().min(1).max(120),
             colors: z.object({
               fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
@@ -1858,24 +1864,26 @@ export function registerLeanTools(
           case "set_field_presentation_source":
             return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
           case "patch_appearance_options":
-            return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
+            return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "patch_format_options":
-            return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId));
+            return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "remove_choice_option":
             return textResult(await grist.removeChoiceOption(
-              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
+              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
             ));
           case "append_choice_options":
             return textResult(await grist.appendChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.values, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
+              input.documentId, input.tableId, input.columnId, input.values, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
             ));
           case "reorder_choice_options":
             return textResult(await grist.reorderChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.orderedLabels, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
+              input.documentId, input.tableId, input.columnId, input.orderedLabels, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
             ));
           case "set_choice_colors":
             return textResult(await grist.setChoiceColors(
-              input.documentId, input.tableId, input.columnId, input.label, input.colors, ...(input.widgetId===undefined?[]:[input.widgetId]) as []|[number]
+              input.documentId, input.tableId, input.columnId, input.label, input.colors, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
             ));
           case "update_dropdown_condition":
             return textResult(await grist.updateDropdownCondition(
