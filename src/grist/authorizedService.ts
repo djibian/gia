@@ -2557,7 +2557,7 @@ export class AuthorizedGristService {
       // Without native Owner visibility a filtered lookup could hide duplicate rows.
       await this.inner.assertDocumentOwner(id);
       const limit = single ? 2 : 2 * records.length + 1;
-      if (this.inner.maxReadRecords < limit) {
+      if (this.inner.maxReadRecords > 0 && this.inner.maxReadRecords < limit) {
         throw new Error(single ? "Record reconciliation requires a read limit of at least two."
           : "Keyed batch requires complete native read capacity.");
       }

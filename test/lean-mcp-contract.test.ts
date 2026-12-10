@@ -1460,6 +1460,21 @@ test("keyed actions accept exactly one explicit bounded key selector",async()=>{
   assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records]);
 });
 
+test("keyed batch wire schema retains fixed bounds even with no configured write ceiling",()=>{
+  for(const maxWriteRecords of [0,1,3,16,50]){
+    const registrations=capture({}, {maxReadRecords:0,maxWriteRecords,maxSchemaItems:100});
+    const schema=registrations.find(entry=>entry.name==="grist_add_records")!.options.inputSchema!;
+    for(const count of [1,2,3,4,16,17]){
+      const records=Array.from({length:count},(_,i)=>({fields:{Name:"key-"+i,GroupCode:"X"}}));
+      const expected=count>=2&&count<=16&&(maxWriteRecords===0||count<=maxWriteRecords);
+      for(const key of [{keyColumnId:"Name"},{keyColumnIds:["Name","GroupCode"]}]){
+        const args={action:"ensure_records",documentId:"doc",tableId:"Items",records,...key};
+        assert.equal(schema.safeParse(args).success,expected);
+      }
+    }
+  }
+});
+
 test("selected help exposes only explicit deployment constraints without reading Grist",async()=>{
   for(const nativeLookupQualified of [false,true]){
     const settings={writeBatchRecords:3,nativeLookupQualified,secret:"private-sentinel"};
