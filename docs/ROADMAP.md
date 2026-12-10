@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Compose existing scalar-format and base appearance differential plans
-for one ordinary supported common column or existing independent field.
-Require both closed patches, shared Owner/schema-write authorization,
-one native preflight, one changed-only options write and exact readback;
-preview and replay use the same plan. Preserve metadata, opaque siblings,
-conditional helpers and data; no rendering, reservation or CAS claim.
-Qualify no-write on invalid/stale plans, one dispatch and native persistence.
+No selected unfinished work.
 
 ## Deferred work
 

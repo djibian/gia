@@ -7848,6 +7848,22 @@ async function run(): Promise<void> {
       const appearanceRequest={...formatTarget,columnId:"Rate",action:"appearance_options"};
       const commonAppearanceState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",appearanceRequest),"native_base_appearance_inspected");
       assert(isDeepStrictEqual(commonAppearanceState.appearance,commonAppearance.update),"native_base_appearance_wrong");
+      const combinedCommon={...formatTarget,columnId:"Rate",action:"patch_presentation_options",
+        format:{decimals:2,maxDecimals:2},appearance:{alignment:"right"}};
+      const combinedBefore=await readFormatColumns();
+      const combinedPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedCommon,preview:true}),"native_combined_common_preview");
+      assert(combinedPreview.pendingChange===true&&isDeepStrictEqual(await readFormatColumns(),combinedBefore),
+        "native_combined_common_preview_changed_state");
+      const combinedChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedCommon),"native_combined_common_write");
+      const combinedReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedCommon),"native_combined_common_replay");
+      const combinedObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        ...formatTarget,columnId:"Rate",action:"presentation_options"}),"native_combined_common_observed");
+      assert(combinedChanged.changed===true&&combinedChanged.persistedOptionsVerified===true&&combinedReplay.changed===false&&
+        (combinedObserved.formatOptions as {format:{decimals:number}}).format.decimals===2&&
+        (combinedObserved.appearanceOptions as {appearance:{alignment:string}}).appearance.alignment==="right",
+        "native_combined_common_not_reconciled");
+      await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedCommon,format:{decimals:1,maxDecimals:1},appearance:{alignment:"center"}});
+      assert(isDeepStrictEqual(await readFormatColumns(),combinedBefore),"native_combined_common_restore_changed_metadata");
       const commonStylesRequest={...formatTarget,columnId:"Rate",action:"style_rules"};
       const commonStyles=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",commonStylesRequest),"native_common_style_before_detach");
       const inheritedRules=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
@@ -7872,7 +7888,13 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(appearancePreview,{...target,source:"field",preview:true,pendingChange:true})&&
         isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
         isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_local_appearance_preview_changed_state");
-      const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance");
+      const combinedLocal={...target,action:"patch_presentation_options",format:{decimals:2,maxDecimals:2},appearance:localAppearance.update};
+      const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedLocal),"native_local_base_appearance");
+      const combinedLocalObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"presentation_options"}),"native_combined_local_observed");
+      assert(combinedLocalObserved.source==="field"&&
+        (combinedLocalObserved.formatOptions as {format:{decimals:number;maxDecimals:number}}).format.decimals===2&&
+        (combinedLocalObserved.formatOptions as {format:{decimals:number;maxDecimals:number}}).format.maxDecimals===2&&
+        isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_combined_local_not_preserved");
       const localAppearanceReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance_replay");
       assert(localAppearanceFirst.changed===true&&localAppearanceReplay.changed===false,"native_local_base_appearance_not_reconciled");
       const localAppearanceState=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldAppearanceRequest),"native_local_base_appearance_inspected");

@@ -621,6 +621,17 @@ target IDs or source). Unknown widget source returns only the target,
 `source:"unknown",status:"incomplete"`. No raw options, inferred defaults,
 native rendering or atomic snapshot claim. Legacy actions are unchanged.
 
+`grist_change_structure(action="patch_presentation_options",documentId,tableId,columnId,widgetId?,format,appearance,preview?)`
+requires both nonempty closed patches from `patch_format_options` and
+`patch_appearance_options`, on a supported scalar-format column or existing
+independent widget field. Both planners run before dispatch, on the same
+authorized native owner state; one combined options update is sent only
+when changed. Same Owner/schema-write, freshness and exact metadata/options
+readback, no-op replay and redacted literal preview as the individual
+actions. An invalid patch refuses the whole plan before any write.
+No intermediate persisted format-only state, raw options, rendering,
+reservation or atomic CAS claim. Existing single-domain actions unchanged.
+
 `grist_change_structure(action="remove_choice_option")` with
 `{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
 configured label from an ordinary Choice/ChoiceList column. It edits

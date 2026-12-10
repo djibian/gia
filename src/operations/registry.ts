@@ -34,6 +34,7 @@ const OPERATION_CAPABILITIES = new Map<string, GristCapability>([
   ["set_choice_colors", "doc.schema:write"],
   ["patch_format_options", "doc.schema:write"],
   ["patch_appearance_options", "doc.schema:write"],
+  ["patch_presentation_options", "doc.schema:write"],
   ["set_field_presentation_source", "doc.schema:write"],
   ["update_dropdown_condition", "doc.schema:write"],
   ["patch_style_rules", "doc.schema:write"],
