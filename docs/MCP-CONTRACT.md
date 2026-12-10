@@ -1500,6 +1500,17 @@ bounds. An empty native section options object is valid. The result pairs `secti
 affect publication. Inspecting an intent does not perform an anonymous or
 authenticated form access test.
 
+The existing `grist_change_ui(action="update_widget")` accepts optional literal
+`preview:true`. The same authorized preflight, confirmations, applicable native
+Owner and freshness checks, and pure native bundle construction are used.
+Returns `{documentId,pageId,widgetId,preview:true,pendingNativeDispatch:boolean}`.
+True means the current execution path would dispatch a native bundle; some
+legacy assignments may still dispatch when the requested value already matches.
+False means that path would not dispatch, not that a persisted postcondition
+was verified. No native write, native acceptance, option values, private refs,
+persisted change, rendering, reservation or shared snapshot is claimed.
+Execution repeats preflight. Omitted preview preserves legacy behavior.
+
 Gia keeps the ten-tool MCP v3 surface unchanged. `grist_inspect.page_widgets` returns a normalized `cardLayout` for native Card/Card List widgets, and `grist_change_ui.update_widget` accepts the corresponding complete stable-column layout tree. This is additive result/input detail inside the existing closed semantic action. Card layout inputs never accept private Grist field refs, raw BoxSpec JSON or raw UserActions.
 
 The pre-existing numeric `layoutSpec`, sort and identity read detail remains available for MCP compatibility and is not the stable semantic contract for writes. Public `options` contains only present, valid supported display flags and custom-widget access/identity; arbitrary URL/plugin/configuration fields remain internal. Layouts with unsupported attributes and invalid raw sort tokens are omitted rather than forwarded. `compatibilityMetadataOmitted: true` identifies omitted detail. This security correction does not remove the promised supported numeric layout shape; removal of the remaining non-secret compatibility fields requires an incompatible MCP major-version decision. New clients should use normalized stable-ID fields.

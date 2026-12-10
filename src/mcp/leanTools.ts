@@ -2277,6 +2277,7 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             pageId: positiveIdSchema,
             widgetId: positiveIdSchema,
+            preview: z.literal(true).optional(),
             update: widgetUpdateSchema()
           })
           .strict()
@@ -2363,7 +2364,8 @@ export function registerLeanTools(
                 input.documentId,
                 input.pageId,
                 input.widgetId,
-                normalizeWidgetUpdate(input.update)
+                normalizeWidgetUpdate(input.update),
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
         }

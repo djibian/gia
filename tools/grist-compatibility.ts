@@ -2764,13 +2764,39 @@ async function run(): Promise<void> {
         }
       }
     });
-    await callTool(bridgeBaseUrl, "grist_change_ui", {
-      action: "update_widget",
-      documentId,
-      pageId,
-      widgetId: firstCardId,
+    const cardFieldsIntent = {
+      action: "update_widget", documentId, pageId, widgetId: firstCardId,
       update: { visibleFields: [{ columnId: "Name" }] }
-    });
+    };
+    const readWidgetPreviewState = async () => Promise.all(
+      ["_grist_Views_section","_grist_Views_section_field","_grist_Filters"].map(table =>
+        gristApi(gristBaseUrl,apiKey,
+          `/api/docs/${encodeURIComponent(documentId)}/tables/${table}/records?hidden=true`)));
+    const cardPreviewBefore = await readWidgetPreviewState();
+    const cardPreview = resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
+      {...cardFieldsIntent,preview:true}),"native_widget_preview_pending");
+    assert(isDeepStrictEqual(cardPreview,{
+      documentId,pageId,widgetId:firstCardId,preview:true,pendingNativeDispatch:true
+    }) && isDeepStrictEqual(await readWidgetPreviewState(),cardPreviewBefore),
+      "native_widget_preview_preservation");
+    await callTool(bridgeBaseUrl, "grist_change_ui", cardFieldsIntent);
+    const cardPreviewApplied = await readWidgetPreviewState();
+    // Public field order is not the native absolute position. Grist may
+    // canonicalize parentPos even when the requested single field is retained.
+    // The existing writer requests position 1 in that case, so qualify dispatch
+    // against the actual native preflight, not a logical no-change assumption.
+    const retainedCardFields=(cardPreviewApplied[1] as MetaRecords).records
+      .filter(row=>row.fields.parentId===firstCardId);
+    assert(retainedCardFields.length===1&&typeof retainedCardFields[0]!.fields.parentPos==="number"&&
+      Number.isFinite(retainedCardFields[0]!.fields.parentPos),"native_widget_preview_replay_fixture");
+    const cardReplayDispatch=retainedCardFields[0]!.fields.parentPos!==1;
+    const cardPreviewReplay = resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
+      {...cardFieldsIntent,preview:true}),"native_widget_preview_replay");
+    assert(isDeepStrictEqual(cardPreviewReplay,{
+      documentId,pageId,widgetId:firstCardId,preview:true,pendingNativeDispatch:cardReplayDispatch
+    }),"native_widget_preview_replay_dispatch");
+    assert(isDeepStrictEqual(await readWidgetPreviewState(),cardPreviewApplied),
+      "native_widget_preview_replay_preservation");
     await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_widget",
       documentId,
@@ -3009,6 +3035,7 @@ async function run(): Promise<void> {
       update: { selectBy: { sourceWidgetId: directId, trustedSourceKey: "compat-direct" } }
     };
     await callToolExpectError(bridgeBaseUrl, "grist_change_ui", sourceLink);
+    await callToolExpectError(bridgeBaseUrl, "grist_change_ui", {...sourceLink,preview:true});
     await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_widget", documentId: directDocumentId, pageId: directPageId, widgetId: directId,
       update: { customWidgetSettings: { access: "full" } }
@@ -3023,8 +3050,21 @@ async function run(): Promise<void> {
     await callTool(bridgeBaseUrl, "grist_change_ui", {
       ...sourceLink, widgetId: directId, update: { selectBy: null }
     });
+    const readLinkPreviewState=()=>gristApi(gristBaseUrl,apiKey,
+      `/api/docs/${encodeURIComponent(directDocumentId)}/tables/_grist_Views_section/records?hidden=true`);
+    const linkPreviewBefore=await readLinkPreviewState();
+    const linkPreviewResult={documentId:directDocumentId,pageId:directPageId,widgetId:linkedGridId,preview:true};
+    assert(isDeepStrictEqual(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
+      {...sourceLink,preview:true}),"trusted_link_preview"),
+      {...linkPreviewResult,pendingNativeDispatch:true}) &&
+      isDeepStrictEqual(await readLinkPreviewState(),linkPreviewBefore),"trusted_link_preview_preservation");
     resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", sourceLink), "trusted_link");
     resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", sourceLink), "trusted_link_replay");
+    const linkPreviewApplied=await readLinkPreviewState();
+    assert(isDeepStrictEqual(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
+      {...sourceLink,preview:true}),"trusted_link_preview_replay"),
+      {...linkPreviewResult,pendingNativeDispatch:false}) &&
+      isDeepStrictEqual(await readLinkPreviewState(),linkPreviewApplied),"trusted_link_preview_replay_preservation");
     const linkedSections = await gristApi(gristBaseUrl, apiKey,
       `/api/docs/${encodeURIComponent(directDocumentId)}/tables/_grist_Views_section/records?hidden=true`) as MetaRecords;
     const linkedSection = linkedSections.records.find(section => section.id === linkedGridId);

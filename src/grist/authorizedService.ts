@@ -1888,7 +1888,8 @@ export class AuthorizedGristService {
     documentIdOrUrl: string,
     pageId: number,
     widgetId: number,
-    update: PageWidgetUpdateInput
+    update: PageWidgetUpdateInput,
+    execution?: {preview: boolean}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1) {
       throw new Error("Grist page ID must be a positive integer.");
@@ -2179,7 +2180,9 @@ export class AuthorizedGristService {
             }
             if ((trustedSource || reciprocalCursorPair || summaryLinkState) && target.selectBy?.sourceSectionId === sourceWidgetId &&
                 target.selectBy.sourceColumnRef === undefined && target.selectBy.targetColumnRef === undefined) {
-              return { documentId: id, pageId, widget: projectPublicWidget(target) };
+              return execution?.preview === true
+                ? {documentId: id, pageId, widgetId, preview: true, pendingNativeDispatch: false}
+                : { documentId: id, pageId, widget: projectPublicWidget(target) };
             }
             adapterUpdate.selectBy = { sourceSectionId: sourceWidgetId };
           }
@@ -2218,7 +2221,12 @@ export class AuthorizedGristService {
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
-      const dispatched = expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged)
+      const dispatchCandidate = expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
+      if (execution?.preview === true) {
+        return {documentId: id, pageId, widgetId, preview: true,
+          pendingNativeDispatch: dispatchCandidate && this.uiActions.previewPageWidgetUpdate(widgetId, adapterUpdate)};
+      }
+      const dispatched = dispatchCandidate
         ? await this.uiActions.updatePageWidget(id, widgetId, adapterUpdate)
         : false;
       try {

@@ -6,7 +6,7 @@ import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
-import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import type { WidgetFilterMutationPlan } from "../src/grist/widgetFilters.js";
 import { errorResult } from "../src/mcp/results.js";
 
@@ -112,7 +112,11 @@ function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=fals
     ]
   };
 
+  const previewAdapter = new GristUiActionsAdapter({
+    applyUserActions: async () => { throw new Error("Preview dispatched a native write."); }
+  });
   const uiActions = {
+    previewPageWidgetUpdate: previewAdapter.previewPageWidgetUpdate.bind(previewAdapter),
     updatePageWidget: async (
       documentId: string,
       widgetId: number,
@@ -252,4 +256,24 @@ test("empty differential filter plan cannot be reported as an uncertain or ackno
   const plan=(writes[0] as {update:{filters:WidgetFilterMutationPlan}}).update.filters;
   assert.equal(writes.length,1); // Adapter invoked, but the native bundle is empty.
   assert.deepEqual([plan.removeFilterIds,plan.update,plan.add],[[],[],[]]);
+});
+
+test("widget filter previews share the differential plan and never dispatch",async()=>{
+  const {service,currentFilters,writes}=harness(true,true);
+  const before=structuredClone(currentFilters());
+  const pending={filters:[{columnId:"City",mode:"include" as const,values:["Nantes"]}]};
+  const base={documentId:"doc-1",pageId:7,widgetId:21,preview:true};
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,pending,{preview:true}),
+    {...base,pendingNativeDispatch:true});
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,
+    {filters:[{columnId:"City",mode:"remove"}]},{preview:true}),
+    {...base,pendingNativeDispatch:false});
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,
+    {filters:[{columnId:"Age",mode:"remove"}]},{preview:true}),/protected/);
+  assert.deepEqual(currentFilters(),before);
+  assert.deepEqual(writes,[]);
+  await service.updatePageWidget("doc-1",7,21,pending);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,pending,{preview:true}),
+    {...base,pendingNativeDispatch:false});
+  assert.equal(writes.length,1);
 });

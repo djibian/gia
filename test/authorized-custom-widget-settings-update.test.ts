@@ -7,7 +7,7 @@ import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
-import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import { approvedWidgets, planTrustedWidgetInstall } from "../src/grist/trustedWidgetInstall.js";
 import { errorResult } from "../src/mcp/results.js";
 import { registerLeanTools } from "../src/mcp/leanTools.js";
@@ -108,7 +108,11 @@ function harness(applyWrite = true, initialOptions?: unknown, nativeOwner = true
       }
     ]
   };
+  const previewAdapter = new GristUiActionsAdapter({
+    applyUserActions: async () => { throw new Error("Preview dispatched a native write."); }
+  });
   const uiActions = {
+    previewPageWidgetUpdate: previewAdapter.previewPageWidgetUpdate.bind(previewAdapter),
     updatePageWidget: async (
       documentId: string,
       widgetId: number,
@@ -393,4 +397,19 @@ test("acknowledged but unverified trusted widget reference update never reports 
     return true;
   });
   assert.equal(h.writes.length,1);
+});
+
+test("widget previews retain custom data access confirmation and native Owner",async()=>{
+  const pending={customWidgetSettings:{access:"full" as const,confirmDataAccess:true as const}};
+  const {service,writes,currentOptions}=harness();
+  const before=structuredClone(currentOptions());
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,pending,{preview:true}),
+    {documentId:"doc-1",pageId:7,widgetId:21,preview:true,pendingNativeDispatch:true});
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,
+    {customWidgetSettings:{access:"full"}},{preview:true}),/confirmDataAccess/);
+  const nonOwner=harness(true,undefined,false);
+  await assert.rejects(nonOwner.service.updatePageWidget("doc-1",7,21,pending,{preview:true}),/Owner/);
+  assert.deepEqual(nonOwner.writes,[]);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(currentOptions(),before);
 });

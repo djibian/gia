@@ -743,6 +743,17 @@ export class GristUiActionsAdapter {
     widgetId: number,
     update: WidgetUiUpdate
   ): Promise<boolean> {
+    const actions = this.planPageWidgetUpdate(widgetId, update);
+    if (actions.length === 0) return false;
+    await this.client.applyUserActions(documentId, actions);
+    return true;
+  }
+
+  previewPageWidgetUpdate(widgetId: number, update: WidgetUiUpdate): boolean {
+    return this.planPageWidgetUpdate(widgetId, update).length > 0;
+  }
+
+  private planPageWidgetUpdate(widgetId: number, update: WidgetUiUpdate): unknown[][] {
     assertPositiveId(widgetId, "Grist widget ID");
 
     const fields: Record<string, unknown> = {};
@@ -944,11 +955,9 @@ export class GristUiActionsAdapter {
     }
 
     if (actions.length === 0) {
-      if (update.visibleFields !== undefined || update.filters !== undefined) return false;
-      throw new Error("At least one widget UI field must be updated.");
+      if (update.visibleFields === undefined && update.filters === undefined)
+        throw new Error("At least one widget UI field must be updated.");
     }
-
-    await this.client.applyUserActions(documentId, actions);
-    return true;
+    return actions;
   }
 }
