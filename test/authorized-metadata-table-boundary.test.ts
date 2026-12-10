@@ -8,7 +8,7 @@ import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness() {
+function harness(schemaAllowed=true) {
   const calls: string[] = [];
   const called = (name: string, result: unknown = {}) => async () => {
     calls.push(name);
@@ -35,7 +35,10 @@ function harness() {
   } as unknown as GristService;
 
   const authorization = {
-    assertDocumentAllowed: async (_principal: Principal, documentId: string) => documentId
+    assertDocumentAllowed: async (_principal: Principal, documentId: string, capability:string) => {
+      if(!schemaAllowed&&capability==="doc.schema:write")throw new Error("schema grant denied");
+      return documentId;
+    }
   } as unknown as AuthorizationService;
 
   const audit = {
@@ -114,4 +117,18 @@ test("ordinary user-table operations still reach the authorized upstream service
   await service.updateTables("doc-1", [{ id: "MCP_Test", fields: { tableId: "Renamed" } }]);
 
   assert.deepEqual(calls, ["listColumns", "createRecords", "updateTables"]);
+});
+
+test("schema identity previews retain the write grant and metadata table boundary",async()=>{
+  const denied=harness(false);
+  const attempts=(service:AuthorizedGristService,tableId:string)=>[
+    ()=>service.deleteTable("doc-1",tableId,{preview:true}),
+    ()=>service.renameColumn("doc-1",tableId,"A","B",{preview:true}),
+    ()=>service.deleteColumns("doc-1",tableId,["A"],{preview:true})
+  ];
+  for(const attempt of attempts(denied.service,"Items"))await assert.rejects(attempt,/schema grant denied/);
+  assert.deepEqual(denied.calls,[]);
+  const allowed=harness();
+  for(const attempt of attempts(allowed.service,"_grist_Tables"))await assert.rejects(attempt,metadataError);
+  assert.deepEqual(allowed.calls,[]);
 });
