@@ -2781,11 +2781,21 @@ async function run(): Promise<void> {
       "native_widget_preview_preservation");
     await callTool(bridgeBaseUrl, "grist_change_ui", cardFieldsIntent);
     const cardPreviewApplied = await readWidgetPreviewState();
+    // Public field order is not the native absolute position. Grist may
+    // canonicalize parentPos even when the requested single field is retained.
+    // The existing writer requests position 1 in that case, so qualify dispatch
+    // against the actual native preflight, not a logical no-change assumption.
+    const retainedCardFields=(cardPreviewApplied[1] as MetaRecords).records
+      .filter(row=>row.fields.parentId===firstCardId);
+    assert(retainedCardFields.length===1&&typeof retainedCardFields[0]!.fields.parentPos==="number"&&
+      Number.isFinite(retainedCardFields[0]!.fields.parentPos),"native_widget_preview_replay_fixture");
+    const cardReplayDispatch=retainedCardFields[0]!.fields.parentPos!==1;
     const cardPreviewReplay = resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
       {...cardFieldsIntent,preview:true}),"native_widget_preview_replay");
     assert(isDeepStrictEqual(cardPreviewReplay,{
-      documentId,pageId,widgetId:firstCardId,preview:true,pendingNativeDispatch:false
-    }) && isDeepStrictEqual(await readWidgetPreviewState(),cardPreviewApplied),
+      documentId,pageId,widgetId:firstCardId,preview:true,pendingNativeDispatch:cardReplayDispatch
+    }),"native_widget_preview_replay_dispatch");
+    assert(isDeepStrictEqual(await readWidgetPreviewState(),cardPreviewApplied),
       "native_widget_preview_replay_preservation");
     await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_widget",
