@@ -485,7 +485,7 @@ export class AuthorizedGristService {
         ...(widgetId!==undefined?{columnId,widgetId,scope:"field"}:
           columnId!==undefined?{columnId,scope:"column"}:{scope:"raw_row"}),
         ...inspectNativeStyleRules(before.tables,before.columns,before.sections,before.fields,
-          tableId,columnId,widgetId,limit,includeDependencies)
+          tableId,columnId,widgetId,limit,includeDependencies,targets.length>1)
       }));
       const base={documentId:id,tableId,observations};
       if(recordIds===undefined)return base;
