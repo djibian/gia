@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Generalize no-write planning to the existing `update_widget` action. Reuse its authorized service preflight and native adapter bundle construction; return only public target IDs and whether a native bundle would be dispatched. Preserve legacy behavior, trusted-widget and Owner checks, and existing differential/no-op semantics. Verify redaction, no native dispatch, native metadata preservation and exact replay; do not claim native acceptance, changed state or rendering.
 
 ## Deferred work
 
