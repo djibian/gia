@@ -5386,10 +5386,20 @@ async function run(): Promise<void> {
       tableId: "Placements", columnId: "ActiveMentor",
       condition: { kind: "choice_field_equals_literal", choiceColumnId: "Status", value: "actif" }
     };
+    const previewDropdown=async(request:Record<string,unknown>,pendingChange:boolean)=>{
+      const before=await gristApi(gristBaseUrl,apiKey,columnPath);
+      const formBefore=await readConfiguredForm();
+      const result=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...request,preview:true}),"native_dropdown_preview");
+      assert(isDeepStrictEqual(result,{documentId:emptyDocumentId,tableId:"Placements",columnId:"ActiveMentor",
+        preview:true,pendingChange})&&isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,columnPath),before)&&
+        isDeepStrictEqual(await readConfiguredForm(),formBefore),"native_dropdown_preview_changed_state");
+    };
+    await previewDropdown(conditionRequest,true);
     const changedDropdown = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       conditionRequest), "native_dropdown_update") as { changed: boolean; persistedOptionsVerified: boolean };
     assert(changedDropdown.changed && changedDropdown.persistedOptionsVerified,
       "native_dropdown_update_not_verified");
+    await previewDropdown(conditionRequest,false);
     const changedDropdownReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       conditionRequest), "native_dropdown_replay") as { changed: boolean; persistedOptionsVerified: boolean };
     assert(changedDropdownReplay.changed === false && changedDropdownReplay.persistedOptionsVerified,
@@ -5416,6 +5426,7 @@ async function run(): Promise<void> {
         {kind: "choice_field_equals_record", choiceColumnId: "Status", recordColumnId: "Status"},
         {kind: "not", condition: {kind: "choice_field_equals_literal", choiceColumnId: "Status", value: "actif"}}
       ]} };
+      await previewDropdown(composition,true);
       const composite = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", composition),
         "native_dropdown_composition");
       assert(composite.changed === true && composite.persistedOptionsVerified === true,
@@ -5437,6 +5448,7 @@ async function run(): Promise<void> {
         "native_dropdown_composition_replay");
       assert(replay.changed === false, "native_dropdown_composition_replayed");
     }
+    await previewDropdown({...conditionRequest,condition:null},true);
     const clearedDropdown = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       ...conditionRequest, condition: null
     }), "native_dropdown_clear") as { changed: boolean; persistedOptionsVerified: boolean };
@@ -5448,6 +5460,7 @@ async function run(): Promise<void> {
     assert(!Object.hasOwn(clearOptions, "dropdownCondition") &&
       clearOptions.question === "Preferred mentor" && clearOptions.formRequired === true &&
       clearOptions.formAcceptFromUrl === true, "native_dropdown_clear_lost_unrelated_form_options");
+    await previewDropdown({...conditionRequest,condition:null},false);
 
     const copied = resultJson(
       await callTool(bridgeBaseUrl, "grist_add_structure", {
