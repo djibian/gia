@@ -8,7 +8,7 @@ import { errorResult } from "../src/mcp/results.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error } = {}) {
+function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error; drift?: boolean } = {}) {
   let reads = 0, writes = 0;
   let raw = JSON.stringify({ choices: opts.choices ?? ["validé"], custom: { keep: true },
     choiceOptions: { "validé": { fillColor: "#12AB34" } }, formRequired: true });
@@ -20,7 +20,7 @@ function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; cho
       return { columns: [{ id: "Status", fields: {
         type: opts.type ?? "Choice", isFormula: opts.formula ?? false,
         ...(opts.formula ? {formula: opts.corruptFormula && writes ? "$Changed" : "$Other"} : {}),
-        widgetOptions: opts.corrupt && writes ? "{}" : raw
+        widgetOptions: opts.corrupt && writes || opts.drift && reads>1 ? "{}" : raw
       } }] };
     },
     updateColumns: async (_doc: string, _table: string,
@@ -283,4 +283,32 @@ test("presentation failure distinguishes lost acknowledgement from failed readba
     });
     assert.equal(h.current().writes,1);
   }
+});
+
+test("shared presentation preview is redacted, no-write, freshness checked and authorized",async()=>{
+  const opts={preview:true};
+  const requests=[
+    (s:AuthorizedGristService)=>s.appendChoiceOptions("doc","Items","Status",["new"],undefined,opts),
+    (s:AuthorizedGristService)=>s.reorderChoiceOptions("doc","Items","Status",["other","validé"],undefined,opts),
+    (s:AuthorizedGristService)=>s.setChoiceColors("doc","Items","Status","validé",{textColor:"#FFFFFF"},undefined,opts),
+    (s:AuthorizedGristService)=>s.removeChoiceOption("doc","Items","Status","other",true,undefined,opts)
+  ];
+  for(const request of requests){
+    const h=harness({choices:["validé","other"]}), before=h.current().options;
+    assert.deepEqual(await request(h.service),{documentId:"doc",tableId:"Items",columnId:"Status",
+      source:"column",preview:true,pendingChange:true});
+    assert.deepEqual(h.current(),{reads:2,writes:0,options:before});
+    const drift=harness({choices:["validé","other"],drift:true});
+    await assert.rejects(request(drift.service));assert.equal(drift.current().writes,0);
+    const denied=harness({denied:true});
+    await assert.rejects(request(denied.service),/DENIED/);assert.equal(denied.current().reads,0);
+  }
+  const h=harness();
+  assert.deepEqual(await h.service.appendChoiceOptions("doc","Items","Status",["validé"],undefined,opts),
+    {documentId:"doc",tableId:"Items",columnId:"Status",source:"column",preview:true,pendingChange:false});
+  assert.equal(h.current().reads,1);assert.equal(h.current().writes,0);
+  await assert.rejects(h.service.appendChoiceOptions("doc","Items","gristHelper_Private",["x"],undefined,opts),/public/);
+  const editor=harness({editor:true});
+  await assert.rejects(editor.service.appendChoiceOptions("doc","Items","Status",["x"],7,opts),/Owner required/);
+  assert.equal(editor.current().reads,0);
 });
