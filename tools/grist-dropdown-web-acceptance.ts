@@ -466,8 +466,16 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       const fieldTarget={...appearanceTarget,widgetId:section.id};
       const patchAppearance=(target:typeof appearanceTarget,update:Record<string,unknown>)=>
         callTool(bridge.baseUrl,"grist_change_structure",{...target,action:"patch_appearance_options",update});
-      const setSource=(change:Record<string,unknown>)=>callTool(bridge.baseUrl,"grist_change_structure",{
-        ...fieldTarget,action:"set_field_presentation_source",change});
+      const setSource=(change:Record<string,unknown>,preview?:true)=>callTool(bridge.baseUrl,"grist_change_structure",{
+        ...fieldTarget,action:"set_field_presentation_source",change,...(preview?{preview}:{})});
+      const readOwnershipPreviewState=()=>Promise.all(
+        ["_grist_Tables_column","_grist_Views_section","_grist_Views_section_field"].map(readMeta));
+      const previewSource=async(change:Record<string,unknown>,pendingChange:boolean)=>{
+        const before=await readOwnershipPreviewState();
+        const result=await setSource(change,true);
+        assertThat(isDeepStrictEqual(result,{...fieldTarget,source:change.source,preview:true,pendingChange})&&
+          isDeepStrictEqual(await readOwnershipPreviewState(),before),"native_ownership_preview_changed_state");
+      };
       const rule=(patch:Record<string,unknown>)=>callTool(bridge.baseUrl,"grist_change_structure",{
         ...appearanceTarget,action:"patch_style_rules",patch});
       const readAppearanceRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+tableId+"/records");
@@ -524,11 +532,15 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
       // flag: a false conditional flag does not cancel an already-bold base.
       const conditionalCss={...cssExpected,color:"rgb(101, 67, 33)",background:"rgb(254, 220, 186)"};
       await observeAppearance("conditional_precedence",{header:headerExpected,rows:[conditionalCss,cssExpected]});
+      await previewSource({source:"field",confirmExcludeInheritedRules:true},true);
       await setSource({source:"field",confirmExcludeInheritedRules:true});
+      await previewSource({source:"field",confirmExcludeInheritedRules:true},false);
       await patchAppearance(fieldTarget,{textColor:"#203040",fillColor:"#DDEEFF",fontBold:false,alignment:"right",wrap:false});
       const localCss={color:"rgb(32, 48, 64)",background:"rgb(221, 238, 255)",bold:false,align:"right",wrap:false};
       await observeAppearance("independent_local",{header:headerExpected,rows:[localCss,localCss]});
+      await previewSource({source:"column",confirmDiscardLocal:true},true);
       await setSource({source:"column",confirmDiscardLocal:true});
+      await previewSource({source:"column",confirmDiscardLocal:true},false);
       await observeAppearance("restored_common",{header:headerExpected,rows:[conditionalCss,cssExpected]});
       await rule({kind:"remove",conditionFormula,confirmRemoveRule:true});
       await patchAppearance(appearanceTarget,Object.fromEntries(Object.keys(baseAppearance).map(key=>[key,null])));
