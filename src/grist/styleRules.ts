@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { FormulaInspector } from "./formulaInspector.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 const MAX_OPTIONS = 16_384;
@@ -211,6 +212,23 @@ export interface StyleTarget {
   tableId: string;
   columnId?: string | undefined;
   widgetId?: number | undefined;
+}
+/** A set selects distinct explicit owners; an empty selector is the raw-row owner. */
+export function validStyleInspectionTargets(raw:unknown):raw is Omit<StyleTarget,"tableId">[] {
+  if(!Array.isArray(raw)||raw.length<2||raw.length>8)return false;
+  const seen=new Set<string>();
+  return Array.from(raw).every(value=>{
+    const target=object(value);
+    if(!target||Object.keys(target).some(key=>key!=="columnId"&&key!=="widgetId"))return false;
+    const {columnId,widgetId}=target;
+    if(columnId!==undefined&&(typeof columnId!=="string"||!IDENTIFIER.test(columnId)||
+      !PUBLIC_FORMULA_COLUMN_ID.test(columnId)))return false;
+    if(widgetId!==undefined&&(columnId===undefined||typeof widgetId!=="number"||
+      !Number.isSafeInteger(widgetId)||widgetId<1))return false;
+    const key=JSON.stringify([columnId??null,widgetId??null]);
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  });
 }
 export interface StyleMetadata {
   tables: unknown;
