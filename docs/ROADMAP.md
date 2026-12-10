@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Share native conditional-style inspection and optional calculation qualification for 2–8 distinct explicit owners on one ordinary table. Reuse existing ordered rule projections, helper resolution and typed native result classifier; one required metadata acquisition and one optional typed row read with metadata recheck. Preserve independent owner classifications and legacy single-owner behavior, no raw cells, rendering or atomic snapshot claim.
+No selected unfinished work.
 
 ## Deferred work
 
