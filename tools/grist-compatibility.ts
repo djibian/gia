@@ -4626,6 +4626,18 @@ async function run(): Promise<void> {
       replacements:[{columnId:"Echo",formula:"$Base"},
         {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger"},
         {columnId:"Mixed",formula:mixedFormula}]};
+    const beforeFormulaPreview=await renameRead(), beforeFormulaPreviewRows=await readFormulaRows();
+    const previewFormulaSet=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+      {...formulaSetRequest,preview:true}),"native_formula_set_preview");
+    const formulaPreviewBase={documentId:emptyDocumentId,tableId:"CompatFormula",preview:true};
+    assert(isDeepStrictEqual(previewFormulaSet,{...formulaPreviewBase,columnIds:["Echo","Dependent","Mixed"],
+      pendingColumnIds:["Echo","Dependent"]}),"native_formula_set_preview_wrong");
+    const singleFormulaPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+      {...echoFormula,formula:"$Base",preview:true}),"native_single_formula_preview");
+    assert(isDeepStrictEqual(singleFormulaPreview,{...formulaPreviewBase,columnIds:["Echo"],pendingColumnIds:["Echo"]}),
+      "native_single_formula_preview_wrong");
+    assert(isDeepStrictEqual(await renameRead(),beforeFormulaPreview)&&
+      isDeepStrictEqual(await readFormulaRows(),beforeFormulaPreviewRows),"native_formula_preview_changed_state");
     const formulaSet=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",formulaSetRequest),"native_formula_set");
     assert(formulaSet.changed===true&&formulaSet.persistedFormulaVerified===true&&
       isDeepStrictEqual(formulaSet.columnIds,["Echo","Dependent","Mixed"])&&
