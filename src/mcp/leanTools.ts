@@ -1457,8 +1457,10 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
-            ...formulaReplacementFields
-          }).strict().refine(input => input.recalculation === undefined ||
+            ...formulaReplacementFields,
+            preview:z.literal(true).optional()
+          }).strict().refine(input=>input.preview!==true||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId),
+            "Formula preview requires a public source column ID.").refine(input => input.recalculation === undefined ||
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
@@ -1468,7 +1470,8 @@ export function registerLeanTools(
             .strict().refine(input=>input.recalculation===undefined||input.formulaKind==="trigger"))
             .min(2).max(limits.maxSchemaItems>0?Math.min(8,limits.maxSchemaItems):8)
             .refine(entries=>new Set(entries.map(entry=>entry.columnId)).size===entries.length,
-              "Formula targets must be distinct.")
+              "Formula targets must be distinct."),
+          preview:z.literal(true).optional()
         }).strict(),
         z.object({
             action:z.literal("set_field_presentation_source"),
@@ -1832,11 +1835,13 @@ export function registerLeanTools(
             return textResult(await grist.ensureReverseReference(input.documentId,input.tableId,input.columnId,input.targetTableId,input.confirmBidirectional));
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
-              input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation
+              input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "replace_column_formulas":
             return textResult(await grist.replaceColumnFormulas(
-              input.documentId,input.tableId,input.replacements));
+              input.documentId,input.tableId,input.replacements,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "set_field_presentation_source":
             return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
           case "patch_appearance_options":
