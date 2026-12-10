@@ -4,11 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Expose no-write previews for the six existing common/local differential
-presentation operations sharing the native presentation executor. Reuse its
-authorization, ownership, plan and freshness checks; return public target and
-pending-change status only. Demonstrate unchanged native common/local options
-and records; no rendering, acceptance or reservation claims. Absorb on convergence.
+No selected unfinished work.
 
 ## Deferred work
 
