@@ -1811,3 +1811,23 @@ test("focused ACL checks are closed, bounded and semantically distinct",async()=
     {...input,checks:[{...checks[1],identity:"viewer"}]},{...input,raw:true}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("style owner set wire selects distinct public owners and bounded rows",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({inspectStyleRuleSet:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const targets=[{columnId:"Name"},{},{columnId:"Name",widgetId:8}];
+  const input={action:"style_rule_set",documentId:"doc-1",tableId:"Items",targets,includeDependencies:true,recordIds:[1,2]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc-1","Items",targets,true,[1,2]]]);
+  for(const invalid of [{...input,targets:[{}]},{...input,targets:[{},{}]},
+    {...input,targets:Array(9).fill({})},{...input,targets:[{}, {widgetId:8}]},
+    {...input,targets:[{}, {columnId:"gristHelper_Private"}]},
+    {...input,targets:[{}, {columnId:"Name",widgetId:0}]},
+    {...input,targets:[{}, {columnId:"Name",helperRef:2}]},
+    {...input,targets:[targets[2],{widgetId:8,columnId:"Name"}]},
+    {...input,recordIds:[1,1]},{...input,recordIds:Array.from({length:9},(_,i)=>i+1)},
+    {...input,tableId:"_grist_Tables"},{...input,hidden:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});
