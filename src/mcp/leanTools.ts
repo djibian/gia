@@ -82,14 +82,14 @@ const conditionalStyleSchema = z.object({
   fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   textColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   fontBold: z.boolean().optional()
-}).strict().refine(value => Object.keys(value).length > 0, "Supply a color or fontBold.");
+}).strict().refine(value => Object.keys(value).length > 0, "Supply a color or fontBold.").meta({id:"GiaColumnStyle"});
 
 const nativeStylePatchAttributes = z.object({
   fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   fontBold:z.boolean().optional(),fontItalic:z.boolean().optional(),
   fontUnderline:z.boolean().optional(),fontStrikethrough:z.boolean().optional()
-}).strict().refine(value=>Object.keys(value).length>0,"Provide a native style attribute.");
+}).strict().refine(value=>Object.keys(value).length>0,"Provide a native style attribute.").meta({id:"GiaStyleAttributes"});
 const appearanceUpdateSchema=z.object({
               textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
               fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
