@@ -7889,7 +7889,16 @@ async function run(): Promise<void> {
         isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
         isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_local_appearance_preview_changed_state");
       const combinedLocal={...target,action:"patch_presentation_options",format:{decimals:2,maxDecimals:2},appearance:localAppearance.update};
+      const combinedLocalPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedLocal,preview:true}),"native_combined_local_preview");
+      assert(isDeepStrictEqual(combinedLocalPreview,{...target,source:"field",preview:true,pendingChange:true})&&
+        isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
+        isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_combined_local_preview_changed_state");
       const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedLocal),"native_local_base_appearance");
+      const combinedLocalAfter=await readFormatFields();
+      const combinedLocalReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedLocal),"native_combined_local_replay");
+      assert(localAppearanceFirst.persistedOptionsVerified===true&&combinedLocalReplay.changed===false&&
+        combinedLocalReplay.persistedOptionsVerified===true&&isDeepStrictEqual(await readFormatFields(),combinedLocalAfter),
+        "native_combined_local_replay_changed_state");
       const combinedLocalObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"presentation_options"}),"native_combined_local_observed");
       assert(combinedLocalObserved.source==="field"&&
         (combinedLocalObserved.formatOptions as {format:{decimals:number;maxDecimals:number}}).format.decimals===2&&
