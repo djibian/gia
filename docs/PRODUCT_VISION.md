@@ -178,8 +178,12 @@ without request-target length inflation or a new operation.
 The supported subset and its limits are defined by the contract and executable tests.
 Progressive help also exposes a single selected registered input-schema branch
 without duplicating validators, so a client can recover the exact bounded
-request shape without loading unrelated actions. Semantic safeguards remain
-in the current tool guide and runtime checks.
+request shape without loading unrelated actions. Selected help also exposes
+the configured native write-batch bound and the operator-attested/disabled
+native lookup status without querying Grist, so clients can choose a feasible
+strategy before attempting a mutation. This is not a remote engine or
+document-policy qualification. Semantic safeguards remain in the current tool
+guide and runtime checks.
 
 Business applications such as teaching, stage tracking, CRM or inventory are
 consumers and test cases. Their schemas and policy choices never drive core architecture.

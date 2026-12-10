@@ -145,7 +145,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    authorizes deletion. Native null acknowledgement alone is not absence;
    unverified or uncertain outcomes forbid replay. No permanent row identity,
    atomicity or native cascade-preservation claim is made.
-8. **Minimized output.** Inspection favors structure; rows are queried explicitly.
+8. **Minimized output.** Selected tool help projects only numeric deployment
+   limits and the native lookup write attestation status, never raw version,
+   configuration, credentials or grants; no native query or permission proof.
+   Inspection favors structure; rows are queried explicitly.
    Long encoded filters may use the fixed native JSON records/list read route
    under the same credential and limits. It is not generic POST forwarding;
    failed read responses never classify as uncertain native mutations.

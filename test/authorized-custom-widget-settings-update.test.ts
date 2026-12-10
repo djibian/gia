@@ -353,7 +353,7 @@ test("MCP update_widget carries Owner-gated reset intent through normalization",
     }
   } as unknown as McpServer;
   registerLeanTools(server, service, {
-    maxReadRecords: 200, maxWriteRecords: 50, maxSchemaItems: 100
+    maxReadRecords: 200, maxWriteRecords: 50, maxSchemaItems: 100, writeBatchRecords:25, nativeLookupQualified:false
   });
   const reply = await callbacks.get("grist_change_ui")!({
     action: "update_widget", documentId: "doc-1", pageId: 7, widgetId: 21,

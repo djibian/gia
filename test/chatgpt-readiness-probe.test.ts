@@ -60,6 +60,9 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
             if (process.env.TEST_STALE_HELP) help.tools[0].guide.examples = [];
             if (process.env.TEST_INCONSISTENT_CAP) help.configuredLimits.maxReadRecords = 1;
             if (process.env.TEST_INVALID_CAP) help.configuredLimits.maxReadRecords = 'unlimited';
+            if (process.env.TEST_INVALID_BATCH) help.configuredLimits.writeBatchRecords = 0;
+            if (process.env.TEST_MISSING_QUALIFICATION) delete help.deploymentQualification;
+            if (process.env.TEST_INVALID_QUALIFICATION) help.deploymentQualification.nativeLookupWrites = true;
             body = { ...envelope, result: { resultType: 'complete',
               content: [{ type: 'text', text: JSON.stringify(help) }] } };
           }
@@ -85,13 +88,13 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
       return { tools, authenticated: { OAUTH_ACCESS_TOKEN: "synthetic-readiness-token", TEST_TOOLS: JSON.stringify(tools),
         TEST_HELP: JSON.stringify(leanToolHelp(["grist_inspect", "grist_change_structure"], limits)) } };
     };
-    const { tools, authenticated } = await fixture({ maxReadRecords: 7, maxWriteRecords: 0, maxSchemaItems: 11 });
+    const { tools, authenticated } = await fixture({ maxReadRecords: 7, maxWriteRecords: 0, maxSchemaItems: 11, writeBatchRecords: 3, nativeLookupQualified: false });
     const validAuthenticated = run(authenticated);
     assert.equal(validAuthenticated.status, 0, validAuthenticated.stdout + validAuthenticated.stderr);
     assert.match(validAuthenticated.stdout, /Live tools\/list is exactly the ten-tool MCP v3 contract: PASS/);
     assert.match(validAuthenticated.stdout, /Authenticated schema qualification: PASS/);
     assert.match(validAuthenticated.stdout, /Principal isolation and client catalog refresh: NOT QUALIFIED/);
-    const unlimited = await fixture({ maxReadRecords: 0, maxWriteRecords: 0, maxSchemaItems: 0 });
+    const unlimited = await fixture({ maxReadRecords: 0, maxWriteRecords: 0, maxSchemaItems: 0, writeBatchRecords: 9, nativeLookupQualified: true });
     const validUnlimited = run(unlimited.authenticated);
     assert.equal(validUnlimited.status, 0, validUnlimited.stdout + validUnlimited.stderr);
     assert.match(validUnlimited.stdout, /Authenticated schema qualification: PASS/);
@@ -142,6 +145,9 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
       { ...authenticated, TEST_STALE_HELP: "yes" },
       { ...authenticated, TEST_INCONSISTENT_CAP: "yes" },
       { ...authenticated, TEST_INVALID_CAP: "yes" },
+      { ...authenticated, TEST_INVALID_BATCH: "yes" },
+      { ...authenticated, TEST_MISSING_QUALIFICATION: "yes" },
+      { ...authenticated, TEST_INVALID_QUALIFICATION: "yes" },
       { ...authenticated, TEST_MISSING_CAPABILITIES: "yes" },
       { ...authenticated, TEST_MISSING_LIST_CACHE: "yes" },
       { ...authenticated, TEST_PAGINATED_LIST: "next-page" },

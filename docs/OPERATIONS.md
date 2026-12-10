@@ -154,7 +154,10 @@ readiness not qualified. Use a token in protected environment state to check
 transport negotiation, Gia release version, all ten wire schemas and OAuth
 scope declarations, and selected `grist_help`. The probe uses the same release
 checkout as the intended deployment and cross-checks the wire schemas against
-the configurable caps reported by selected help. It never prints the token or writes Grist. Running build revision,
+the configurable caps reported by selected help, including the positive native
+write-batch bound and lookup attestation status. These settings are reported
+by the server, not independent proof of the remote engine or native effects.
+It never prints the token or writes Grist. Running build revision,
 principal isolation and client catalog refresh require separate observations.
 
 Native lookup-based writes must remain disabled unless the operator verifies

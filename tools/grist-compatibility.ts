@@ -10,7 +10,7 @@ const STATIC_BEARER = "test-static-bearer-0123456789abcdef0123456789abcdef012345
 const TABLE_ID = "Compat_Items";
 const ACL_TABLE_ID = "Compat_Acl";
 const PAGE_NAME = "Compatibility";
-const COMPAT_TOOL_LIMITS = { maxReadRecords: 100, maxWriteRecords: 50, maxSchemaItems: 50 };
+const COMPAT_TOOL_LIMITS = { maxReadRecords: 100, maxWriteRecords: 50, maxSchemaItems: 50, writeBatchRecords: 25 };
 
 interface McpResponse {
   status: number;
@@ -255,7 +255,7 @@ function bridgeEnvironment(options: {
     GRIST_ALLOWED_WORKSPACE_IDS: String(options.workspaceId),
     GRIST_MAX_READ_RECORDS: String(COMPAT_TOOL_LIMITS.maxReadRecords),
     GRIST_MAX_WRITE_RECORDS: String(COMPAT_TOOL_LIMITS.maxWriteRecords),
-    GRIST_WRITE_BATCH_RECORDS: "25",
+    GRIST_WRITE_BATCH_RECORDS: String(COMPAT_TOOL_LIMITS.writeBatchRecords),
     GRIST_NATIVE_LOOKUP_VERSION: required("GRIST_COMPAT_VERSION"),
     GRIST_MAX_SCHEMA_ITEMS: String(COMPAT_TOOL_LIMITS.maxSchemaItems),
     // Disposable comprehensive native matrix exceeds the default production
@@ -434,6 +434,7 @@ async function run(): Promise<void> {
   const lookupRefutations:string[]=[];
   const qualifiedLookup=["1.7.18","1.7.19","1.7.20"].includes(version);
   const refutedLookup=["1.7.16","1.7.17"].includes(version);
+  const toolSettings={...COMPAT_TOOL_LIMITS,nativeLookupQualified:qualifiedLookup};
 
   await waitForUrl(`${gristBaseUrl}/`);
   const apiKey = await createEphemeralApiKey(gristBaseUrl);
@@ -473,7 +474,7 @@ async function run(): Promise<void> {
       await postMcp({ baseUrl: bridgeBaseUrl, method: "tools/list" })
     );
     assert(Array.isArray(tools.tools), "tools_list_invalid");
-    assert(await matchReadinessSchemas(tools.tools, COMPAT_TOOL_LIMITS), "current_wire_schemas_mismatch");
+    assert(await matchReadinessSchemas(tools.tools, toolSettings), "current_wire_schemas_mismatch");
     const discover = jsonRpcResult(await postMcp({ baseUrl: bridgeBaseUrl, method: "server/discover" }));
     assert(JSON.stringify(discover.supportedVersions) === JSON.stringify([READINESS_PROTOCOL_VERSION]),
       "current_transport_version_mismatch");
@@ -522,8 +523,11 @@ async function run(): Promise<void> {
         tools: ["grist_inspect", "grist_change_structure"]
       }), "selected_help"
     );
-    assert(isDeepStrictEqual(selectedHelp, leanToolHelp(["grist_inspect", "grist_change_structure"], COMPAT_TOOL_LIMITS)),
+    assert(isDeepStrictEqual(selectedHelp, leanToolHelp(["grist_inspect", "grist_change_structure"], toolSettings)),
       "selected_help_current_wire_mismatch");
+    assert((selectedHelp.configuredLimits as {writeBatchRecords?:number}).writeBatchRecords===25&&
+      (selectedHelp.deploymentQualification as {nativeLookupWrites?:string}).nativeLookupWrites===
+        (qualifiedLookup?"operator_attested":"disabled"),"native_lookup_help_deployment_mismatch");
     const guides = selectedHelp.tools as Array<{
       name: string;
       guide?: { request?: string[]; examples?: Array<{ arguments: Record<string, unknown> }> };

@@ -60,14 +60,8 @@ import {
   columnMutationFieldsSchema,
   tableMutationFieldsSchema
 } from "../operations/schemaMutationContract.js";
-import { getLeanToolMetadata, leanActionHelp, leanToolHelp } from "./leanRegistry.js";
+import { getLeanToolMetadata, leanActionHelp, leanToolHelp, type LeanToolSettings } from "./leanRegistry.js";
 import { errorResult, textResult } from "./results.js";
-
-export interface LeanToolLimits {
-  maxReadRecords: number;
-  maxWriteRecords: number;
-  maxSchemaItems: number;
-}
 
 function boundedPositiveInt(max: number, defaultValue: number) {
   let schema = z.number().int().min(1);
@@ -769,7 +763,7 @@ function actionInputSchema(schema: z.ZodType, action: string | null) {
 export function registerLeanTools(
   server: McpServer,
   grist: AuthorizedGristService,
-  limits: LeanToolLimits
+  limits: LeanToolSettings
 ): void {
   // Per-registration references to the exact schemas already passed to the SDK.
   // No Grist state, credentials or separate action schema is retained here.
