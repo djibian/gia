@@ -2696,6 +2696,19 @@ async function run(): Promise<void> {
       action: "delete_widget", documentId, pageId, widgetId: summaryChart.widget.id
     });
 
+    // A summary preview must not create even the generated native summary
+    // table, not merely leave the visible section list unchanged.
+    const readSummaryPreviewState=()=>Promise.all([
+      `/api/docs/${encodeURIComponent(documentId)}/tables?expand=column`,
+      ...["_grist_Tables","_grist_Tables_column","_grist_Views","_grist_Views_section","_grist_Views_section_field"]
+        .map(table=>`/api/docs/${encodeURIComponent(documentId)}/tables/${table}/records?hidden=true`)
+    ].map(path=>gristApi(gristBaseUrl,apiKey,path)));
+    const beforeSummaryPreview=await readSummaryPreviewState();
+    const summaryPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
+      action:"ensure_widget",documentId,pageId,tableId:TABLE_ID,type:"record",groupByColumnIds:[],preview:true
+    }),"native_summary_preview");
+    assert(isDeepStrictEqual(summaryPreview,{documentId,pageId,preview:true,widgetId:null,pendingCreation:true})&&
+      isDeepStrictEqual(await readSummaryPreviewState(),beforeSummaryPreview),"native_summary_preview_preservation");
     const grandTotalSummary = await ensureSummary("record", []);
     const grandTotalReplay = await ensureSummary("record", []);
     assert(
