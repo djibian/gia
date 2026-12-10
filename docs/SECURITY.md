@@ -473,7 +473,10 @@ Scalar format and base appearance inspection and edits require fresh native Owne
 appropriate read or schema-write grant, verified public target identities and
 existing separate settings for local edits. Only closed format fields are
 accepted; full widget options, native IDs and stored cells are not exposed
-by these projections. Explicit presentation ownership transitions require
+by these projections. Combined presentation inspection retains the same
+fresh Owner and read grant and only combines these three redacted domains
+from one native acquisition; no raw metadata or rendering/snapshot claim.
+Explicit presentation ownership transitions require
 native Owner and schema-write, stable field identity and verified absence of
 display and local-rule dependencies. Excluding verified inherited rules
 requires explicit confirmation and preserves the common helper sequence;

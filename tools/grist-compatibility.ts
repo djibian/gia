@@ -5122,6 +5122,20 @@ async function run(): Promise<void> {
     const choicePage=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
       action:"create_page",documentId:emptyDocumentId,tableId:"CompatChoices",name:"Choice presentation"
     }),"native_choice_page");
+    const qualifyCombinedPresentation=async(target:Record<string,unknown>)=>{
+      const observed=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"presentation_options"}),"native_combined_presentation");
+      const expected:Record<string,unknown>={...target};
+      for(const [action,key] of [["choice_options","choiceOptions"],["format_options","formatOptions"],["appearance_options","appearanceOptions"]]){
+        const single=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action}),"native_combined_presentation_control");
+        const {documentId,tableId,columnId,widgetId,source,...projection}=single;
+        assert(documentId===target.documentId&&tableId===target.tableId&&columnId===target.columnId&&widgetId===target.widgetId,
+          "native_combined_presentation_scope");
+        if(source!==undefined)expected.source=source;
+        expected[key!]=projection;
+      }
+      assert(isDeepStrictEqual(observed,expected),"native_combined_presentation_not_equivalent");
+    };
+    await qualifyCombinedPresentation({...choiceDoc,columnId:"Status"});
     const choicePageId=positiveResultId((choicePage.page as {id:number}).id,"native_choice_page_id");
     const choiceWidget=resultJson(await callTool(bridgeBaseUrl,"grist_add_ui",{
       action:"add_widget",documentId:emptyDocumentId,pageId:choicePageId,tableId:"CompatChoices",type:"record"
@@ -5141,6 +5155,7 @@ async function run(): Promise<void> {
       const target={...choiceDoc,columnId,widgetId:choiceWidgetId};
       const inherited=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...target,action:"choice_options"}),"native_choice_inherited");
       assert(inherited.source==="column"&&inherited.status==="observed","native_choice_inheritance_wrong");
+      await qualifyCombinedPresentation(target);
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...target,action:"append_choice_options",values:["Local"]});
       const localOptions={choices:["LocalA","LocalB"],choiceOptions:{LocalA:{fillColor:"#ABCDEF"}},alignment:"left"};
       await gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/apply`,{method:"POST",
@@ -5164,6 +5179,7 @@ async function run(): Promise<void> {
       assert(local.source==="field"&&isDeepStrictEqual(local.choices,[
         {label:"LocalC",colorsStatus:"observed",colors:{textColor:"#123456"}},
         {label:"LocalA",colorsStatus:"observed",colors:{fillColor:"#ABCDEF"}}]),"native_local_choice_observation_wrong");
+      await qualifyCombinedPresentation(target);
       const after=(await readChoiceFields()).records.find(row=>row.id===field.id)!;
       assert(isDeepStrictEqual(JSON.parse(String(after.fields.widgetOptions)),{...localOptions,choices:["LocalC","LocalA"],
         choiceOptions:{...localOptions.choiceOptions,LocalC:{textColor:"#123456"}}}),"native_local_choice_siblings_lost");
@@ -7786,6 +7802,7 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual((await readValues()).records,before.records),"native_scientific_format_changed_values");
       await callTool(bridgeBaseUrl,"grist_change_structure",{...formatTarget,action:"patch_style_rules",columnId:"Rate",
         patch:{kind:"append",conditionFormula:"$Rate > 0",style:{fontBold:true}}});
+      await qualifyCombinedPresentation({...formatTarget,columnId:"Rate"});
       const commonAppearance={...formatTarget,columnId:"Rate",action:"patch_appearance_options",
         update:{textColor:"#123456",fillColor:"#ABCDEF",fontBold:true,headerFillColor:"#112233",wrap:true,alignment:"center"}};
       const appearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",commonAppearance),"native_base_appearance");
@@ -7811,6 +7828,7 @@ async function run(): Promise<void> {
       const detachedAppearance=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",fieldAppearanceRequest),"native_detached_base_appearance");
       assert(detachedAppearance.source==="field"&&isDeepStrictEqual(detachedAppearance.appearance,commonAppearance.update),
         "native_detached_base_appearance_not_copied");
+      await qualifyCombinedPresentation(target);
       const localAppearance={...target,action:"patch_appearance_options",update:{fontBold:false,headerFillColor:null,wrap:false}};
       const readFormatFields=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true");
       const beforeAppearancePreview=await readFormatFields(),beforeAppearanceColumns=await readFormatColumns();

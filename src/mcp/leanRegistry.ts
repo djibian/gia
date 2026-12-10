@@ -186,7 +186,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
     } }]
   },
   grist_inspect: {
-    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "column_formulas", "column_dependencies", "column_dependency_set", "reference_relation", "summary_group", "choice_options", "format_options", "appearance_options", "field_presentation_source", "access_rules"],
+    actions: ["document", "pages", "page_widgets", "style_rules", "column_formula", "column_formulas", "column_dependencies", "column_dependency_set", "reference_relation", "summary_group", "choice_options", "format_options", "appearance_options", "presentation_options", "field_presentation_source", "access_rules"],
     request: [
       "document/pages: {action,documentId}; page_widgets: {action,documentId,pageId:positiveInteger}",
       "style_rules: {action,documentId,tableId,columnId?,widgetId?,includeDependencies?,recordIds?}; columnId alone selects common column rules, omit both IDs for raw-row styles, widgetId with columnId selects field-local rules and inherited source. Ordered projections, including protected entries; optional advisory lexical dependencies and native calculation classifications for 1..8 record IDs, not rendering; no private refs.",
@@ -200,6 +200,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
       "field_presentation_source: {action,documentId,tableId,columnId,widgetId}; observe persisted owner, bounded transition support and common rule count when verified, no raw options.",
       "appearance_options: {action,documentId,tableId,columnId,widgetId?}; persisted base cell/header appearance, wrap and alignment, not computed CSS or conditional override.",
       "format_options: {action,documentId,tableId,columnId,widgetId?}; Owner-gated persisted numeric/date/time format and common/local source, not rendered value.",
+      "presentation_options: {action,documentId,tableId,columnId,widgetId?}; the same choiceOptions, formatOptions and appearanceOptions projections from one authorized native acquisition. Independent domain status, widget source when selected; unresolved source returns only source:unknown,status:incomplete with target IDs. No raw options, defaults, rendering or atomic snapshot claim.",
       "access_rules: {action,documentId,schemaImpact?:{kind:'table',tableId}|{kind:'column',tableId,columnId},policyCoverage?:{target:{kind:'table',tableId}|{kind:'column',tableId,columnId},operation:'read'|'create'|'update'|'delete'}}"
     ],
     constraints: [

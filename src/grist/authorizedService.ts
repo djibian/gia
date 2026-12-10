@@ -3567,7 +3567,7 @@ export class AuthorizedGristService {
   }
 
   private async inspectPresentation(
-    operation:"inspect_choice_options"|"inspect_format_options"|"inspect_appearance_options",documentIdOrUrl:string,tableId:string,columnId:string,
+    operation:"inspect_choice_options"|"inspect_format_options"|"inspect_appearance_options"|"inspect_presentation_options",documentIdOrUrl:string,tableId:string,columnId:string,
     inspect:(response:unknown,columnId:string,limit:number)=>object,widgetId?:number
   ):Promise<unknown> {
     return this.execute(operation, documentIdOrUrl, undefined, async id => {
@@ -3593,6 +3593,16 @@ export class AuthorizedGristService {
 
   async inspectAppearanceOptions(documentIdOrUrl:string,tableId:string,columnId:string,widgetId?:number):Promise<unknown> {
     return this.inspectPresentation("inspect_appearance_options",documentIdOrUrl,tableId,columnId,inspectAppearanceColumn,widgetId);
+  }
+
+  /** The three independent projections share the same resolved native owner. */
+  async inspectPresentationOptions(documentIdOrUrl:string,tableId:string,columnId:string,widgetId?:number):Promise<unknown> {
+    return this.inspectPresentation("inspect_presentation_options",documentIdOrUrl,tableId,columnId,
+      (response,column,limit)=>({
+        choiceOptions:inspectChoiceColumn(response,column,limit),
+        formatOptions:inspectFormatColumn(response,column,limit),
+        appearanceOptions:inspectAppearanceColumn(response,column,limit)
+      }),widgetId);
   }
 
   /** Shared exact pre/post-read boundary for common and local presentation intentions. */

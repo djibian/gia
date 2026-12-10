@@ -963,6 +963,11 @@ export function registerLeanTools(
           widgetId:positiveIdSchema
         }).strict(),
         z.object({
+          action:z.literal("presentation_options"),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
+          widgetId:positiveIdSchema.optional()
+        }).strict(),
+        z.object({
           action:z.literal("appearance_options"),
           documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
           widgetId:positiveIdSchema.optional()
@@ -1055,6 +1060,8 @@ export function registerLeanTools(
             );
           case "field_presentation_source":
             return textResult(await grist.inspectFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId));
+          case "presentation_options":
+            return textResult(await grist.inspectPresentationOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "appearance_options":
             return textResult(await grist.inspectAppearanceOptions(input.documentId,input.tableId,input.columnId,input.widgetId));
           case "format_options":

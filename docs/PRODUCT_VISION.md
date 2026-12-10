@@ -80,6 +80,8 @@ transitions also expose their same authorized native preflight without writes,
 returning only public target, requested owner and pending change.
 Base cell/header appearance uses the same differential common/local
 presentation machinery, independently of scalar formats and conditional rules.
+The three presentation inspections can share one authorized acquisition and
+owner resolution, retaining their independent domain projections and status.
 All six shared differential common/local presentation operations can preview
 their actual plan without native writes, returning public target and pending
 change status only; no rendering, acceptance or reservation is inferred.
