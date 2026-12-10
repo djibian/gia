@@ -1777,3 +1777,17 @@ test("dropdown condition previews are literal and preserve legacy dispatch",asyn
     {...input,columnId:"gristHelper_Private",preview:true},{...input,condition:"True",preview:true}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("combined presentation inspection selects only one stable public owner",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({inspectPresentationOptions:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"presentation_options",documentId:"doc",tableId:"Stages",columnId:"Status"};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,widgetId:7}));
+  assert.deepEqual(calls,[["doc","Stages","Status",undefined],["doc","Stages","Status",7]]);
+  for(const bad of [{...input,widgetId:0},{...input,columnId:"gristHelper_Private"},
+    {...input,raw:true},{...input,columnIds:["Status"]}])
+    assert.equal(schema.safeParse(bad).success,false);
+});
