@@ -1732,3 +1732,23 @@ test("ACL mutation previews preserve legacy dispatch and accept only literal tru
     assert.equal(schema.safeParse({...input,preview:true,aclFormula:"True"}).success,false);
   }
 });
+
+test("dropdown condition previews are literal and preserve legacy dispatch",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updateDropdownCondition:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const condition={kind:"choice_field_equals_literal",choiceColumnId:"Status",value:"actif"};
+  const input={action:"update_dropdown_condition",documentId:"doc",tableId:"Placements",columnId:"ActiveMentor",condition};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  await registration.callback(schema.parse({...input,condition:null,preview:true}));
+  assert.deepEqual(calls,[
+    ["doc","Placements","ActiveMentor",condition],
+    ["doc","Placements","ActiveMentor",condition,{preview:true}],
+    ["doc","Placements","ActiveMentor",null,{preview:true}]
+  ]);
+  for(const invalid of [{...input,preview:false},{...input,preview:"true"},{...input,preview:1},
+    {...input,columnId:"gristHelper_Private",preview:true},{...input,condition:"True",preview:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});
