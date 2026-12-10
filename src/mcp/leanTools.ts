@@ -1051,7 +1051,8 @@ export function registerLeanTools(
             ));
           case "column_formulas":
             return textResult(await grist.inspectColumnFormulas(
-              input.documentId, input.tableId, input.columnIds, input.includeDependencies, input.recordIds, input.expectations
+              input.documentId, input.tableId, input.columnIds, input.includeDependencies, input.recordIds,
+              ...(input.expectations===undefined?[]:[input.expectations]) as []|[NonNullable<typeof input.expectations>]
             ));
           case "style_rules":
             return textResult(await grist.inspectStyleRules(
