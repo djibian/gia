@@ -227,6 +227,11 @@ effective row ACL enforcement, and this operation never publishes a Form.
 Both ACL inspection and mutation require fresh native document metadata proving
 `access === "owners"` before ACL metadata is read. Editing additionally requires
 local `doc.schema:write`; native Grist Owner enforcement remains mandatory.
+Ordinary group, user-attribute, targeted rule and column-resource previews
+retain both authority checks and the exact strict planner and applicable
+freshness check. Only document ID and pending change are disclosed; no
+policy values, native refs, write, acceptance or effective enforcement.
+Execution repeats preflight.
 
 Only ordinary stable table/column groups and the contract's typed secret-safe
 conditions/permission subset are writable. Explicit `record: "newRec"` is
