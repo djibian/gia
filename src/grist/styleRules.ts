@@ -122,7 +122,7 @@ const ROW_HELPER = /^gristHelper_RowConditionalRule\d*$/;
 function resolveStyleOwners(
   tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
   fieldResponse: unknown, tableId: string, columnId: string | undefined,
-  widgetId: number | undefined, limit: number
+  widgetId: number | undefined, limit: number, ordinaryOnly=false
 ): { owner: StyleOwner; column?: StyleOwner; section?: ReturnType<typeof nativeRows>[number]; tables: ReturnType<typeof nativeRows> } {
   if (!IDENTIFIER.test(tableId) || (columnId !== undefined &&
       (!IDENTIFIER.test(columnId) || columnId.startsWith("gristHelper_")))) {
@@ -136,6 +136,8 @@ function resolveStyleOwners(
   const matches = tables.filter(row => row.fields.tableId === tableId);
   if (matches.length !== 1) throw new Error("Style table identity missing or ambiguous.");
   const table = matches[0]!;
+  if(ordinaryOnly&&table.fields.summarySourceTable!==0)
+    throw new Error("Style owner set requires a verified ordinary table.");
   const columns = nativeRows(columnResponse, "Column", limit);
   const makeOwner = (row: typeof table, optionsKey: StyleOwner["optionsKey"], helperName: RegExp): StyleOwner =>
     ({ref: row.id, fields: row.fields, optionsKey, helperName, columns, tableRef: table.id});
@@ -589,10 +591,10 @@ export function visitRawRowStyleFormulas(nativeTables:unknown,nativeColumns:unkn
 export function inspectNativeStyleRules(
   tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
   fieldResponse: unknown, tableId: string, columnId: string | undefined,
-  widgetId: number | undefined, limit: number, includeDependencies = false
+  widgetId: number | undefined, limit: number, includeDependencies = false, ordinaryOnly=false
 ) {
   const {owner, column, tables} = resolveStyleOwners(tableResponse, columnResponse,
-    sectionResponse, fieldResponse, tableId, columnId, widgetId, limit);
+    sectionResponse, fieldResponse, tableId, columnId, widgetId, limit, ordinaryOnly);
   const inspector = new FormulaInspector();
   // Only public stable schema identities enter the advisory lexical inspector.
   const schema = includeDependencies ? tables.flatMap(table => {
