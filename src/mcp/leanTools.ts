@@ -1498,7 +1498,7 @@ export function registerLeanTools(
         z.object({
             action:z.literal("set_field_presentation_source"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
-            widgetId:positiveIdSchema,
+            widgetId:positiveIdSchema,preview:z.literal(true).optional(),
             change:z.discriminatedUnion("source",[
               z.object({source:z.literal("field"),confirmExcludeInheritedRules:z.literal(true).optional()}).strict(),
               z.object({source:z.literal("column"),confirmDiscardLocal:z.literal(true)}).strict()
@@ -1885,7 +1885,8 @@ export function registerLeanTools(
               input.documentId,input.tableId,input.replacements,
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "set_field_presentation_source":
-            return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change));
+            return textResult(await grist.setFieldPresentationSource(input.documentId,input.tableId,input.columnId,input.widgetId,input.change,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "patch_appearance_options":
             return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));

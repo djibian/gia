@@ -3669,7 +3669,7 @@ export class AuthorizedGristService {
   }
 
   async setFieldPresentationSource(documentIdOrUrl:string,tableId:string,columnId:string,widgetId:number,
-    change:FieldPresentationChange):Promise<unknown> {
+    change:FieldPresentationChange, options:{preview?:boolean}={}):Promise<unknown> {
     return this.execute("set_field_presentation_source",documentIdOrUrl,1,async id=>{
       assertPublicTableId(tableId);
       if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw new Error("Provide a public presentation column ID.");
@@ -3680,8 +3680,10 @@ export class AuthorizedGristService {
       const before=await read(),plan=planFieldOwnership(before,change);
       const result={documentId:id,tableId,columnId,widgetId,source:change.source,
         changed:plan.changed,persistedOptionsVerified:true,nativeRenderingQualified:false};
+      if(plan.changed&&!isDeepStrictEqual(before,await read()))throw new Error("Native field ownership changed before update; reconcile first.");
+      if(options.preview===true)return {documentId:id,tableId,columnId,widgetId,
+        source:change.source,preview:true,pendingChange:plan.changed};
       if(!plan.changed)return result;
-      if(!isDeepStrictEqual(before,await read()))throw new Error("Native field ownership changed before update; reconcile first.");
       let acknowledged = false;
       try {
         await this.uiActions.updateFormFieldOptions(id,before.fieldRef,plan.widgetOptions);
