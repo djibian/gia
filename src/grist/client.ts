@@ -1,5 +1,5 @@
 import { readOwnerFormShareKey } from "./formShareLookup.js";
-import { seedKeyColumns, type SeedKey } from "./recordEnsure.js";
+import { seedKeyColumns, nativeLookupValue, type SeedKey } from "./recordEnsure.js";
 
 export interface NewGristRecord {
   fields: Record<string, unknown>;
@@ -407,7 +407,7 @@ export class GristClient {
     const documentId=this.normalizeDocumentId(documentIdOrUrl);
     const keyColumns=seedKeyColumns(keyColumnId);
     const entries=records.map(({fields})=>({
-      require:Object.fromEntries(keyColumns.map(id=>[id,fields[id]])),
+      require:Object.fromEntries(keyColumns.map(id=>[id,nativeLookupValue(fields[id])])),
       fields:Object.fromEntries(Object.entries(fields).filter(([id])=>!keyColumns.includes(id)))
     }));
     return this.request(

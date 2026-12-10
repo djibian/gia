@@ -337,6 +337,12 @@ test("fixed create-only PUT never exposes a generic upsert request",async()=>{
       {require:{Name:"a|b",GroupCode:"c"},fields:{Qty:1}},
       {require:{Name:"a",GroupCode:"b|c"},fields:{Qty:2}}
     ]});
+    await client().createMissingKeyedRecords("doc","Items",["Name","Target"],[
+      {fields:{Name:"A",Target:["R","Targets",7],Qty:1}}
+    ]);
+    assert.deepEqual(JSON.parse(String(mock.requests[2]!.init.body)),{records:[
+      {require:{Name:"A",Target:7},fields:{Qty:1}}
+    ]});
   }finally{mock.restore();}
 });
 

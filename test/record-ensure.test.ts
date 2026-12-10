@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords
+  acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueKeyRecord, readUniqueTextKeyRecords
 } from "../src/grist/recordEnsure.js";
 
 const columns = [
@@ -27,15 +27,15 @@ test("native Text key schema binds the complete visible table, writable columns 
 });
 
 test("unique native row replay is a no-op only when every submitted field matches", () => {
-  assert.equal(readUniqueTextKeyRecord({records:[]},fields),undefined);
-  assert.equal(readUniqueTextKeyRecord({records:[{id:42,fields}]},fields),42);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:42,fields:{Name:fields.Name,Qty:8}}]},fields),/conflicts/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[
+  assert.equal(readUniqueKeyRecord({records:[]},fields),undefined);
+  assert.equal(readUniqueKeyRecord({records:[{id:42,fields}]},fields),42);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:42,fields:{Name:fields.Name,Qty:8}}]},fields),/conflicts/);
+  assert.throws(() => readUniqueKeyRecord({records:[
     {id:42,fields},{id:43,fields}
   ]},fields),/duplicate/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:0,fields}]},fields),/identity/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:42,fields:{Name:fields.Name}}]},fields),/conflicts/);
-  assert.throws(() => readUniqueTextKeyRecord({records:null},fields),/missing/);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:0,fields}]},fields),/identity/);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:42,fields:{Name:fields.Name}}]},fields),/conflicts/);
+  assert.throws(() => readUniqueKeyRecord({records:null},fields),/missing/);
 });
 
 test("bounded native batch maps distinct Text keys and rejects conflicts and truncation", () => {
@@ -112,4 +112,28 @@ test("composite key qualification preserves exact tuple identity without delimit
   assert.equal(useNativeCreateOnly(ordinary,key,[{fields:{Name:"a",GroupCode:"b",Qty:2147483648}}],2),false);
   assert.equal(useNativeCreateOnly(ordinary,key,rows,1),false);
   assert.throws(()=>readKeyedRecordSchema({tables:[ordinary]},"Items",["Name","Qty"],rows),/Text/);
+});
+
+test("composite Ref keys bind stable native destination identity without admitting Ref payloads",()=>{
+  const target={id:"Targets",fields:{tableRef:9,summarySourceTable:0,onDemand:false},columns:[]};
+  const source={...table,fields:{tableRef:4,summarySourceTable:0,onDemand:false},columns:[
+    ...columns.map(c=>({...c,fields:{...c.fields,formula:""}})),
+    {id:"Target",fields:{colRef:14,type:"Ref:Targets",isFormula:false,formula:"",reverseCol:0}}]};
+  const rows=[{fields:{Name:"A",Target:["R","Targets",1],Qty:2}},
+    {fields:{Name:"A",Target:["R","Targets",2],Qty:2}}],key=["Name","Target"];
+  assert.equal(useNativeCreateOnly(source,key,rows,2),true);
+  assert.deepEqual(readKeyedRecordSchema({tables:[source,target]},"Items",key,rows),
+    {...source,keyTargets:[{columnId:"Target",tableRef:9}]});
+  assert.notDeepEqual(readKeyedRecordSchema({tables:[source,{...target,fields:{...target.fields,tableRef:10}}]},"Items",key,rows),
+    readKeyedRecordSchema({tables:[source,target]},"Items",key,rows));
+  for(const bad of [1,["R","Other",1],["R","Targets",0],["R","Targets",2147483648],["r","Targets",[1]]]){
+    const invalid=[{fields:{Name:"A",Target:bad,Qty:2}}];
+    assert.equal(useNativeCreateOnly(source,key,invalid,2),false);
+    assert.throws(()=>readKeyedRecordSchema({tables:[source,target]},"Items",key,invalid));
+  }
+  assert.equal(useNativeCreateOnly(source,"Name",rows,2),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[source]},"Items",key,rows),/destination/);
+  const paired={...source,columns:source.columns.map(c=>c.id==="Target"?{...c,fields:{...c.fields,reverseCol:11}}:c)};
+  assert.equal(useNativeCreateOnly(paired,key,rows,2),false);
+  assert.throws(()=>readKeyedRecordSchema({tables:[paired,target]},"Items",key,rows),/unpaired/);
 });

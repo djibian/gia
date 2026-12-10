@@ -1237,6 +1237,34 @@ async function run(): Promise<void> {
           }
           assert(isDeepStrictEqual(await typedRead(),baseline)&&isDeepStrictEqual(await schemas(),schema)&&
             isDeepStrictEqual(await targetRows(),targets),"native_ref_mcp_preservation");
+          const composite={action:"ensure_records",documentId,tableId:linkTable,keyColumnIds:["Left","Right","Code"],records:[
+            {fields:{Left:typedRef(leftTable,1),Right:typedRef(rightTable,3),Code:"mcp",Qty:31}},
+            {fields:{Left:typedRef(leftTable,3),Right:typedRef(rightTable,1),Code:"mcp",Qty:32}}
+          ]};
+          if(qualifiedLookup){
+            const created=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",composite),"native_ref_seed_mcp");
+            const after=await typedRead();
+            assert(created.changed===true&&created.persistedRecordsVerified===true&&
+              isDeepStrictEqual(created.createdIndices,[0,1])&&after.length===baseline.length+2&&
+              baseline.every(row=>after.some(candidate=>isDeepStrictEqual(row,candidate)))&&
+              composite.records.every((record,index)=>after.some(row=>row.id===(created.recordIds as number[])[index]&&
+                Object.entries(record.fields).every(([key,value])=>isDeepStrictEqual(row.fields[key],value)))),"native_ref_seed_mcp_verified");
+            const repeat=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",composite),"native_ref_seed_mcp_repeat");
+            assert(repeat.changed===false&&isDeepStrictEqual(repeat.recordIds,created.recordIds),"native_ref_seed_mcp_repeat");
+            for(const bad of [typedRef(rightTable,1),typedRef(leftTable,0),typedRef(leftTable,2147483648),1]){
+              await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
+                {...composite.records[0],fields:{...composite.records[0]!.fields,Left:bad}},composite.records[1]]});
+            }
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...composite,records:[
+              {...composite.records[0],fields:{...composite.records[0]!.fields,Qty:99}},composite.records[1]]});
+            assert(isDeepStrictEqual(await typedRead(),after),"native_ref_seed_mcp_refusal_preservation");
+            await apply([["BulkRemoveRecord",linkTable,created.recordIds]]);
+          }else{
+            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_add_records",composite),"native_ref_seed_mcp_unqualified");
+            assert(unavailable.error==="Native lookup is not qualified for this deployment.","native_ref_seed_mcp_unqualified_reason");
+          }
+          assert(isDeepStrictEqual(await typedRead(),baseline)&&isDeepStrictEqual(await schemas(),schema)&&
+            isDeepStrictEqual(await targetRows(),targets),"native_ref_seed_mcp_preservation");
           const [lResult,rResult]=await Promise.all([
             refPut([refSeed(3,1,"race",10),refSeed(3,3,"race",11)]),
             refPut([refSeed(3,3,"race",21),refSeed(1,3,"race",22)])
