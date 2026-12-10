@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { BASE_GRIST_CAPABILITIES, GRIST_CAPABILITIES } from "../src/auth/principal.js";
-import { LEAN_TOOL_REGISTRY, leanToolHelp } from "../src/mcp/leanRegistry.js";
-import type { LeanToolLimits } from "../src/mcp/leanTools.js";
+import { LEAN_TOOL_REGISTRY, leanToolHelp, type LeanToolSettings } from "../src/mcp/leanRegistry.js";
 import { actionScopeRequirementsForTool, oauthSecuritySchemesForTool } from "../src/mcp/oauthToolSecurity.js";
 import { VERSION } from "../src/version.js";
 import { jsonObject, makeReadinessRequest, matchReadinessSchemas, READINESS_PROTOCOL_VERSION } from "./mcp-readiness-schema.js";
@@ -173,12 +172,16 @@ function parseSelectedHelp(result: JsonObject | undefined): JsonObject | undefin
   }
 }
 
-function configuredToolLimits(raw: unknown): LeanToolLimits | undefined {
-  const { maxReadRecords, maxWriteRecords, maxSchemaItems } = jsonObject(raw) ?? {};
+function configuredToolSettings(help: JsonObject | undefined): LeanToolSettings | undefined {
+  const { maxReadRecords, maxWriteRecords, maxSchemaItems, writeBatchRecords } = jsonObject(help?.configuredLimits) ?? {};
+  const status = jsonObject(help?.deploymentQualification)?.nativeLookupWrites;
   const valid = (value: unknown): value is number =>
     typeof value === "number" && Number.isInteger(value) && value >= 0;
-  if (valid(maxReadRecords) && valid(maxWriteRecords) && valid(maxSchemaItems)) {
-    return { maxReadRecords, maxWriteRecords, maxSchemaItems };
+  if (valid(maxReadRecords) && valid(maxWriteRecords) && valid(maxSchemaItems) &&
+      valid(writeBatchRecords) && writeBatchRecords > 0 &&
+      (status === "disabled" || status === "operator_attested")) {
+    return { maxReadRecords, maxWriteRecords, maxSchemaItems, writeBatchRecords,
+      nativeLookupQualified: status === "operator_attested" };
   }
   return undefined;
 }
@@ -215,7 +218,7 @@ async function qualifyAuthenticated(resourceUri: string, bearer: string): Promis
     ...endpoint, method: "tools/call", toolName: "grist_help",
     params: { name: "grist_help", arguments: { tools: SELECTED_GUIDES } }
   })));
-  const limits = configuredToolLimits(help?.configuredLimits);
+  const limits = configuredToolSettings(help);
   const helpMatches = limits !== undefined && isDeepStrictEqual(help, leanToolHelp(SELECTED_GUIDES, limits));
   const schemaMatches = limits !== undefined && security.exactLeanToolSet && await matchReadinessSchemas(tools, limits);
   printPass("Authenticated tools/list is complete, private and unpaginated", toolsList !== undefined);

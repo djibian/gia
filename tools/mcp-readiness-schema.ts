@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { AuthorizedGristService } from "../src/grist/authorizedService.js";
-import { LEAN_TOOL_REGISTRY } from "../src/mcp/leanRegistry.js";
-import { registerLeanTools, type LeanToolLimits } from "../src/mcp/leanTools.js";
+import { LEAN_TOOL_REGISTRY, type LeanToolSettings } from "../src/mcp/leanRegistry.js";
+import { registerLeanTools } from "../src/mcp/leanTools.js";
 import { VERSION } from "../src/version.js";
 
 export const READINESS_PROTOCOL_VERSION = "2026-07-28";
@@ -43,7 +43,7 @@ export function makeReadinessRequest(options: {
   });
 }
 
-export async function referenceReadinessTools(limits: LeanToolLimits): Promise<JsonObject[]> {
+export async function referenceReadinessTools(limits: LeanToolSettings): Promise<JsonObject[]> {
   // Serialize with the same SDK as the server without a Grist client, socket or credentials.
   const handler = createMcpHandler(() => {
     const server = new McpServer({ name: "gia", version: VERSION });
@@ -59,7 +59,7 @@ export async function referenceReadinessTools(limits: LeanToolLimits): Promise<J
   return tools as JsonObject[];
 }
 
-export async function matchReadinessSchemas(tools: readonly unknown[], limits: LeanToolLimits): Promise<boolean> {
+export async function matchReadinessSchemas(tools: readonly unknown[], limits: LeanToolSettings): Promise<boolean> {
   const byName = new Map<unknown, JsonObject>();
   for (const value of tools) {
     const tool = jsonObject(value);

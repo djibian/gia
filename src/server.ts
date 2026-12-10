@@ -114,7 +114,9 @@ function buildServer(grist: AuthorizedGristService): McpServer {
   registerLeanTools(server, grist, {
     maxReadRecords: config.maxReadRecords,
     maxWriteRecords: config.maxWriteRecords,
-    maxSchemaItems: config.maxSchemaItems
+    maxSchemaItems: config.maxSchemaItems,
+    writeBatchRecords: config.writeBatchRecords,
+    nativeLookupQualified: config.nativeLookupQualified
   });
   return server;
 }

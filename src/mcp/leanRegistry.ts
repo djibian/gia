@@ -1,3 +1,4 @@
+import type { Config } from "../config.js";
 import type { GristCapability } from "../auth/principal.js";
 import { ACCESS_RULE_USER_PROPERTIES, ACCESS_USER_ATTRIBUTE_PROPERTIES } from "../grist/accessRules.js";
 import { NATIVE_WIDGET_TYPES } from "../grist/uiActionsAdapter.js";
@@ -253,7 +254,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
   grist_add_records: {
     actions: ["ensure_record", "ensure_records"],
     request: ["create (existing): {documentId,tableId,records:[{fields:{[columnId]:value}}, ...]}; ensure_record: {action,documentId,tableId,keyColumnId OR keyColumnIds:[2–4 public Text or ordinary Ref column IDs],record:{fields:{[columnId]:value}}}; ensure_records: {action,documentId,tableId,keyColumnId OR keyColumnIds:[2–4 public Text or ordinary Ref column IDs],records:[2–16 keyed records]}"],
-    constraints: ["ensure_records reconciles one homogeneous Owner-visible batch by 2–16 unique non-formula Text keys; complete multi-key native read rejects conflicts/duplicates/truncation before writing, one bounded create for missing rows, ordered acknowledged native ID/readback correlation; uncertain-dispatch matching rows are recoveryObservations, not confirmedEffects; definite refusal and unattempted suffix stay distinct.", "ensure_record requires native Owner, a Text key included in record.fields and complete unique filtered readback; identical repeat is a no-op, conflicts/duplicates refuse creation, uncertain native writes need reconciliation. Both keyed actions bind no-op, dispatch, readback and recovery to unchanged stable visible table/column identity. Qualified ordinary homogeneous one-batch plain scalar seeds in verified unrestricted bootstrap documents use fixed native create-only Text matching; skipped slots never count as creation and need exact readback. Single-key nonqualified seeds retain legacy POST semantics. Native create-only requires an operator-attested qualified Grist lookup release; unknown/unqualified deployments retain only legacy single-key semantics. Composite keys require 2–4 distinct nonreserved public stored Text or ordinary unpaired Ref columns, exact nonblank strings up to 128 characters or typed R values with stable visible destination and positive signed 32-bit ID, distinct tuples, homogeneous qualified scalar non-key fields, ordinary unlocked table and verified unrestricted policy before and after read/write; Ref components translate only at native filter/PUT, not by label; no target existence claim; one exact limit-two native typed read per tuple (never a Cartesian IN superset), one bounded native create-only PUT, no fallback. No native unique index or CAS is claimed.", "Batch bound is deployment-configured; confirmed/uncertain partial writes must never be blindly replayed."],
+    constraints: ["ensure_records reconciles one homogeneous Owner-visible batch of 2–16 unique keys (single stored Text column or explicit composite tuple); complete bounded native reads reject conflicts/duplicates/truncation before writing, one bounded create for missing rows, ordered acknowledged native ID/readback correlation; uncertain-dispatch matching rows are recoveryObservations, not confirmedEffects; definite refusal and unattempted suffix stay distinct.", "ensure_record requires native Owner, explicit key fields included in record.fields and complete unique filtered readback; identical repeat is a no-op, conflicts/duplicates refuse creation, uncertain native writes need reconciliation. Both keyed actions bind no-op, dispatch, readback and recovery to unchanged stable visible table/column identity. Qualified ordinary homogeneous one-batch plain scalar seeds in verified unrestricted bootstrap documents use fixed native create-only Text matching; skipped slots never count as creation and need exact readback. Single-key nonqualified seeds retain legacy POST semantics. Native create-only requires an operator-attested qualified Grist lookup release; unknown/unqualified deployments retain only legacy single-key semantics. Composite keys require 2–4 distinct nonreserved public stored Text or ordinary unpaired Ref columns, exact nonblank strings up to 128 characters or typed R values with stable visible destination and positive signed 32-bit ID, distinct tuples, homogeneous qualified scalar non-key fields, ordinary unlocked table and verified unrestricted policy before and after read/write; Ref components translate only at native filter/PUT, not by label; no target existence claim; one exact limit-two native typed read per tuple (never a Cartesian IN superset), one bounded native create-only PUT, no fallback. No native unique index or CAS is claimed.", "Batch bound is deployment-configured; confirmed/uncertain partial writes must never be blindly replayed."],
     examples: [{ purpose: "Create one synthetic record", arguments: {
       documentId: "synthetic-doc", tableId: "Items", records: [{ fields: { Name: "Example" } }]
     } }]
@@ -465,7 +466,7 @@ const TOOL_GUIDES: Record<string, ToolGuide> = {
   },
   grist_help: {
     request: ["{tools?:string[0..10],action?:string|null} — omit/empty for compact index; supply tool names for detailed current operations. With exactly one tool, supply an exact action name, or null for its actionless request branch, to obtain that branch's input JSON Schema."],
-    constraints: ["Unknown tools/actions fail explicitly. Action schema is a projection of the registered validator; semantic refinements and authorization still require the validator, full tool guide and service checks."],
+    constraints: ["Unknown tools/actions fail explicitly. Selected tool guides report non-secret configured limits and native lookup write attestation status; action schema is a projection of the registered validator. Semantic refinements and authorization still require the validator, full tool guide and service checks."],
     examples: [{ purpose: "Ask for two selected tool guides", arguments: {
       tools: ["grist_inspect", "grist_change_structure"]
     } }]
@@ -486,9 +487,13 @@ export function leanActionHelp(name: string, action: string | null, inputSchema:
   };
 }
 
+/** Only these non-secret deployment settings belong in model-facing help. */
+export type LeanToolSettings = Pick<Config,
+  "maxReadRecords" | "maxWriteRecords" | "maxSchemaItems" | "writeBatchRecords" | "nativeLookupQualified">;
+
 export function leanToolHelp(
   names?: readonly string[],
-  configuredLimits?: { maxReadRecords: number; maxWriteRecords: number; maxSchemaItems: number }
+  settings?: LeanToolSettings
 ) {
   const tools = !names || names.length === 0
     ? [...LEAN_TOOL_REGISTRY]
@@ -497,9 +502,18 @@ export function leanToolHelp(
   return {
     contractVersion: MCP_CONTRACT_VERSION,
     tools: selected ? tools.map((tool) => ({ ...tool, guide: TOOL_GUIDES[tool.name] })) : tools,
-    ...(selected && configuredLimits ? {
-      configuredLimits,
-      configuredLimitsNote: "Zero disables the corresponding deployment cap. Fixed operation bounds still apply."
+    ...(selected && settings ? {
+      configuredLimits: {
+        maxReadRecords: settings.maxReadRecords,
+        maxWriteRecords: settings.maxWriteRecords,
+        maxSchemaItems: settings.maxSchemaItems,
+        writeBatchRecords: settings.writeBatchRecords
+      },
+      configuredLimitsNote: "Zero disables the corresponding read/write/schema cap; writeBatchRecords is always positive. Fixed operation bounds still apply.",
+      deploymentQualification: {
+        nativeLookupWrites: settings.nativeLookupQualified ? "operator_attested" : "disabled",
+        note: "Deployment configuration only, not remote version proof, document authorization or a guarantee that a specific request is eligible."
+      }
     } : {}),
     concepts: [
       "discover",

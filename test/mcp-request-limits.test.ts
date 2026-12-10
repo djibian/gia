@@ -60,7 +60,9 @@ async function fixture(): Promise<{
     registerLeanTools(server, grist, {
       maxReadRecords: 5000,
       maxWriteRecords: 500,
-      maxSchemaItems: 100
+      maxSchemaItems: 100,
+      writeBatchRecords: 200,
+      nativeLookupQualified:false
     });
     return server;
   });

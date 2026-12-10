@@ -51,7 +51,7 @@ test("registered mutation schemas reject unsupported wrapper keys before dispatc
 
 function capture(grist: any = {}, limits = {
   maxReadRecords: 200, maxWriteRecords: 50, maxSchemaItems: 100
-}): Registration[] {
+}, deployment={writeBatchRecords:25,nativeLookupQualified:false}): Registration[] {
   const registrations: Registration[] = [];
   const server = {
     registerTool: (
@@ -64,7 +64,7 @@ function capture(grist: any = {}, limits = {
     }
   } as unknown as McpServer;
 
-  registerLeanTools(server, grist, limits);
+  registerLeanTools(server, grist, {...limits,...deployment});
   return registrations;
 }
 
@@ -427,12 +427,14 @@ test("selected help exposes usable current guides and real-schema-valid syntheti
   assert.equal(index.tools.length, 10);
   assert(index.tools.every((entry: any) => entry.guide === undefined));
   assert.equal(index.configuredLimits, undefined);
+  assert.equal(index.deploymentQualification, undefined);
 
   const payload = JSON.parse((await help.callback({ tools: registrations.map((entry) => entry.name) }))
     .content[0].text);
   assert.deepEqual(payload.configuredLimits, {
-    maxReadRecords: 200, maxWriteRecords: 50, maxSchemaItems: 100
+    maxReadRecords: 200, maxWriteRecords: 50, maxSchemaItems: 100, writeBatchRecords:25
   });
+  assert.equal(payload.deploymentQualification.nativeLookupWrites,"disabled");
   assert.equal(payload.tools.length, 10);
   const minimumLimits = capture({}, { maxReadRecords: 1, maxWriteRecords: 1, maxSchemaItems: 1 });
   for (const entry of payload.tools) {
@@ -1456,4 +1458,24 @@ test("keyed actions accept exactly one explicit bounded key selector",async()=>{
     records:[request.record,{fields:{Name:"A",GroupCode:"Y"}}]};
   await tool.callback(schema.parse(batch));
   assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records]);
+});
+
+test("selected help exposes only explicit deployment constraints without reading Grist",async()=>{
+  for(const nativeLookupQualified of [false,true]){
+    const settings={writeBatchRecords:3,nativeLookupQualified,secret:"private-sentinel"};
+    const registrations=capture(new Proxy({}, {get:()=>{throw Error("Help must not access Grist");}}),
+      {maxReadRecords:0,maxWriteRecords:0,maxSchemaItems:1},settings);
+    const help=registrations.find(entry=>entry.name==="grist_help")!;
+    const selected=JSON.parse((await help.callback({tools:["grist_add_records","grist_change_records"]})).content[0].text);
+    assert.deepEqual(selected.configuredLimits,{maxReadRecords:0,maxWriteRecords:0,maxSchemaItems:1,writeBatchRecords:3});
+    assert.equal(selected.deploymentQualification.nativeLookupWrites,nativeLookupQualified?"operator_attested":"disabled");
+    assert.match(selected.deploymentQualification.note,/not remote version proof/);
+    assert.doesNotMatch(JSON.stringify(selected),/private-sentinel/);
+    const index=JSON.parse((await help.callback({})).content[0].text);
+    assert.equal(index.deploymentQualification,undefined);
+    assert.equal(index.configuredLimits,undefined);
+    const action=JSON.parse((await help.callback({tools:["grist_change_records"],action:"reconcile_record"})).content[0].text);
+    assert.equal(action.deploymentQualification,undefined);
+    assert.deepEqual(action.semanticGuide,{tools:["grist_change_records"]});
+  }
 });
