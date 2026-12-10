@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Native conditional-style patch previews: reuse the existing authorized
-owner, paired-rule planning, exclusive-helper checks and initial freshness
-boundary without creating helpers or writing metadata. Expose only public
-target and pending-change status on the differential patch action. Retain
-legacy actions, native staged-helper verification, and effect semantics.
-Qualify with disposable native owner/rule witnesses; absorb at convergence.
+No selected unfinished work.
 
 ## Deferred work
 
