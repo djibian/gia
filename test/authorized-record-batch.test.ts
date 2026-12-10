@@ -15,6 +15,7 @@ type RowSeed = { fields: { Name: string; Qty: number; GroupCode?:string } };
 function harness(options: {
   initial?: Row[];
   composite?:boolean;
+  nativeLookupQualified?:boolean;
   createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift"|"hiddenSkip";
   policy?: "restricted"|"drift"|"recoveryDrift";
   ownerDenied?: boolean;
@@ -44,6 +45,7 @@ function harness(options: {
     ...(options.composite?[{id:"GroupCode",fields:{colRef:14,type:"Text",isFormula:false,formula:""}}]:[])
   ];
   const service = {
+    nativeLookupQualified:options.nativeLookupQualified??true,
     maxReadRecords: options.maxReadRecords ?? 100,
     writeBatchRecords:16,
     hasUnrestrictedBootstrapPolicy:async()=>{
@@ -104,7 +106,7 @@ function harness(options: {
       return {recordIds,addRecordIds:recordIds.flat(),updateRecordIds:[]};
     },
     createRecords: async (_id: string, _table: string, records: RowSeed[]) => {
-      assert.ok(!options.createOnly||options.policy==="restricted","unexpected legacy dispatch");
+      assert.ok(!options.createOnly||options.policy==="restricted"||options.nativeLookupQualified===false,"unexpected legacy dispatch");
       if (options.firstFailure) {
         // A concurrent writer creates matching rows; the attempted operation
         // does not necessarily create any of them.
@@ -553,4 +555,25 @@ test("composite uncertain acknowledgement retains observations without causal at
     assert.deepEqual(body.recoveryObservations,[{requestIndex:0,recordId:100},{requestIndex:1,recordId:101}]);
     return true;
   });
+});
+
+test("unqualified lookup refuses composite seeds before dispatch, including no-op",async()=>{
+  const row={fields:{Name:"A",GroupCode:"X",Qty:1}};
+  for(const initial of [[],[{id:11,fields:row.fields}]]){
+    const h=harness({composite:true,createOnly:"mixed",nativeLookupQualified:false,initial,single:true});
+    await assert.rejects(h.service.ensureRecord("doc","Stages",["Name","GroupCode"],row),/not qualified/);
+    assert.equal(h.state().writes,0);
+  }
+});
+
+test("unqualified native lookup retains documented legacy single-key creation and replay",async()=>{
+  const h=harness({createOnly:"mixed",nativeLookupQualified:false});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[0,1],
+    persistedRecordsVerified:true,changed:true});
+  assert.equal(h.state().policyReads,0);
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages","Name",inputs),{
+    documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[],
+    persistedRecordsVerified:true,changed:false});
+  assert.equal(h.state().writes,1);
 });

@@ -2552,6 +2552,8 @@ export class AuthorizedGristService {
       throw new Error("Keyed batch contains duplicate requested Text keys.");
     }
     return this.execute(operation, documentIdOrUrl, records.length, async id => {
+      if(composite&&!this.inner.nativeLookupQualified)
+        throw Error("Native lookup is not qualified for this deployment.");
       // Without native Owner visibility a filtered lookup could hide duplicate rows.
       await this.inner.assertDocumentOwner(id);
       const limit = single ? 2 : 2 * records.length + 1;
@@ -2609,7 +2611,7 @@ export class AuthorizedGristService {
         changed: createdIndices.length>0
       });
       const seeds=missing.map(item=>item.record);
-      const createOnly=composite||missing.length>0&&useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
+      const createOnly=composite||this.inner.nativeLookupQualified&&missing.length>0&&useNativeCreateOnly(schema,keyColumnId,seeds,this.inner.writeBatchRecords)&&
         await this.inner.hasUnrestrictedBootstrapPolicy(id);
       if ((missing.length > 0 && !isDeepStrictEqual(before, await read())) ||
           !isDeepStrictEqual(schema, await readSchema())) {
@@ -2749,6 +2751,8 @@ export class AuthorizedGristService {
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
     return this.execute(operation,documentIdOrUrl,records.length,async id=>{
+      if(requireNativeMatch&&!this.inner.nativeLookupQualified)
+        throw Error("Native lookup is not qualified for this deployment.");
       await this.inner.assertDocumentOwner(id);
       if(!single&&this.inner.maxWriteRecords>0&&records.length>this.inner.maxWriteRecords)
         throw Error("Record reconciliation exceeds the configured write limit.");

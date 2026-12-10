@@ -256,6 +256,7 @@ function bridgeEnvironment(options: {
     GRIST_MAX_READ_RECORDS: String(COMPAT_TOOL_LIMITS.maxReadRecords),
     GRIST_MAX_WRITE_RECORDS: String(COMPAT_TOOL_LIMITS.maxWriteRecords),
     GRIST_WRITE_BATCH_RECORDS: "25",
+    GRIST_NATIVE_LOOKUP_VERSION: required("GRIST_COMPAT_VERSION"),
     GRIST_MAX_SCHEMA_ITEMS: String(COMPAT_TOOL_LIMITS.maxSchemaItems),
     // Disposable comprehensive native matrix exceeds the default production
     // request/minute ceiling. Dedicated rate limiter tests verify enforcement.
@@ -430,6 +431,9 @@ async function callToolExpectError(
 async function run(): Promise<void> {
   const gristBaseUrl = required("GRIST_COMPAT_BASE_URL").replace(/\/$/, "");
   const version = required("GRIST_COMPAT_VERSION");
+  const lookupRefutations:string[]=[];
+  const qualifiedLookup=["1.7.18","1.7.19","1.7.20"].includes(version);
+  const refutedLookup=["1.7.16","1.7.17"].includes(version);
 
   await waitForUrl(`${gristBaseUrl}/`);
   const apiKey = await createEphemeralApiKey(gristBaseUrl);
@@ -936,6 +940,32 @@ async function run(): Promise<void> {
         const duplicate=ack(await put([seed("duplicate",99)]),1);
         assert(duplicate[0]!.length===0&&isDeepStrictEqual(await read(),duplicatesBefore),
           "native_create_only_duplicate_existing");
+        // The same lookup-index error can refute create-only as well as
+        // no-add. Prime the actual native key, then make its cell erroneous.
+        const cacheBefore=await read();
+        const cachedKey="cache-create-only-refutation";
+        const cached=ack(await put([seed(cachedKey,1)]),1);
+        assert(cached[0]!.length===1,"native_create_only_cache_prime");
+        const cachedId=cached[0]![0]!;
+        await apply([["UpdateRecord",table,cachedId,{Name:["E","ValueError","synthetic key error"]}]]);
+        const typed=async()=>(await gristApi(gristBaseUrl,apiKey,path+"?cellFormat=typed") as MetaRecords).records;
+        const errorRows=await typed(),errorCell=errorRows.find(row=>row.id===cachedId)?.fields.Name;
+        assert(Array.isArray(errorCell)&&errorCell[0]==="E","native_create_only_cache_error_baseline");
+        const cachedResult=ack(await put([seed(cachedKey,2)]),1);
+        const afterCached=await typed();
+        if(refutedLookup){
+          assert(cachedResult[0]!.length===0&&isDeepStrictEqual(afterCached,errorRows),
+            "native_create_only_cached_refutation_changed");
+          console.log("native create-only lookup REFUTED: absent key skipped after cached cell error");
+        }else{
+          assert(cachedResult[0]!.length===1&&afterCached.length===errorRows.length+1&&
+            errorRows.every(row=>afterCached.some(item=>isDeepStrictEqual(row,item)))&&
+            afterCached.some(row=>row.id===cachedResult[0]![0]&&row.fields.Name===cachedKey&&row.fields.Qty===2),
+            "native_create_only_cached_error_match");
+          await apply([["RemoveRecord",table,cachedResult[0]![0]]]);
+        }
+        await apply([["RemoveRecord",table,cachedId]]);
+        assert(isDeepStrictEqual(await read(),cacheBefore),"native_create_only_cache_restore");
         const viewer="compat-create-only-viewer@example.invalid";
         const viewerKey=await createTestApiKey(gristBaseUrl,viewer,"Create-only viewer");
         const access=(role:string|null)=>gristApi(gristBaseUrl,apiKey,root+"/access",{
@@ -1022,23 +1052,29 @@ async function run(): Promise<void> {
             keyColumnIds:["Name","GroupCode"],records:[
               {fields:{Name:"MCP",GroupCode:"X",Qty:40}},{fields:{Name:"MCP",GroupCode:"Y",Qty:41}}
             ]};
-          const compositeCreated=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp");
-          const mcpRows=await tupleRead();
-          assert(compositeCreated.changed===true&&compositeCreated.persistedRecordsVerified===true&&
-            isDeepStrictEqual(compositeCreated.createdIndices,[0,1])&&mcpRows.length===raceRows.length+2&&
-            raceRows.every(row=>mcpRows.some(item=>isDeepStrictEqual(item,row)))&&
-            compositeRequest.records.every((record,index)=>mcpRows.some(row=>
-              row.id===(compositeCreated.recordIds as number[])[index]&&
-              Object.entries(record.fields).every(([key,value])=>row.fields[key]===value))),"native_tuple_mcp_verified");
-          const replayMcp=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp_replay");
-          assert(replayMcp.changed===false&&isDeepStrictEqual(replayMcp.recordIds,compositeCreated.recordIds)&&
-            isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_replay");
-          const one=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{action:"ensure_record",documentId,
-            tableId:tupleTable,keyColumnIds:["Name","GroupCode"],record:compositeRequest.records[0]}),"native_tuple_mcp_single");
-          assert(one.changed===false&&one.recordId===(compositeCreated.recordIds as number[])[0],"native_tuple_mcp_single");
-          await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...compositeRequest,records:[
-            {fields:{Name:"MCP",GroupCode:"X",Qty:999}},{fields:{Name:"MCP",GroupCode:"Z",Qty:42}}]});
-          assert(isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_conflict_preservation");
+          if(qualifiedLookup){
+            const compositeCreated=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp");
+            const mcpRows=await tupleRead();
+            assert(compositeCreated.changed===true&&compositeCreated.persistedRecordsVerified===true&&
+              isDeepStrictEqual(compositeCreated.createdIndices,[0,1])&&mcpRows.length===raceRows.length+2&&
+              raceRows.every(row=>mcpRows.some(item=>isDeepStrictEqual(item,row)))&&
+              compositeRequest.records.every((record,index)=>mcpRows.some(row=>
+                row.id===(compositeCreated.recordIds as number[])[index]&&
+                Object.entries(record.fields).every(([key,value])=>row.fields[key]===value))),"native_tuple_mcp_verified");
+            const replayMcp=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_mcp_replay");
+            assert(replayMcp.changed===false&&isDeepStrictEqual(replayMcp.recordIds,compositeCreated.recordIds)&&
+              isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_replay");
+            const one=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{action:"ensure_record",documentId,
+              tableId:tupleTable,keyColumnIds:["Name","GroupCode"],record:compositeRequest.records[0]}),"native_tuple_mcp_single");
+            assert(one.changed===false&&one.recordId===(compositeCreated.recordIds as number[])[0],"native_tuple_mcp_single");
+            await callToolExpectError(bridgeBaseUrl,"grist_add_records",{...compositeRequest,records:[
+              {fields:{Name:"MCP",GroupCode:"X",Qty:999}},{fields:{Name:"MCP",GroupCode:"Z",Qty:42}}]});
+            assert(isDeepStrictEqual(await tupleRead(),mcpRows),"native_tuple_mcp_conflict_preservation");
+          }else{
+            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_add_records",compositeRequest),"native_tuple_unqualified");
+            assert(unavailable.error==="Native lookup is not qualified for this deployment."&&
+              isDeepStrictEqual(await tupleRead(),raceRows),"native_tuple_unqualified_preservation");
+          }
           await gristApi(gristBaseUrl,apiKey,tuplePath,{method:"POST",body:JSON.stringify({
             records:[{fields:{Name:"A",GroupCode:"X",Qty:88}}]})});
           const duplicates=await exact("A","X"),beforeDuplicate=await tupleRead();
@@ -1073,6 +1109,124 @@ async function run(): Promise<void> {
             "native_tuple_schema_preservation");
           console.log("native composite-key evidence: exact tuple reads, cross-product limit, create-only slots, race, duplicates and viewer refusal PASS");
         }finally{await apply([["RemoveTable",tupleTable]]);}
+        // Native Ref identity uses row IDs, never the displayed label. Two
+        // target tables intentionally share row IDs and labels.
+        const leftTable="Compat_KeyLeft",rightTable="Compat_KeyRight",linkTable="Compat_KeyLinks";
+        const refPath=root+"/tables/"+linkTable+"/records";
+        const typedRead=async(filter?:Record<string,(string|number)[]>,limit?:number)=>
+          (await gristApi(gristBaseUrl,apiKey,refPath+"?cellFormat=typed"+
+            (filter?"&filter="+encodeURIComponent(JSON.stringify(filter)):"")+
+            (limit===undefined?"":"&limit="+limit)) as MetaRecords).records;
+        const refSeed=(left:number,right:number,code:string,qty:number)=>({
+          require:{Left:left,Right:right,Code:code},fields:{Qty:qty}});
+        const refPut=(records:ReturnType<typeof refSeed>[])=>
+          gristApi(gristBaseUrl,apiKey,refPath+"?noupdate=true&onmany=none",
+            {method:"PUT",body:JSON.stringify({records})}) as ReturnType<typeof put>;
+        const typedRef=(target:string,id:number)=>["R",target,id];
+        const exactRef=(left:number,right:number,code:string)=>
+          typedRead({Left:[left],Right:[right],Code:[code]},2);
+        const schemas=async()=>Promise.all([leftTable,rightTable,linkTable].map(tableId=>
+          gristApi(gristBaseUrl,apiKey,root+"/tables/"+tableId+"/columns?hidden=true")));
+        const targetRows=async()=>Promise.all([leftTable,rightTable].map(tableId=>
+          gristApi(gristBaseUrl,apiKey,root+"/tables/"+tableId+"/records?cellFormat=typed")));
+        await apply([["AddTable",leftTable,[{id:"Label",type:"Text"}]],
+          ["AddTable",rightTable,[{id:"Label",type:"Text"}]],
+          ...[leftTable,rightTable].flatMap(tableId=>[1,2,3].map(id=>
+            ["AddRecord",tableId,id,{Label:"same label"}])),
+          ["AddTable",linkTable,[{id:"Left",type:"Ref:"+leftTable},{id:"Right",type:"Ref:"+rightTable},
+            {id:"Code",type:"Text"},{id:"Qty",type:"Int"}]]]);
+        try{
+          const schema=await schemas(),targets=await targetRows();
+          const seedRows=[refSeed(1,1,"A",1),refSeed(2,1,"A",2),refSeed(1,2,"A",3),refSeed(1,1,"a",4)];
+          const slots=ack(await refPut(seedRows),seedRows.length),baseline=await typedRead();
+          assert(baseline.length===seedRows.length&&seedRows.every((seed,index)=>
+            slots[index]!.length===1&&baseline.some(row=>row.id===slots[index]![0]&&
+              isDeepStrictEqual(row.fields.Left,typedRef(leftTable,seed.require.Left))&&
+              isDeepStrictEqual(row.fields.Right,typedRef(rightTable,seed.require.Right))&&
+              row.fields.Code===seed.require.Code&&row.fields.Qty===seed.fields.Qty)),
+            "native_ref_tuple_baseline");
+          for(const [index,seed] of seedRows.entries()){
+            const rows=await exactRef(seed.require.Left,seed.require.Right,seed.require.Code);
+            assert(rows.length===1&&rows[0]!.id===slots[index]![0]&&
+              isDeepStrictEqual(rows[0],baseline.find(row=>row.id===slots[index]![0])),
+              "native_ref_tuple_exact_read");
+          }
+          assert((await exactRef(1,3,"A")).length===0&&(await exactRef(3,1,"A")).length===0&&
+            (await exactRef(1,1,"missing")).length===0,"native_ref_tuple_missing_component");
+          const replay=ack(await refPut(seedRows.map(seed=>({...seed,fields:{Qty:999}}))),seedRows.length);
+          assert(replay.every(slot=>slot.length===0)&&isDeepStrictEqual(await typedRead(),baseline),
+            "native_ref_tuple_no_update");
+          const rowId=slots[0]![0]!;
+          const guard=async(expected:Record<string,string|number>,fields:Record<string,string|number>)=>{
+            const result=await apply([["BulkAddOrUpdateRecord",linkTable,
+              {id:[rowId],...Object.fromEntries(Object.entries(expected).map(([key,value])=>[key,[value]]))},
+              Object.fromEntries(Object.entries(fields).map(([key,value])=>[key,[value]])),
+              {add:false,update:true,on_many:"none"}]]) as {retValues:unknown[]};
+            const slot=result.retValues?.[0] as {recordIds:number[][];addRecordIds:unknown;updateRecordIds:unknown};
+            const matched=isDeepStrictEqual(slot?.recordIds,[[rowId]]);
+            assert(result.retValues.length===1&&(matched||isDeepStrictEqual(slot?.recordIds,[[]]))&&
+              isDeepStrictEqual(slot.addRecordIds,[])&&isDeepStrictEqual(slot.updateRecordIds,matched?[[rowId]]:[]),
+              "native_ref_guard_ack");
+            return matched;
+          };
+          const expected={Left:1,Right:1,Code:"A"};
+          for(const wrong of [{...expected,Left:2},{...expected,Right:2},{...expected,Code:"a"}]){
+            assert(!await guard(wrong,{Qty:99})&&isDeepStrictEqual(await typedRead(),baseline),
+              "native_ref_guard_wrong_component");
+          }
+          const update=async(fields:Record<string,unknown>)=>
+            apply([["UpdateRecord",linkTable,rowId,fields]]);
+          for(const value of [0,"invalid-ref-sentinel",["E","ValueError","synthetic reference error"]]){
+            await update({Left:value});
+            const changed=await typedRead(),cell=changed.find(row=>row.id===rowId)?.fields.Left;
+            const expectedCell=value===0?typedRef(leftTable,0):value;
+            assert(Array.isArray(value)?Array.isArray(cell)&&cell[0]==="E":
+              isDeepStrictEqual(cell,expectedCell),"native_ref_guard_adversarial_baseline");
+            const matched=await guard(expected,{Qty:99}),after=await typedRead();
+            const kind=value===0?"empty":Array.isArray(value)?"error":"invalid";
+            // Do not hide the failure, but finish the independent scalar
+            // probes to establish whether it is a shared lookup-index defect.
+            if(matched||!isDeepStrictEqual(after,changed)){
+              lookupRefutations.push("Ref:"+kind);
+              console.log("native cached lookup REFUTED Ref:"+kind+
+                " matched="+matched+" changed="+!isDeepStrictEqual(after,changed));
+            }
+            await update({Left:1,Qty:1});
+            assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_adversarial_restore");
+          }
+          const [leftWon,rightWon]=await Promise.all([
+            guard(expected,{Left:3}),guard(expected,{Right:3})
+          ]);
+          assert(Number(leftWon)+Number(rightWon)===1&&isDeepStrictEqual(await typedRead(),
+            baseline.map(row=>row.id===rowId?{...row,fields:{...row.fields,
+              ...(leftWon?{Left:typedRef(leftTable,3)}:{Right:typedRef(rightTable,3)})}}:row)),
+            "native_ref_guard_race");
+          await update({Left:1,Right:1});
+          assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_restore");
+          const [lResult,rResult]=await Promise.all([
+            refPut([refSeed(3,1,"race",10),refSeed(3,3,"race",11)]),
+            refPut([refSeed(3,3,"race",21),refSeed(1,3,"race",22)])
+          ]);
+          const l=ack(lResult,2),r=ack(rResult,2),shared=await exactRef(3,3,"race"),afterRace=await typedRead();
+          assert(l[0]!.length===1&&r[1]!.length===1&&l[1]!.length+r[0]!.length===1&&
+            shared.length===1&&shared[0]!.id===(l[1]![0]??r[0]![0])&&
+            shared[0]!.fields.Qty===(l[1]!.length?11:21)&&
+            afterRace.length===baseline.length+3&&baseline.every(row=>
+              afterRace.some(candidate=>isDeepStrictEqual(row,candidate)))&&
+            (await exactRef(3,1,"race"))[0]?.id===l[0]![0]&&
+            (await exactRef(1,3,"race"))[0]?.id===r[1]![0],
+            "native_ref_tuple_race");
+          await apply([["AddRecord",linkTable,null,{Left:1,Right:1,Code:"A",Qty:88}]]);
+          const duplicates=await exactRef(1,1,"A"),beforeDuplicate=await typedRead();
+          const skip=ack(await refPut([refSeed(1,1,"A",999)]),1);
+          assert(duplicates.length===2&&new Set(duplicates.map(row=>row.id)).size===2&&
+            skip[0]!.length===0&&isDeepStrictEqual(await typedRead(),beforeDuplicate),
+            "native_ref_tuple_duplicate");
+          assert(isDeepStrictEqual(await targetRows(),targets)&&isDeepStrictEqual(await schemas(),schema),
+            "native_ref_target_and_schema_preservation");
+          console.log("native Ref identity evidence: typed tuple reads, exact guards, invalid/error/empty skips, no-add and create-only races, duplicates and target preservation PASS");
+        }finally{await apply([["RemoveTable",linkTable],["RemoveTable",leftTable],["RemoveTable",rightTable]]);}
+
 
       } finally { await apply([["RemoveTable",table]]); }
     }
@@ -1133,6 +1287,19 @@ async function run(): Promise<void> {
         assert(nullState.find(row=>row.id===1)?.fields.Value===null&&
           isDeepStrictEqual(await run([1],[""],["must-not-write"]),[[]])&&
           isDeepStrictEqual(await read(),nullState),"native_text_match_null_not_empty");
+        // Prime the exact native row-ID + Text lookup before the error.
+        await apply([["UpdateRecord",table,1,{Value:"cache-prime"}]]);
+        assert(isDeepStrictEqual(await run([1],["cache-prime"],["cache-prime"]),[[1]]),"native_text_cache_prime");
+        await apply([["UpdateRecord",table,1,{Value:["E","ValueError","synthetic error"]}]]);
+        const cachedErrorState=await read();
+        const cachedSlots=await run([1],["cache-prime"],["cache-must-not-write"]);
+        const cachedAfter=await read();
+        if(!isDeepStrictEqual(cachedSlots,[[]])||!isDeepStrictEqual(cachedAfter,cachedErrorState)){
+          lookupRefutations.push("Text:error");
+          console.log("native cached lookup REFUTED Text:error matched="+
+            isDeepStrictEqual(cachedSlots,[[1]])+" changed="+!isDeepStrictEqual(cachedAfter,cachedErrorState));
+        }
+        // Restore the error for the original negative control below.
         await apply([["UpdateRecord",table,1,{Value:["E","ValueError","synthetic error"]}]]);
         const errorState=await read(),errorValue=errorState.find(row=>row.id===1)?.fields.Value;
         assert(Array.isArray(errorValue)&&errorValue[0]==="E"&&
@@ -1140,12 +1307,23 @@ async function run(): Promise<void> {
           isDeepStrictEqual(await read(),errorState),"native_text_match_error_not_string");
         await apply([["UpdateRecord",table,1,{Value:"restored"}]]);
         const snapshot=await read();
-        const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_mcp");
-        assert(changed.changed===true&&changed.persistedRecordVerified===true&&changed.nativeMatch==="matched"&&
-          isDeepStrictEqual(await read(),snapshot.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"done"}}:row)),
-          "native_text_match_mcp_changed");
-        const noop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_noop");
-        assert(noop.changed===false&&noop.nativeMatch==="not_dispatched"&&noop.persistedRecordVerified===true,"native_text_match_mcp_noop");
+        if(qualifiedLookup){
+          const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_mcp");
+          assert(changed.changed===true&&changed.persistedRecordVerified===true&&changed.nativeMatch==="matched"&&
+            isDeepStrictEqual(await read(),snapshot.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"done"}}:row)),
+            "native_text_match_mcp_changed");
+          const noop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request(1,"restored","done")),"native_text_match_noop");
+          assert(noop.changed===false&&noop.nativeMatch==="not_dispatched"&&noop.persistedRecordVerified===true,"native_text_match_mcp_noop");
+        }else{
+          for(const preview of [false,true]){
+            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_change_records",
+              {...request(1,"restored","done"),...(preview?{preview:true}:{})}),"native_text_unqualified");
+            assert(unavailable.error==="Native lookup is not qualified for this deployment."&&
+              isDeepStrictEqual(await read(),snapshot),"native_text_unqualified_preservation");
+          }
+          // Establish the subsequent direct-native fixture baseline without Gia.
+          await apply([["UpdateRecord",table,1,{Value:"done"}]]);
+        }
         const desired=await read();
         await callToolExpectError(bridgeBaseUrl,"grist_change_records",request(1,"restored","different"));
         assert(isDeepStrictEqual(await read(),desired),"native_text_match_mcp_conflict_preservation");
@@ -1182,22 +1360,31 @@ async function run(): Promise<void> {
             {recordId:1,expected:{Value:"done",Untouched:"sentinel-0"},fields:{Value:"done",Untouched:"mcp-batch-1"}},
             {recordId:3,expected:{Value:next[2]!},fields:{Value:next[2]!}}
           ]};
-        const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...conditionalBatch,preview:true}),"native_conditional_batch_preview");
-        assert(preview.preview===true&&isDeepStrictEqual(preview.pendingChanges,[
-          {recordId:2,columnIds:["Value"]},{recordId:1,columnIds:["Untouched"]}])&&
-          isDeepStrictEqual(await read(),desired),"native_conditional_batch_preview");
-        const batchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_mcp");
-        assert(batchResult.changed===true&&batchResult.nativeMatch==="matched"&&batchResult.persistedRecordsVerified===true&&
-          isDeepStrictEqual(batchResult.updatedRecordIds,[2,1])&&isDeepStrictEqual(batchResult.recordIds,[2,1,3])&&
-          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Untouched:"mcp-batch-1"}}:
-            row.id===2?{...row,fields:{...row.fields,Value:"mcp-batch-2"}}:row))&&
-          isDeepStrictEqual(await columns(),schema),"native_conditional_batch_mcp_verified");
-        const batchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_replay");
-        assert(batchNoop.changed===false&&batchNoop.nativeMatch==="not_dispatched"&&
-          isDeepStrictEqual(batchNoop.updatedRecordIds,[]),"native_conditional_batch_replay");
-        await apply([["UpdateRecord",table,1,{Untouched:"sentinel-0"}],["UpdateRecord",table,2,{Value:next[1]!}]]);
-        assert(isDeepStrictEqual(await read(),desired),"native_conditional_batch_mcp_restore");
+        if(qualifiedLookup){
+          const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...conditionalBatch,preview:true}),"native_conditional_batch_preview");
+          assert(preview.preview===true&&isDeepStrictEqual(preview.pendingChanges,[
+            {recordId:2,columnIds:["Value"]},{recordId:1,columnIds:["Untouched"]}])&&
+            isDeepStrictEqual(await read(),desired),"native_conditional_batch_preview");
+          const batchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_mcp");
+          assert(batchResult.changed===true&&batchResult.nativeMatch==="matched"&&batchResult.persistedRecordsVerified===true&&
+            isDeepStrictEqual(batchResult.updatedRecordIds,[2,1])&&isDeepStrictEqual(batchResult.recordIds,[2,1,3])&&
+            isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Untouched:"mcp-batch-1"}}:
+              row.id===2?{...row,fields:{...row.fields,Value:"mcp-batch-2"}}:row))&&
+            isDeepStrictEqual(await columns(),schema),"native_conditional_batch_mcp_verified");
+          const batchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",conditionalBatch),"native_conditional_batch_replay");
+          assert(batchNoop.changed===false&&batchNoop.nativeMatch==="not_dispatched"&&
+            isDeepStrictEqual(batchNoop.updatedRecordIds,[]),"native_conditional_batch_replay");
+          await apply([["UpdateRecord",table,1,{Untouched:"sentinel-0"}],["UpdateRecord",table,2,{Value:next[1]!}]]);
+          assert(isDeepStrictEqual(await read(),desired),"native_conditional_batch_mcp_restore");
 
+        }else{
+          for(const preview of [false,true]){
+            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_change_records",
+              {...conditionalBatch,...(preview?{preview:true}:{})}),"native_batch_unqualified");
+            assert(unavailable.error==="Native lookup is not qualified for this deployment."&&
+              isDeepStrictEqual(await read(),desired),"native_batch_unqualified_preservation");
+          }
+        }
         // Row 1 was seeded at zero-based index 0. Check the baseline before testing the guard.
         assert(desired.find(row=>row.id===1)?.fields.Untouched==="sentinel-0","native_text_conjunction_baseline");
         // A guard that is already desired must still be a native condition.
@@ -1222,12 +1409,17 @@ async function run(): Promise<void> {
         await apply([["UpdateRecord",table,1,required]]);
         const matrixRequest={...request(1,"done","conjunctive"),expected:{Value:"done",Untouched:"old-guard"},
           fields:{Value:"conjunctive",Untouched:"sentinel-0"}};
-        const matrix=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_mcp");
-        assert(matrix.changed===true&&matrix.nativeMatch==="matched"&&matrix.persistedRecordVerified===true&&
-          isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"conjunctive"}}:row)),
-          "native_text_conjunction_mcp_verified");
-        const matrixNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_noop");
-        assert(matrixNoop.changed===false&&matrixNoop.nativeMatch==="not_dispatched","native_text_conjunction_noop_wrong");
+        if(qualifiedLookup){
+          const matrix=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_mcp");
+          assert(matrix.changed===true&&matrix.nativeMatch==="matched"&&matrix.persistedRecordVerified===true&&
+            isDeepStrictEqual(await read(),desired.map(row=>row.id===1?{...row,fields:{...row.fields,Value:"conjunctive"}}:row)),
+            "native_text_conjunction_mcp_verified");
+          const matrixNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",matrixRequest),"native_text_conjunction_noop");
+          assert(matrixNoop.changed===false&&matrixNoop.nativeMatch==="not_dispatched","native_text_conjunction_noop_wrong");
+        }else{
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",matrixRequest);
+          assert(isDeepStrictEqual(await read(),desired),"native_matrix_unqualified_preservation");
+        }
         await apply([["UpdateRecord",table,1,required]]);
         assert(isDeepStrictEqual(await read(),desired),"native_text_conjunction_fixture_restore");
         const last=ids[ids.length-1]!;
@@ -1293,13 +1485,24 @@ async function run(): Promise<void> {
               isDeepStrictEqual(await scalarRead(),expectedRow({[columnId]:next})),"native_scalar_match_"+type);
             assert(await scalarMatch({[columnId]:next,Payload:"keep"},{[columnId]:old})&&
               isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_reverse_"+type);
-            // Error-valued cells must not match valid scalar keys.
+            // Use the identical cached lookup shape before and after the
+            // transition to an error. A new lookup shape misses stale indexes.
+            const cached={[columnId]:old,Payload:"keep"};
+            assert(await scalarMatch(cached,{Payload:"keep"})&&
+              isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_cache_prime_"+type);
             await update({[columnId]:["E","ValueError","synthetic scalar error"]});
             const errorState=await scalarRead(),errorCell=errorState[0]?.fields[columnId];
-            assert(Array.isArray(errorCell)&&errorCell[0]==="E"&&
-              !await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
-              isDeepStrictEqual(await scalarRead(),errorState),"native_scalar_error_"+type);
-            await update({[columnId]:old});
+            assert(Array.isArray(errorCell)&&errorCell[0]==="E","native_scalar_error_baseline_"+type);
+            const matched=await scalarMatch(cached,{Payload:"must-not-write"}),afterError=await scalarRead();
+            if(matched||!isDeepStrictEqual(afterError,errorState)){
+              lookupRefutations.push(type+":error");
+              console.log("native cached lookup REFUTED "+type+":error"+
+                " matched="+matched+" changed="+!isDeepStrictEqual(afterError,errorState));
+            }
+            // Retain the prior independently shaped negative control.
+            assert(!await scalarMatch({[columnId]:old},{Payload:"must-not-write"})&&
+              isDeepStrictEqual(await scalarRead(),afterError),"native_scalar_error_"+type);
+            await update({[columnId]:old,Payload:"keep"});
             // Choice accepts arbitrary text; the other scalar types have
             // genuinely invalid textual values in native storage.
             if(type!=="Choice"){
@@ -1337,39 +1540,54 @@ async function run(): Promise<void> {
           const singleRequest={action:"reconcile_record",documentId:matchDoc,tableId:scalarTable,
             recordId:1,expected:initial,fields:{...initial,Status:"Done",Flag:true,Count:2147483647,Amount:-2.5},
             requireNativeMatch:true};
-          const scalarPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...singleRequest,preview:true}),"native_scalar_mcp_preview");
-          assert(scalarPreview.preview===true&&isDeepStrictEqual(scalarPreview.pendingChanges,[
-            {recordId:1,columnIds:["Amount","Count","Flag","Status"]}])&&
-            isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_mcp_preview");
-          const scalarResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp");
-          assert(scalarResult.changed===true&&scalarResult.nativeMatch==="matched"&&scalarResult.persistedRecordVerified===true&&
-            isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_verified");
-          const scalarNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp_replay");
-          assert(scalarNoop.changed===false&&scalarNoop.nativeMatch==="not_dispatched","native_scalar_mcp_replay");
-          await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...singleRequest,expected:singleRequest.fields,
-            fields:{...singleRequest.fields,Count:2147483648}});
-          assert(isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_int_bound");
-          // Two independently shaped sparse rows, including a mixed guard and
-          // an already-desired field. Keep native request order non-sorted.
-          await apply([["AddRecord",scalarTable,2,{...initial,Payload:"second"}]]);
-          const batchBefore=await scalarRead();
-          const scalarBatch={action:"reconcile_records",documentId:matchDoc,tableId:scalarTable,requireNativeMatch:true,
-            records:[{recordId:2,expected:{Flag:false,Amount:1.25},fields:{Flag:true,Amount:1.25}},
-              {recordId:1,expected:{Status:"Done",Count:2147483647},fields:{Status:"Ready",Count:-2147483648}}]};
-          const scalarBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp");
-          assert(scalarBatchResult.nativeMatch==="matched"&&scalarBatchResult.persistedRecordsVerified===true&&
-            isDeepStrictEqual(scalarBatchResult.updatedRecordIds,[2,1])&&
-            isDeepStrictEqual(await scalarRead(),batchBefore.map(row=>({...row,fields:{...row.fields,
-              ...(row.id===2?{Flag:true}:{Status:"Ready",Count:-2147483648})}}))),"native_scalar_batch_mcp_verified");
-          const scalarBatchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp_replay");
-          assert(scalarBatchNoop.changed===false&&scalarBatchNoop.nativeMatch==="not_dispatched","native_scalar_batch_mcp_replay");
-          await apply([["RemoveRecord",scalarTable,2],["UpdateRecord",scalarTable,1,initial]]);
-          assert(isDeepStrictEqual(await scalarRead(),baseline)&&isDeepStrictEqual(await scalarColumns(),scalarSchema),
-            "native_scalar_mcp_restore");
-          console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes, mixed conjunction and MCP single/batch PASS");
+          if(qualifiedLookup){
+            const scalarPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...singleRequest,preview:true}),"native_scalar_mcp_preview");
+            assert(scalarPreview.preview===true&&isDeepStrictEqual(scalarPreview.pendingChanges,[
+              {recordId:1,columnIds:["Amount","Count","Flag","Status"]}])&&
+              isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_mcp_preview");
+            const scalarResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp");
+            assert(scalarResult.changed===true&&scalarResult.nativeMatch==="matched"&&scalarResult.persistedRecordVerified===true&&
+              isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_verified");
+            const scalarNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",singleRequest),"native_scalar_mcp_replay");
+            assert(scalarNoop.changed===false&&scalarNoop.nativeMatch==="not_dispatched","native_scalar_mcp_replay");
+            await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...singleRequest,expected:singleRequest.fields,
+              fields:{...singleRequest.fields,Count:2147483648}});
+            assert(isDeepStrictEqual(await scalarRead(),expectedRow(singleRequest.fields)),"native_scalar_mcp_int_bound");
+            // Two independently shaped sparse rows, including a mixed guard and
+            // an already-desired field. Keep native request order non-sorted.
+            await apply([["AddRecord",scalarTable,2,{...initial,Payload:"second"}]]);
+            const batchBefore=await scalarRead();
+            const scalarBatch={action:"reconcile_records",documentId:matchDoc,tableId:scalarTable,requireNativeMatch:true,
+              records:[{recordId:2,expected:{Flag:false,Amount:1.25},fields:{Flag:true,Amount:1.25}},
+                {recordId:1,expected:{Status:"Done",Count:2147483647},fields:{Status:"Ready",Count:-2147483648}}]};
+            const scalarBatchResult=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp");
+            assert(scalarBatchResult.nativeMatch==="matched"&&scalarBatchResult.persistedRecordsVerified===true&&
+              isDeepStrictEqual(scalarBatchResult.updatedRecordIds,[2,1])&&
+              isDeepStrictEqual(await scalarRead(),batchBefore.map(row=>({...row,fields:{...row.fields,
+                ...(row.id===2?{Flag:true}:{Status:"Ready",Count:-2147483648})}}))),"native_scalar_batch_mcp_verified");
+            const scalarBatchNoop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",scalarBatch),"native_scalar_batch_mcp_replay");
+            assert(scalarBatchNoop.changed===false&&scalarBatchNoop.nativeMatch==="not_dispatched","native_scalar_batch_mcp_replay");
+            await apply([["RemoveRecord",scalarTable,2],["UpdateRecord",scalarTable,1,initial]]);
+            assert(isDeepStrictEqual(await scalarRead(),baseline)&&isDeepStrictEqual(await scalarColumns(),scalarSchema),
+              "native_scalar_mcp_restore");
+            console.log("native conditional scalar evidence: Choice/Bool/Int/Numeric exact matching, invalid/error/null controls, sparse writes, mixed conjunction and MCP single/batch PASS");
+          }else{
+            for(const preview of [false,true]){
+              const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_change_records",
+                {...singleRequest,...(preview?{preview:true}:{})}),"native_scalar_unqualified");
+              assert(unavailable.error==="Native lookup is not qualified for this deployment."&&
+                isDeepStrictEqual(await scalarRead(),baseline),"native_scalar_unqualified_preservation");
+            }
+          }
         }finally{await apply([["RemoveTable",scalarTable]]);}
 
-        console.log("native conditional Text reconciliation: exact match, mixed slots, heterogeneous bundle, race winner, null/error, MCP verified/no-op, protected policy and viewer refusal PASS");
+        // Keep the refutation as a regression, not a qualification of these
+        // engine versions. Every explicit native MCP write is blocked above.
+        const expectedRefutations=refutedLookup?["Ref:error","Text:error","Choice:error","Bool:error","Int:error","Numeric:error"]:[];
+        assert(isDeepStrictEqual(lookupRefutations,expectedRefutations),
+          "native_cached_lookup_evidence_changed:"+lookupRefutations.join(","));
+        console.log(refutedLookup?"native lookup REFUTED; MCP fail-closed refusal verified":
+          "native conditional lookup: cached error transitions and MCP verified/no-op PASS");
       }finally{await apply([["RemoveTable",table]]);}
     }
 

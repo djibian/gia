@@ -47,6 +47,7 @@ export class GristContextFactory {
       maxReadRecords: this.options.maxReadRecords,
       maxWriteRecords: this.options.maxWriteRecords,
       writeBatchRecords: this.options.writeBatchRecords,
+      nativeLookupQualified: this.options.nativeLookupQualified===true,
       maxSchemaItems: this.options.maxSchemaItems
     });
     const authorization = new AuthorizationService(accessPolicy);

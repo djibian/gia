@@ -110,7 +110,9 @@ acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
 Keyed seeding also shares stable expanded visible schema validation; no-op,
 creation and recovery evidence require unchanged native table/column identity.
-A qualified one-batch homogeneous plain scalar seed uses native create-only
+Native lookup-based writes require an operator-attested qualified engine;
+unknown or refuted releases cannot dispatch them. A qualified one-batch
+homogeneous plain scalar seed uses native create-only
 Text matching on ordinary tables in verified unrestricted bootstrap documents
 to reduce the concurrent duplicate window without exposing hidden lookup results.
 Explicit skipped slots require corroborating visible readback and are never
