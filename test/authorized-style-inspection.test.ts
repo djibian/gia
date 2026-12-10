@@ -27,7 +27,7 @@ function harness(owner = true, allowed = true, opaque = false, drift = false, pr
         : {hidden:true,limit:20});
       assert.deepEqual(calls.slice(0,2), ["doc:read","owner"]);
       calls.push(table);
-      if (table === "_grist_Tables") return {records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:2,summarySourceTable:provenance}}]};
+      if (table === "_grist_Tables") return {records:[{id:1,fields:{tableId:"Items",rawViewSectionRef:2,...(provenance==="missing"?{}:{summarySourceTable:provenance})}}]};
       if (table === "_grist_Tables_column") return {records:[
         {id:3,fields:{parentId:1,colId:"Name",rules:["L",4],
           widgetOptions:opaque
@@ -180,7 +180,7 @@ test("style owner sets refuse invalid selectors and preserve the existing read/O
 });
 
 test("grouped style inspection requires verified ordinary-table provenance without changing legacy scope",async()=>{
-  for(const provenance of [1,null,["C"],"0"]){
+  for(const provenance of [1,null,["C"],"0","missing"]){
     const grouped=harness(true,true,false,false,provenance);
     await assert.rejects(grouped.service.inspectStyleRuleSet("doc-1","Items",[{columnId:"Name"},{}],false,[1,2]),
       /verified ordinary table/);
