@@ -124,6 +124,12 @@ const nativeRecordPairsSchema=z.array(z.object({sourceRecordId:positiveIdSchema,
   .meta({id:"GiaRecordPairs"});
 // Shared closed identifier definitions keep the advertised MCP contract compact.
 const publicStableIdSchema = z.string().regex(PUBLIC_FORMULA_COLUMN_ID).meta({id:"GiaPublicId"});
+const triggerRecalculationSchema = z.object({
+  mode: z.enum(RECALC_MODES),
+  dependencyColumnIds: z.array(publicStableIdSchema).max(100)
+    .refine(ids=>new Set(ids).size===ids.length,"Dependencies must be distinct.")
+}).strict().refine(policy=>policy.mode==="default"||policy.dependencyColumnIds.length===0,
+  "Only DEFAULT accepts dependencies.").meta({id:"GiaTriggerPolicy"});
 const accessRuleIdentifierSchema = z.string().min(1).max(100).regex(/^[A-Za-z_][A-Za-z0-9_]*$/).meta({id:"GiaAclId"});
 const groupByColumnIdsSchema = z.array(columnIdSchema)
   .max(MAX_SUMMARY_GROUP_BY_COLUMNS)
@@ -824,12 +830,6 @@ export function registerLeanTools(
   const seedFormula = z.string().min(1).max(4096)
     .refine(value => value.trim().length > 0 && !value.includes("\0"),
       "Nonempty Grist formula without null characters required.");
-  const triggerRecalculationSchema = z.object({
-    mode: z.enum(RECALC_MODES),
-    dependencyColumnIds: z.array(publicStableIdSchema).max(100)
-      .refine(ids=>new Set(ids).size===ids.length,"Dependencies must be distinct.")
-  }).strict().refine(policy=>policy.mode==="default"||policy.dependencyColumnIds.length===0,
-    "Only DEFAULT accepts dependencies.");
   const formulaReplacementFields = {
     formulaKind: z.enum(["calculated", "trigger"]).optional(),
     formula: z.string().min(1).max(4096)
