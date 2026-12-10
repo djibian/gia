@@ -99,11 +99,24 @@ export function resolveTriggerRecalculation(
   return {recalcWhen:RECALC_MODES.indexOf(policy.mode),recalcDeps:refs.length?["L",...refs]:null};
 }
 
+export type FormulaExpectation = {
+  formula:string;
+  recalculation?:TriggerRecalculation | undefined;
+};
 export type FormulaReplacement = {
   columnId: string; formula: string;
   formulaKind?: ColumnFormulaKind | undefined;
   recalculation?: TriggerRecalculation | undefined;
+  expected?:FormulaExpectation | undefined;
 };
+
+/** A policy is one logical guard; never mix the mode and dependencies of
+ * expected and desired policies. Normalize only the native empty list. */
+function matchesPolicy(column:Column, columns:ReadonlyMap<string,Column>,
+  policy:ReturnType<typeof resolveTriggerRecalculation>):boolean {
+  return column.fields.recalcWhen===policy.recalcWhen &&
+    isDeepStrictEqual(dependencyRefs(column.fields.recalcDeps,columns),policy.recalcDeps?.slice(1)??[]);
+}
 
 /** Plan the complete explicit set against one native snapshot. */
 export function planColumnFormulaReplacements(raw: unknown, replacements: readonly FormulaReplacement[], limit: number) {
@@ -112,18 +125,34 @@ export function planColumnFormulaReplacements(raw: unknown, replacements: readon
     throw new Error("Provide one to eight distinct formula targets.");
   }
   const before = snapshot(raw, limit);
-  return replacements.map(({columnId, formula, formulaKind:kind = "calculated", recalculation}: FormulaReplacement) => {
+  return replacements.map(({columnId, formula, formulaKind:kind = "calculated", recalculation, expected}: FormulaReplacement) => {
     if (!columnId || typeof formula !== "string" || !formula.trim() ||
         formula.length > 4096 || formula.includes("\0")) {
       throw new Error("Replacement requires an existing column and bounded nonempty formula.");
     }
     const previous = target(before, columnId, kind);
     const desired: Json = { formula };
+    let desiredPolicy:ReturnType<typeof resolveTriggerRecalculation>|undefined;
     if (recalculation !== undefined) {
       if (kind !== "trigger" || !PUBLIC_FORMULA_COLUMN_ID.test(columnId)) {
         throw new Error("Provide an explicit supported trigger recalculation policy.");
       }
-      Object.assign(desired, resolveTriggerRecalculation(recalculation,before));
+      desiredPolicy=resolveTriggerRecalculation(recalculation,before);
+      Object.assign(desired, desiredPolicy);
+    }
+    if(expected!==undefined) {
+      const guard=object(expected);
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)||!guard||!Object.hasOwn(guard,"formula")||
+          Object.keys(guard).some(key=>key!=="formula"&&key!=="recalculation")||
+          typeof guard.formula!=="string"||guard.formula.length>4096||guard.formula.includes("\0")||
+          (expected.recalculation!==undefined)!==(desiredPolicy!==undefined))
+        throw Error("Guarded replacement requires public IDs and expected formula and policy matching the requested fields.");
+      const expectedPolicy=expected.recalculation===undefined?undefined:
+        resolveTriggerRecalculation(expected.recalculation,before);
+      if(previous.fields.formula!==expected.formula&&previous.fields.formula!==formula||
+          expectedPolicy&&desiredPolicy&&!matchesPolicy(previous,before,expectedPolicy)&&
+          !matchesPolicy(previous,before,desiredPolicy))
+        throw Error("Native formula reconciliation conflict; no update dispatched.");
     }
     const fields = Object.fromEntries(Object.entries(desired)
       .filter(([key, value]) => !isDeepStrictEqual(previous.fields[key], value)));

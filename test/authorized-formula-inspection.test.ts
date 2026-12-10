@@ -133,6 +133,15 @@ test("formula-set replacement makes one sparse schema write and verifies all sel
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
   const replacements=[{columnId:"Other",formula:"'a'"},{columnId:"Total",formula:"2"}];
   const preview={preview:true};
+  const guarded=[{columnId:"Other",formula:"'a'",expected:{formula:"old"}},
+    {columnId:"Total",formula:"2",expected:{formula:"wrong"}}];
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",guarded,preview),/conflict/);
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",guarded),/conflict/);
+  await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","Total","2",undefined,undefined,
+    {expected:{formula:"wrong"}}),/conflict/);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(current,source);
+  reads=0;
   const planned={documentId:"doc-1",tableId:"Items",preview:true,columnIds:["Other","Total"],pendingColumnIds:["Total"]};
   assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements,preview),planned);
   assert.deepEqual(await service.replaceColumnFormula("doc-1","Items","Total","2",undefined,undefined,preview),

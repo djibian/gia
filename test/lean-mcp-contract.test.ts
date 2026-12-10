@@ -1450,6 +1450,22 @@ test("formula-set replacement is an explicit bounded schema action",async()=>{
   await registration.callback(schema.parse({...single,preview:true}));
   assert.deepEqual(calls,[["doc-1","Items",input.replacements],["doc-1","Items",input.replacements,{preview:true}],
     ["doc-1","Items","Total","1",undefined,undefined],["doc-1","Items","Total","1",undefined,undefined,{preview:true}]]);
+  const expected={formula:"0"};
+  await registration.callback(schema.parse({...single,expected}));
+  await registration.callback(schema.parse({...single,expected,preview:true}));
+  assert.deepEqual(calls.slice(4),[
+    ["doc-1","Items","Total","1",undefined,undefined,{expected}],
+    ["doc-1","Items","Total","1",undefined,undefined,{preview:true,expected}]
+  ]);
+  const guarded={...input,replacements:[{...input.replacements[0],expected},
+    {...input.replacements[1],expected:{formula:"0",recalculation:{mode:"never",dependencyColumnIds:[]}}}]};
+  await registration.callback(schema.parse(guarded));
+  assert.deepEqual(calls[6],["doc-1","Items",guarded.replacements]);
+  for(const invalid of [{...single,expected:{formula:"x",recalculation:{mode:"never",dependencyColumnIds:[]}}},
+    {...single,expected:{formula:"x",extra:true}},{...single,expected:{formula:"\0"}},
+    {...single,columnId:"gristHelper_Private",expected},
+    {...input,replacements:[input.replacements[0],{...input.replacements[1],expected}]}])
+    assert.throws(()=>schema.parse(invalid));
   for(const request of [input,single])for(const preview of [false,"true"])assert.throws(()=>schema.parse({...request,preview}));
   assert.throws(()=>schema.parse({...single,columnId:"gristHelper_Private",preview:true}));
   for(const replacements of [[],[input.replacements[0]],

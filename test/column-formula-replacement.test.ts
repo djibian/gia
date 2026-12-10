@@ -181,3 +181,33 @@ test("formula-set planning and verification preserves every untargeted native fi
   assert.throws(()=>planColumnFormulaReplacements(source,[replacements[0],replacements[0]],10));
   assert.throws(()=>planColumnFormulaReplacements(source,[replacements[0],{columnId:"Code",formula:"1"}],10));
 });
+
+test("guarded formula reconciliation accepts only expected or already-desired logical fields",()=>{
+  const desired={columnId:"Calculated",formula:"$Code + '!'",expected:{formula:"$Code"}};
+  assert.deepEqual(planColumnFormulaReplacements(before,[desired],10),[{id:"Calculated",fields:{formula:desired.formula}}]);
+  const after={columns:before.columns.map(c=>c.id==="Calculated"?{...c,fields:{...c.fields,formula:desired.formula}}:c)};
+  verifyColumnFormulaReplacements(before,after,[desired],10);
+  assert.deepEqual(planColumnFormulaReplacements(after,[desired],10),[{id:"Calculated",fields:{}}]);
+  assert.throws(()=>planColumnFormulaReplacements(before,[{...desired,expected:{formula:"unrelated"}}],10),/conflict/);
+  const blank={columns:before.columns.map(c=>c.id==="Calculated"?{...c,fields:{...c.fields,formula:""}}:c)};
+  assert.deepEqual(planColumnFormulaReplacements(blank,[{...desired,expected:{formula:""}}],10),
+    [{id:"Calculated",fields:{formula:desired.formula}}]);
+  const policy={mode:"default",dependencyColumnIds:["Code","Calculated"]} as const;
+  const old={mode:"default",dependencyColumnIds:["Code"]} as const;
+  const change={columnId:"Trigger",formula:"new",formulaKind:"trigger",recalculation:policy,
+    expected:{formula:"$Code",recalculation:old}} as const;
+  assert.deepEqual(planColumnFormulaReplacements(trigger(),[change],10),[{id:"Trigger",fields:{formula:"new",recalcDeps:["L",1,2]}}]);
+  assert.deepEqual(planColumnFormulaReplacements(trigger(["L",1,2]),[change],10),[{id:"Trigger",fields:{formula:"new"}}]);
+  assert.deepEqual(planColumnFormulaReplacements(trigger(["L",1],{formula:"new"}),[change],10),[{id:"Trigger",fields:{recalcDeps:["L",1,2]}}]);
+  assert.deepEqual(planColumnFormulaReplacements(trigger(["L",1,2],{formula:"new"}),[change],10),[{id:"Trigger",fields:{}}]);
+  for(const native of [trigger(["L",2]),trigger(["L",2,1]),trigger(["L",1],{recalcWhen:2}),trigger(null,{recalcWhen:1})])
+    assert.throws(()=>planColumnFormulaReplacements(native,[change],10),/conflict/);
+  const noDeps={...change,expected:{formula:"$Code",recalculation:{mode:"default",dependencyColumnIds:[]}}} as const;
+  assert.deepEqual(planColumnFormulaReplacements(trigger(["L"]),[noDeps],10),[{id:"Trigger",fields:{formula:"new",recalcDeps:["L",1,2]}}]);
+  assert.throws(()=>planColumnFormulaReplacements(trigger(),[{...change,expected:{formula:"$Code"}}],10),/requested fields/);
+  assert.throws(()=>planColumnFormulaReplacements(trigger(),[{...change,recalculation:undefined}],10),/requested fields/);
+  assert.throws(()=>planColumnFormulaReplacements(trigger(),[{...change,expected:{formula:"$Code",recalculation:{mode:"default",dependencyColumnIds:["Missing"]}}}],10));
+  assert.throws(()=>planColumnFormulaReplacements(trigger(),[desired,{...change,expected:{formula:"wrong",recalculation:old}}],10),/conflict/);
+  for(const expected of [{formula:"\0"},{formula:"x".repeat(4097)},{formula:"$Code",extra:true}])
+    assert.throws(()=>planColumnFormulaReplacements(before,[{...desired,expected}],10),/Guarded replacement/);
+});

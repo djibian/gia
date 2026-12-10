@@ -94,7 +94,7 @@ import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type Form
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
-import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
+import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation, type FormulaExpectation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
@@ -3429,10 +3429,10 @@ export class AuthorizedGristService {
   async replaceColumnFormula(
     documentIdOrUrl: string, tableId: string, columnId: string, formula: string,
     formulaKind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation,
-    options:{preview?:boolean}={}
+    options:{preview?:boolean;expected?:FormulaExpectation}={}
   ): Promise<unknown> {
     const result = await this.replaceFormulaSet(
-      documentIdOrUrl,tableId,[{columnId,formula,formulaKind,recalculation}],options.preview===true);
+      documentIdOrUrl,tableId,[{columnId,formula,formulaKind,recalculation,expected:options.expected}],options.preview===true);
     if ("preview" in result) return result;
     const {documentId,changed,persistedFormulaVerified} = result;
     return {documentId,tableId,columnId,changed,persistedFormulaVerified};

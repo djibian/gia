@@ -834,8 +834,15 @@ export function registerLeanTools(
     formulaKind: z.enum(["calculated", "trigger"]).optional(),
     formula: z.string().min(1).max(4096)
       .refine(v => Boolean(v.trim()) && !v.includes(String.fromCharCode(0)), "Nonempty bounded Grist formula."),
-    recalculation: triggerRecalculationSchema.optional()
+    recalculation: triggerRecalculationSchema.optional(),
+    expected:z.object({
+      formula:z.string().max(4096).refine(v=>!v.includes("\0")),
+      recalculation:triggerRecalculationSchema.optional()
+    }).strict().optional()
   };
+  const validFormulaGuard=(input:{columnId:string;recalculation?:unknown;expected?:{recalculation?:unknown}|undefined})=>
+    input.expected===undefined||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)&&
+      (input.expected.recalculation!==undefined)===(input.recalculation!==undefined);
   const tableSeedSchema=z.object({
     id:tableIdSchema,
     columns:boundedArray(z.object({
@@ -1460,14 +1467,16 @@ export function registerLeanTools(
             ...formulaReplacementFields,
             preview:z.literal(true).optional()
           }).strict().refine(input=>input.preview!==true||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId),
-            "Formula preview requires a public source column ID.").refine(input => input.recalculation === undefined ||
+            "Formula preview requires a public source column ID.").refine(validFormulaGuard,
+            "Expected formula and policy must match the requested fields on a public column.").refine(input => input.recalculation === undefined ||
             (input.formulaKind === "trigger" && PUBLIC_FORMULA_COLUMN_ID.test(input.columnId)),
             "A recalculation policy requires an explicit ordinary trigger column."),
         z.object({
           action:z.literal("replace_column_formulas"),
           documentId:documentIdSchema,tableId:tableIdSchema,
           replacements:z.array(z.object({columnId:publicStableIdSchema,...formulaReplacementFields})
-            .strict().refine(input=>input.recalculation===undefined||input.formulaKind==="trigger"))
+            .strict().refine(input=>input.recalculation===undefined||input.formulaKind==="trigger")
+            .refine(validFormulaGuard))
             .min(2).max(limits.maxSchemaItems>0?Math.min(8,limits.maxSchemaItems):8)
             .refine(entries=>new Set(entries.map(entry=>entry.columnId)).size===entries.length,
               "Formula targets must be distinct."),
@@ -1836,7 +1845,10 @@ export function registerLeanTools(
           case "replace_column_formula":
             return textResult(await grist.replaceColumnFormula(
               input.documentId, input.tableId, input.columnId, input.formula, input.formulaKind, input.recalculation,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
+              ...(input.preview===true||input.expected!==undefined?[{
+                ...(input.preview===true?{preview:true}:{}),
+                ...(input.expected===undefined?{}:{expected:input.expected})
+              }]:[]) as []|[NonNullable<Parameters<typeof grist.replaceColumnFormula>[6]>]
             ));
           case "replace_column_formulas":
             return textResult(await grist.replaceColumnFormulas(
