@@ -389,3 +389,48 @@ test("native access matrix shares one authorized read and returns no cell values
   await assert.rejects(()=>forbidden.service.observeRecordsAccess("doc-1","Items",[7],[]), /bridge grant denied/);
   assert.deepEqual(forbidden.queriedTables,[]);
 });
+
+test("record access expectations reuse the native typed read and never qualify unavailable cells",async()=>{
+  const ids=[7,8,9],columns=["Secret","Other","Date","Ref"];
+  const expectations=[
+    {recordId:7,columnId:"Secret",expected:"private-value"},
+    {recordId:7,columnId:"Other",expected:null},
+    {recordId:8,columnId:"Secret",expected:"wrong"},
+    {recordId:8,columnId:"Other",expected:null},
+    {recordId:8,columnId:"Date",expected:["d",0] as ["d",number]},
+    {recordId:8,columnId:"Ref",expected:["R","Items",3] as ["R",string,number]},
+    {recordId:9,columnId:"Secret",expected:"private-value"}
+  ];
+  const rows={records:[{id:8,fields:{Secret:"private-value",Other:["E","private-error"],
+    Date:["d",0],Ref:["R","Items",4]}},{id:7,fields:{Secret:["C"]}}]};
+  const h=harness(async(...args)=>{
+    assert.deepEqual(args,["doc-1","Items",{filter:{id:ids},limit:3,hidden:false,cellFormat:"typed"}]);
+    return rows;
+  });
+  const result=await h.service.observeRecordsAccess("doc-1","Items",ids,columns,expectations) as {expectations:unknown};
+  assert.deepEqual(result.expectations,expectations.map(({recordId,columnId},i)=>({
+    recordId,columnId,result:["not_qualified","not_qualified","mismatch","not_qualified","match","mismatch","not_qualified"][i]
+  })));
+  assert(!JSON.stringify(result).includes("private-value"));
+  assert(!JSON.stringify(result).includes("private-error"));
+  assert(!JSON.stringify(result).includes("wrong"));
+  assert.deepEqual(h.queriedTables,["Items"]);
+  for(const response of [{records:[rows.records[0],rows.records[0]]},{records:[{id:10}]},
+    new GristApiError("private",403,"private response"),new Error("private")]){
+    const bad=harness(async()=>{if(response instanceof Error)throw response;return response;});
+    const result=await bad.service.observeRecordsAccess("doc-1","Items",ids,columns,expectations);
+    assert(!Object.hasOwn(result as object,"expectations"));
+    assert.deepEqual(bad.queriedTables,["Items"]);
+  }
+  const invalid=harness();
+  for(const cells of [[],[expectations[0]!,expectations[0]!],
+    [{recordId:10,columnId:"Secret",expected:"x"}],
+    [{recordId:7,columnId:"manualSort",expected:1}],
+    [{recordId:7,columnId:"Secret",expected:["C"]}]]){
+    await assert.rejects(()=>invalid.service.observeRecordsAccess("doc-1","Items",ids,[...columns,"manualSort"],cells as typeof expectations));
+  }
+  assert.deepEqual(invalid.queriedTables,[]);
+  const denied=harness(undefined,true);
+  await assert.rejects(()=>denied.service.observeRecordsAccess("doc-1","Items",ids,columns,expectations),/bridge grant denied/);
+  assert.deepEqual(denied.queriedTables,[]);
+});

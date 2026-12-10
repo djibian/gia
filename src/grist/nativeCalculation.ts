@@ -113,6 +113,19 @@ export function validCalculationExpectations(
   });
 }
 
+/** Compare only explicitly selected cells from an already authorized native read. */
+export function projectNativeExpectations(
+  rows:ReadonlyMap<number,Record<string,unknown>|undefined>,
+  eligibleColumnIds:readonly (string|undefined)[],
+  expectations:readonly CalculationExpectation[]
+) {
+  return expectations.map(({recordId,columnId,expected})=>{
+    const fields=eligibleColumnIds.includes(columnId)?rows.get(recordId):undefined;
+    const actual=fields&&Object.hasOwn(fields,columnId)?fields[columnId]:undefined;
+    return {recordId,columnId,result:compareCalculationValue(actual,expected)};
+  });
+}
+
 function projectNativeCalculation(
   response:unknown, ids:readonly number[], helperIds:readonly (string|undefined)[],
   expectations?:readonly CalculationExpectation[]
@@ -134,11 +147,7 @@ function projectNativeCalculation(
     })};
   });
   return {rows:classifications,...(expectations===undefined?{}:{
-    expectations:expectations.map(({recordId,columnId,expected})=>{
-      const fields=helperIds.includes(columnId)?rows.get(recordId):undefined;
-      const actual=fields&&Object.hasOwn(fields,columnId)?fields[columnId]:undefined;
-      return {recordId,columnId,result:compareCalculationValue(actual,expected)};
-    })
+    expectations:projectNativeExpectations(rows,helperIds,expectations)
   })};
 }
 

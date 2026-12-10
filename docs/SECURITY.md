@@ -188,6 +188,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    observation as single-target/control reads, with explicit public IDs and no
    raw values. Inconsistent native row identities invalidate the whole matrix;
    missing rows and request-level refusal never prove ACL causes or existence.
+   Optional explicit cell expectations compare only the same authorized native
+   typed read's selected public values using the formula expectation comparator.
+   At most 64 distinct pairs; no expected/observed value echo, extra authority
+   or read. Missing, censored, erroneous and incompatible values are unqualified;
+   request refusal or malformed row identities suppress all assertions.
+   This does not attest policy, schema identity, column kind or event effects.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
    supported safe shape and is distinct from stable mutation inputs.

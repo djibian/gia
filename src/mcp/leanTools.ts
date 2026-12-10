@@ -808,6 +808,11 @@ export function registerLeanTools(
   const reconcileDateSchema=z.tuple([z.literal("d"),reconcileSeconds]);
   const reconcileDateTimeSchema=z.tuple([z.literal("D"),reconcileSeconds,
     z.string().max(MAX_RECONCILIATION_TIMEZONE_LENGTH).regex(RECONCILIATION_TIMEZONE)]);
+  const nativeExpectationsSchema=z.array(z.object({
+    recordId:positiveIdSchema,columnId:publicStableIdSchema,
+    expected:z.union([z.string().max(4096),z.number().refine(value=>!Object.is(value,-0)),z.boolean(),z.null(),
+      reconcileListSchema,reconcileDateSchema,reconcileDateTimeSchema,reconcileRefSchema,reconcileRefListSchema])
+  }).strict()).min(1).max(64);
   const reconcileFieldsSchema=dictionarySchema(z.union([z.string().max(4096),z.number(),z.boolean(),reconcileListSchema,reconcileRefSchema,reconcileRefListSchema,reconcileDateSchema,reconcileDateTimeSchema,z.null()]),1)
     .refine(fields=>Object.keys(fields).length>=1&&Object.keys(fields).length<=MAX_RECONCILIATION_COLUMNS&&
       Object.keys(fields).every(key=>PUBLIC_FORMULA_COLUMN_ID.test(key)),"Use 1–32 public supported fields.");
@@ -1005,11 +1010,7 @@ export function registerLeanTools(
           includeDependencies: z.boolean().optional(),
           recordIds: z.array(positiveIdSchema).min(1).max(8)
             .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional(),
-          expectations:z.array(z.object({
-            recordId:positiveIdSchema,columnId:publicStableIdSchema,
-            expected:z.union([z.string().max(4096),z.number().refine(value=>!Object.is(value,-0)),z.boolean(),z.null(),
-              reconcileListSchema,reconcileDateSchema,reconcileDateTimeSchema,reconcileRefSchema,reconcileRefListSchema])
-          }).strict()).min(1).max(64).optional()
+          expectations:nativeExpectationsSchema.optional()
         }).strict().refine(input=>input.expectations===undefined||
           validCalculationExpectations(input.expectations,input.recordIds,input.columnIds),
           "Provide distinct supported expectations for explicitly selected record and column IDs."),
@@ -1103,8 +1104,11 @@ export function registerLeanTools(
           recordIds: z.array(positiveIdSchema).min(1).max(16)
             .refine(ids => new Set(ids).size === ids.length),
           columnIds: z.array(z.string().regex(/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/)).max(16)
-            .refine(ids => new Set(ids).size === ids.length)
-        }).strict(),
+            .refine(ids => new Set(ids).size === ids.length),
+          expectations:nativeExpectationsSchema.optional()
+        }).strict().refine(input=>input.expectations===undefined||
+          validCalculationExpectations(input.expectations,input.recordIds,input.columnIds),
+          "Provide distinct supported expectations for explicitly selected record and column IDs."),
         z.object({
           documentId: documentIdSchema,
           tableId: tableIdSchema,
@@ -1128,7 +1132,8 @@ export function registerLeanTools(
       try {
         if ("action" in input) {
           if (input.action === "observe_records_access") {
-            return textResult(await grist.observeRecordsAccess(input.documentId, input.tableId, input.recordIds, input.columnIds));
+            return textResult(await grist.observeRecordsAccess(input.documentId, input.tableId, input.recordIds, input.columnIds,
+              ...(input.expectations===undefined?[]:[input.expectations]) as []|[NonNullable<typeof input.expectations>]));
           }
           return textResult(await grist.observeRecordAccess(input.documentId, input.tableId, input.recordId, input.columnId, input.controlRecordId));
         }

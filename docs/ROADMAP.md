@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize the existing sparse native value expectations to explicit record
-access matrices, retaining the same current-credential ID-filtered typed
-read and field visibility observations. Share the formula expectation
-schema and comparison projection; no values echoed, extra read, metadata
-or policy attestation, new authority, hidden fields or existence inference.
-Qualify readable, masked, absent and refused cells using synthetic native
-ACL witnesses and preserve the legacy matrix/single-control shapes.
+No selected unfinished work.
 
 ## Deferred work
 

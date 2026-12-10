@@ -1397,6 +1397,16 @@ test("native access matrix is bounded, explicit, read-only and independently dis
   const schema=tool.options.inputSchema!;
   await tool.callback(schema.parse(request));
   assert.deepEqual(calls,[["doc-1","Items",[7,9,8],["Secret","Other"]]]);
+  const expectations=[{recordId:7,columnId:"Secret",expected:"known"},
+    {recordId:8,columnId:"Other",expected:["r","Items",[1,2]]}];
+  await tool.callback(schema.parse({...request,expectations}));
+  assert.deepEqual(calls[1],["doc-1","Items",[7,9,8],["Secret","Other"],expectations]);
+  for(const invalid of [{...request,expectations:[]},{...request,expectations:[expectations[0],expectations[0]]},
+    {...request,expectations:[{recordId:99,columnId:"Secret",expected:0}]},
+    {...request,expectations:[{recordId:7,columnId:"Unknown",expected:null}]},
+    {...request,columnIds:["manualSort"],expectations:[{recordId:7,columnId:"manualSort",expected:1}]},
+    {...request,expectations:[{recordId:7,columnId:"Secret",expected:["C"]}]}])
+    assert.throws(()=>schema.parse(invalid));
   for (const invalid of [{...request,recordIds:[]},{...request,recordIds:[7,7]},
     {...request,columnIds:["id"]},{...request,columnIds:["Other","Other"]},
     {...request,recordId:7},{...request,columnIds:undefined},{...request,linkKeys:{}},
