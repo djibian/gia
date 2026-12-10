@@ -79,10 +79,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    alone; no private ACL/share data is returned. Native skip evidence requires
    unique exact visible readback, unchanged schema and unrestricted policy
    after observation; otherwise it is withheld and effects remain uncertain.
-   Skipped slots are never created effects. Explicit composite Text keys use
-   the same fixed create-only path with 2–4 distinct qualified stored key
-   columns, exact per-tuple bounded native reads, homogeneous one-batch
-   scalar payloads and renewed Owner/unrestricted policy evidence. No
+   Skipped slots are never created effects. Explicit composite Text/ordinary Ref
+   keys use the same fixed create-only path with 2–4 distinct qualified stored
+   key columns, exact per-tuple bounded native typed reads, homogeneous one-batch
+   scalar payloads and renewed Owner/unrestricted policy evidence. Ref keys
+   require positive signed 32-bit row IDs, stable ordinary visible destination
+   identity and unpaired columns; convert to native IDs only for filters/PUT.
+   No target-row existence or reciprocal effects are attested. No
    composite fallback or Cartesian candidate scan is permitted. Nonqualified
    single-key seeds retain legacy creation semantics.
    Recovery observations after uncertain

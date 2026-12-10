@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
-import { readVisibleSchema } from "./visibleSchema.js";
+import { readVisibleSchema, ordinaryUnpairedReferenceTarget } from "./visibleSchema.js";
 import { selectNativeRows } from "./nativeCalculation.js";
-import { nativeLookupKeySupported } from "./recordEnsure.js";
+import { nativeLookupKeySupported, positiveNativeReference } from "./recordEnsure.js";
 
 export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
 export type RecordReconciliation=RecordExpectation&{fields:Record<string,unknown>};
@@ -46,17 +46,9 @@ function nativeMatchScalar(value:unknown):boolean {
   return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
 }
-function positiveNativeReference(value:unknown):value is ["R",string,number] {
-  // Native Reference extends Id, whose storage domain is signed 32-bit.
-  return referenceValue(value)&&value[0]==="R"&&value[2]>0&&value[2]<=2147483647;
-}
 function nativeMatchPair(expected:unknown,desired:unknown):boolean {
   return typeof expected===typeof desired&&nativeMatchScalar(expected)&&nativeMatchScalar(desired)||
     positiveNativeReference(expected)&&positiveNativeReference(desired)&&expected[1]===desired[1];
-}
-/** Translate a validated typed Ref to the native row-ID representation only at dispatch. */
-export function nativeMatchValue(value:unknown):unknown {
-  return positiveNativeReference(value)?value[2]:value;
 }
 export function nativeMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
   const keys=Object.keys(fields);
@@ -155,10 +147,7 @@ export function recordReconciliationSchema(response:unknown,tableId:string,keys:
       throw Error("Record reconciliation requires plain writable supported columns with exact native types.");
     const targetId=/^(?:Ref|RefList):(.+)$/.exec(type)?.[1];
     if(targetId!==undefined){
-      const target=tables.find(t=>t.id===targetId);
-      if(!target||target.fields.summarySourceTable!==0||target.fields.onDemand!==false||
-        (target.fields.locked!==undefined&&target.fields.locked!==false)||col.fields.reverseCol!==0)
-        throw Error("Record reconciliation requires an ordinary visible unpaired reference destination.");
+      const target=ordinaryUnpairedReferenceTarget(tables,col,targetId);
       return {id,colRef:col.fields.colRef,type,targetTableRef:target.fields.tableRef};
     }
     return {id,colRef:col.fields.colRef,type};

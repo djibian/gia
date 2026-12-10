@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { readVisibleSchema, type VisibleTable } from "./visibleSchema.js";
+import { readVisibleSchema, ordinaryUnpairedReferenceTarget, type VisibleTable } from "./visibleSchema.js";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type NativeObject = Record<string, unknown>;
@@ -11,13 +11,26 @@ export function compositeSeedKeySupported(key:readonly string[]):boolean {
   return key.length>=2&&key.length<=4&&new Set(key).size===key.length&&
     Array.from(key).every(id=>typeof id==="string"&&nativeLookupKeySupported(id));
 }
-/** Encode an ordered tuple injectively; never concatenate with a delimiter. */
-export function seedKeyTuple(key:SeedKey,fields:Record<string,unknown>):string[] {
+type NativeReferenceKey=["R",string,number];
+/** Native Reference extends Id, whose storage domain is signed 32-bit. */
+export function positiveNativeReference(value:unknown):value is NativeReferenceKey {
+  return Array.isArray(value)&&value.length===3&&value[0]==="R"&&
+    typeof value[1]==="string"&&PUBLIC_FORMULA_COLUMN_ID.test(value[1])&&
+    Number.isSafeInteger(value[2])&&value[2]>0&&value[2]<=2147483647;
+}
+/** Translate validated reference identity only at native dispatch/read. */
+export function nativeLookupValue(value:unknown):unknown {
+  return positiveNativeReference(value)?value[2]:value;
+}
+/** Encode an ordered typed tuple injectively; never concatenate with a delimiter. */
+export function seedKeyTuple(key:SeedKey,fields:Record<string,unknown>):(string|NativeReferenceKey)[] {
   return seedKeyColumns(key).map(id=>{
     const value=fields?.[id];
-    if(!fields||!Object.hasOwn(fields,id)||typeof value!=="string"||
-      !value.trim()||value.length>128)throw Error("A nonempty Text reconciliation key component of at most 128 characters is required.");
-    return value;
+    if(fields&&Object.hasOwn(fields,id)){
+      if(typeof value==="string"&&value.trim()&&value.length<=128)return value;
+      if(typeof key!=="string"&&positiveNativeReference(value))return value;
+    }
+    throw Error("A nonempty Text reconciliation key component of at most 128 characters or a qualified composite Ref is required.");
   });
 }
 
@@ -31,16 +44,28 @@ export function readKeyedRecordSchema(
   response: unknown, tableId: string, key: SeedKey,
   records: readonly {fields: Record<string, unknown>}[]
 ) {
-  const table = readVisibleSchema(response).find(t => t.id === tableId);
+  const tables=readVisibleSchema(response);
+  const table = tables.find(t => t.id === tableId);
   if (!table || table.columns.length === 0 || table.columns.length >= 2000) {
     throw new Error("Native table or column metadata is missing or exceeds the bounded read.");
   }
   const byId = new Map(table.columns.map(c => [c.id, c.fields]));
+  const keyTargets:{columnId:string;tableRef:number}[]=[];
   for(const id of seedKeyColumns(key)){
-    const column=byId.get(id);
-    if (!column || column.type !== "Text" || column.isFormula !== false) {
-      throw new Error("Each reconciliation key must be an existing non-formula Text column.");
+    const column=table.columns.find(c=>c.id===id);
+    const type=column?.fields.type;
+    if(column&&column.fields.isFormula===false&&type==="Text"&&
+      (typeof key==="string"||records.every(row=>typeof row.fields[id]==="string")))continue;
+    if(typeof key!=="string"&&column&&column.fields.isFormula===false&&column.fields.formula===""&&
+      typeof type==="string"&&type.startsWith("Ref:")&&records.every(row=>{
+        const value=row.fields[id];
+        return positiveNativeReference(value)&&type==="Ref:"+value[1];
+      })){
+      const target=ordinaryUnpairedReferenceTarget(tables,column,type.slice(4));
+      keyTargets.push({columnId:id,tableRef:target.fields.tableRef});
+      continue;
     }
+    throw new Error("Each reconciliation key must be an existing non-formula Text or qualified composite Ref column.");
   }
   for (const {fields} of records) {
     for (const columnId of Object.keys(fields)) {
@@ -50,7 +75,7 @@ export function readKeyedRecordSchema(
       }
     }
   }
-  return table;
+  return keyTargets.length?{...table,keyTargets}:table;
 }
 
 /** Read exactly zero or one owner-visible native row; never guess between duplicates. */
@@ -154,9 +179,10 @@ export function createOnlyRecordsSupported(key:SeedKey,records:readonly {fields:
   catch { return false; }
   return keys.length>=1&&keys.length<=32&&seedKeyColumns(key).every(id=>keys.includes(id))&&
     keys.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id))&&new Set(tuples).size===tuples.length&&records.every(row=>
-      isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.values(row.fields).every(value=>
+      isDeepStrictEqual(Object.keys(row.fields).sort(),keys)&&Object.entries(row.fields).every(([id,value])=>
         typeof value==="string"||typeof value==="boolean"||
-        typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)));
+        typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
+        typeof key!=="string"&&seedKeyColumns(key).includes(id)&&positiveNativeReference(value)));
 }
 
 export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
@@ -172,7 +198,9 @@ export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
       col.type==="Int"?Number.isSafeInteger(value)&&(typeof key==="string"||
         typeof value==="number"&&value>= -2147483648&&value<=2147483647):
       col.type==="Numeric"?typeof value==="number":
-      col.type==="Bool"?typeof value==="boolean":false);
+      col.type==="Bool"?typeof value==="boolean":
+      typeof key!=="string"&&seedKeyColumns(key).includes(id)&&positiveNativeReference(value)&&
+        col.type==="Ref:"+value[1]&&col.reverseCol===0);
   }));
 }
 

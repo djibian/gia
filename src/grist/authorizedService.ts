@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
   planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError, nativeMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
-import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords, seedKeyColumns, seedKeyTuple, compositeSeedKeySupported, type SeedKey } from "./recordEnsure.js";
+import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords, seedKeyColumns, seedKeyTuple, compositeSeedKeySupported, nativeLookupValue, type SeedKey } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
 import type { AuthorizationService } from "../auth/authorizationService.js";
@@ -2589,7 +2589,7 @@ export class AuthorizedGristService {
         const ids:(number|undefined)[]=[];
         for(const [index,tuple] of keys.entries()){
           const response=await this.inner.queryRecords(id,tableId,{
-            filter:Object.fromEntries(keyColumns.map((column,i)=>[column,[tuple[i]!]])),
+            filter:Object.fromEntries(keyColumns.map((column,i)=>[column,[nativeLookupValue(tuple[i]!)]])),
             limit:2,hidden:false,cellFormat:"typed"
           });
           const recordId=readUniqueTextKeyRecord(response,records[index]!.fields);

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
-import { createOnlyRecordsSupported, type SeedKey } from "./recordEnsure.js";
-import { nativeMatchSupported, nativeMatchValue, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
+import { createOnlyRecordsSupported, nativeLookupValue, type SeedKey } from "./recordEnsure.js";
+import { nativeMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1398,8 +1398,8 @@ export class GristService {
     const actions=batches.map(rows=>[
       "BulkAddOrUpdateRecord",tableId,
       {id:rows.map(row=>row.id),...Object.fromEntries(Object.keys(rows[0]!.expected).map(key=>
-        [key,rows.map(row=>nativeMatchValue(row.expected[key]))]))},
-      Object.fromEntries(Object.keys(rows[0]!.fields).map(key=>[key,rows.map(row=>nativeMatchValue(row.fields[key]))])),
+        [key,rows.map(row=>nativeLookupValue(row.expected[key]))]))},
+      Object.fromEntries(Object.keys(rows[0]!.fields).map(key=>[key,rows.map(row=>nativeLookupValue(row.fields[key]))])),
       {add:false,update:true,on_many:"none"}
     ]);
     const response=jsonRecord(await this.client.applyUserActions(documentId,actions));

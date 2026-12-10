@@ -358,11 +358,16 @@ write must be explicitly reconciled before repetition. No new MCP tool.
 Both keyed actions alternatively accept `keyColumnIds` (exactly 2–4 distinct
 nonreserved public column IDs), mutually exclusive with `keyColumnId`.
 Each component must be a plain stored Text column with a nonblank exact string
-of at most 128 characters; each requested tuple must be distinct. No trimming,
-normalization or concatenation of the values. The entire composite request,
+of at most 128 characters, or an ordinary unpaired Ref column with an exact typed
+`["R",destinationTableId,rowId]` value and positive signed 32-bit row ID.
+All Ref destinations must be ordinary visible unlocked tables with stable native
+table identities, rechecked throughout. No zero Ref, RefList, reciprocal
+references, display-label resolution or target-row existence claim. Each
+requested typed tuple must be distinct; no trimming, normalization or
+concatenation of values. The entire composite request,
 including already-present rows, must fit a single configured native create-only
-batch of homogeneous qualified scalar fields (Text, Bool, signed 32-bit Int,
-finite Numeric), on an ordinary unlocked table in a verified unrestricted
+batch of homogeneous qualified fields (Text, Bool, signed 32-bit Int,
+finite Numeric, plus qualified Ref components only in key columns), on an ordinary unlocked table in a verified unrestricted
 bootstrap document. Native lookup qualification is required for composite requests; unqualified deployments retain only the existing single-key legacy seeding path. Composite requests have no legacy POST fallback, including
 when policy or metadata cannot be verified. Owner and unrestricted policy are
 checked before exact reads and again before dispatch or no-op; post-write
@@ -374,11 +379,12 @@ IN filters are not a paired tuple query; no Cartesian candidate search or
 unbounded scan is used. At most 16 tuples and the existing total read capacity
 requirement (2 for one row, 2n+1 for a batch) apply. The fixed create-only PUT
 places every component in the native require map and only remaining fields
-in the payload. Shared no-op, creation, acknowledgement and recovery envelopes
+in the payload. Typed Ref keys retain destination identity for all comparisons;
+only native filter and PUT keys use the corresponding numeric row ID. Shared no-op, creation, acknowledgement and recovery envelopes
 are unchanged. No global unique index, transaction across reads or atomic
 policy/schema assertion is introduced.
 
-`grist_add_records(action="ensure_records")` reconciles 2–16 distinct Text-keyed rows
+`grist_add_records(action="ensure_records")` reconciles 2–16 distinct keyed rows
 on one existing table in a single bounded request. The Owner-gated, complete
 multi-key read rejects duplicate requested or persisted keys, conflicting values,
 non-writable columns and truncated results before creating missing rows.

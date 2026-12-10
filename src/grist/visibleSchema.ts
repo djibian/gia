@@ -41,3 +41,12 @@ export function readVisibleSchema(response:unknown,maxTables=1000):VisibleTable[
   }
   return result;
 }
+
+/** Bind an ordinary unpaired reference to its stable visible destination. */
+export function ordinaryUnpairedReferenceTarget(tables:readonly VisibleTable[],column:VisibleColumn,targetId:string):VisibleTable {
+  const target=tables.find(t=>t.id===targetId);
+  if(!target||target.fields.summarySourceTable!==0||target.fields.onDemand!==false||
+    (target.fields.locked!==undefined&&target.fields.locked!==false)||column.fields.reverseCol!==0)
+    throw Error("Record reconciliation requires an ordinary visible unpaired reference destination.");
+  return target;
+}
