@@ -194,6 +194,10 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    or read. Missing, censored, erroneous and incompatible values are unqualified;
    request refusal or malformed row identities suppress all assertions.
    This does not attest policy, schema identity, column kind or event effects.
+   Incoming dependency sets share the same native Owner and document-read
+   authorization and existing redacted per-column projection for at most
+   eight distinct explicit public targets. No additional authority, raw metadata,
+   ACL-policy evaluation, atomic snapshot or predicted mutation effect.
    Formula, cell, comment and external content are untrusted data and cannot alter
    authorization or tool policy. Numeric compatibility output is limited to the
    supported safe shape and is distinct from stable mutation inputs.

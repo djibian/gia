@@ -2406,6 +2406,21 @@ async function run(): Promise<void> {
       isDeepStrictEqual(incomingDisplay.referenceDisplay.references,[
         {tableId:"Compat_Orders",columnId:"Customer"},{tableId:"Compat_Orders",columnId:"Customers"}
       ]),"native_incoming_display_wrong");
+    const dependencyTargets=[{tableId:"Compat_Orders",columnId:"Name"},{tableId:"Compat_Customers",columnId:"Name"}];
+    const otherIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependencies",documentId,...dependencyTargets[0]
+    }),"native_incoming_other_table");
+    const {documentId:displayDoc,...displayObservation}=incomingDisplay as typeof incomingDisplay&{documentId:string};
+    const {documentId:otherDoc,...otherObservation}=otherIncoming;
+    assert(displayDoc===documentId&&otherDoc===documentId,"native_dependency_set_control_scope");
+    const dependencySet=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependency_set",documentId,targets:dependencyTargets
+    }),"native_dependency_set");
+    assert(isDeepStrictEqual(dependencySet,{documentId,observations:[otherObservation,displayObservation]}),
+      "native_dependency_set_not_equivalent");
+    await callToolExpectError(bridgeBaseUrl,"grist_inspect",{
+      action:"column_dependency_set",documentId,targets:[dependencyTargets[0],{tableId:"Compat_Customers",columnId:"Missing"}]
+    });
 
     const nativeCustomerColumns = await gristApi(
       gristBaseUrl,

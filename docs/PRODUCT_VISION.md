@@ -121,7 +121,10 @@ calendar and custom mapping roles, and common or independent field-local native 
 with explicit text/AST agreement, plus advisory incoming same-table and one-hop
 ordinary formula and common column, raw-row or independent widget-field
 conditional-style references through the
-existing lexical tokenizer and verified style-helper observation. Independent incomplete domains do not hide
+existing lexical tokenizer and verified style-helper observation. Bounded explicit
+column sets across ordinary visible tables share one Owner-gated native
+metadata acquisition and the same independent per-target projections, without
+a graph, cache or atomic snapshot. Independent incomplete domains do not hide
 known references or relax mutation requirements. Incoming common and independent
 field-local reference display pointers share the persisted target matcher and
 native ownership distinction. Explicit native column rename
