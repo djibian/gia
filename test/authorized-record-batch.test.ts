@@ -28,6 +28,7 @@ function harness(options: {
   preflightChange?: "schema" | "rows" | "tableRef" | "colRef";
   postSchemaChange?: boolean;
   maxReadRecords?: number;
+  maxWriteRecords?: number;
   single?: boolean;
   requestedCount?: number;
   acknowledgement?: "replaced" | "swapped" | "incomplete" | "duplicate" | "batched" | "partial_match" | "prefix_conflict" | "prefix_match";
@@ -49,6 +50,7 @@ function harness(options: {
   const service = {
     nativeLookupQualified:options.nativeLookupQualified??true,
     maxReadRecords: options.maxReadRecords ?? 100,
+    maxWriteRecords:options.maxWriteRecords??100,
     writeBatchRecords:16,
     hasUnrestrictedBootstrapPolicy:async()=>{
       policyReads++;
@@ -629,5 +631,53 @@ test("composite keyed seeding retains exact bounded reads when the deployment re
     assert.equal(h.state().writes,1);
     assert.equal(h.state().reads,single?4:8);
     assert.equal(h.state().rows.length,single?1:2);
+  }
+});
+
+test("keyed preview uses the same preflight and returns request-correlated observations only",async()=>{
+  const existing={id:42,fields:{...inputs[1]!.fields}};
+  const h=harness({initial:[existing]});
+  const preview=()=>h.service.ensureRecords("doc","Stages","Name",inputs,{preview:true});
+  assert.deepEqual(await preview(),{documentId:"doc",tableId:"Stages",preview:true,
+    recordIds:[null,42],pendingCreationIndices:[0]});
+  assert.deepEqual(h.state().rows,[existing]);
+  assert.equal(h.state().writes,0);
+  assert.equal(h.state().reads,2);
+  assert.equal(h.state().schemaReads,2);
+  await h.service.ensureRecords("doc","Stages","Name",inputs);
+  assert.deepEqual(await preview(),{documentId:"doc",tableId:"Stages",preview:true,
+    recordIds:[43,42],pendingCreationIndices:[]});
+  assert.equal(h.state().writes,1);
+  const single=harness({single:true,maxWriteRecords:0});
+  assert.deepEqual(await single.service.ensureRecord("doc","Stages","Name",inputs[0]!,{preview:true}),
+    {documentId:"doc",tableId:"Stages",preview:true,recordIds:[null],pendingCreationIndices:[0]});
+  assert.equal(single.state().writes,0);
+  for(const options of [{ownerDenied:true},{grantDenied:true},{maxReadRecords:4},{maxWriteRecords:1},
+    {preflightChange:"schema" as const},{preflightChange:"rows" as const},
+    {initial:[{id:2,fields:{Name:"A",Qty:99}}]},
+    {initial:[{id:2,fields:inputs[0]!.fields},{id:3,fields:inputs[0]!.fields}]}]){
+    const q=harness(options);
+    await assert.rejects(q.service.ensureRecords("doc","Stages","Name",inputs,{preview:true}));
+    assert.equal(q.state().writes,0);
+  }
+});
+
+test("composite Ref preview preserves typed identity and refuses unqualified or drifting plans",async()=>{
+  const key=["Name","GroupCode"],records:RowSeed[]=[
+    {fields:{Name:"A",GroupCode:["R","Targets",1],Qty:1}},
+    {fields:{Name:"A",GroupCode:["R","Targets",2],Qty:2}}
+  ];
+  const initial=[{id:42,fields:records[0]!.fields}];
+  const h=harness({composite:true,refKey:true,createOnly:"mixed",initial});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages",key,records,{preview:true}),
+    {documentId:"doc",tableId:"Stages",preview:true,recordIds:[42,null],pendingCreationIndices:[1]});
+  assert.deepEqual(h.state().rows,initial);
+  assert.equal(h.state().reads,4);
+  assert.equal(h.state().writes,0);
+  for(const options of [{nativeLookupQualified:false},{targetDrift:"pre" as const},
+    {policy:"restricted" as const},{policy:"drift" as const},{maxWriteRecords:1}]){
+    const q=harness({composite:true,refKey:true,createOnly:"mixed",initial,...options});
+    await assert.rejects(q.service.ensureRecords("doc","Stages",key,records,{preview:true}));
+    assert.equal(q.state().writes,0);
   }
 });

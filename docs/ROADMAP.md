@@ -4,15 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-### Preview the bounded record lifecycle
-
-Extend the existing non-writing reconciliation preview to keyed creation and
-verified deletion. Reuse exactly the execution preflight, authority, stable
-identity, native policy and deployment limits. Return only request-correlated
-existing IDs and pending creation indices or deletion IDs, never values,
-reservations, simulated native effects or postcondition claims. Preserve normal
-execution and existing preview shapes. Qualify against the retained native
-fixtures; no new tool, generic planner or transaction.
+No selected unfinished work.
 
 ## Deferred work
 

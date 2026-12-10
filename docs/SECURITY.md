@@ -102,7 +102,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    bundle acknowledgement is uncertain. Acknowledged row IDs are not verified
    postconditions. The optional preview retains the write grant and all
    preflight checks and returns only pending row and column identifiers
-   before any native write. Execution repeats preflight. ChoiceList
+   before any native write. Keyed creation and verified deletion previews
+   likewise retain execution authorization, applicable native policy, stable
+   identity and bounds; only observed row IDs, pending creation indices or
+   pending deletion IDs leave Gia. No reservation, simulated native acceptance
+   or persisted effect is claimed. Execution repeats preflight. ChoiceList
    reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible
