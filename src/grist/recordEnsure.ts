@@ -201,7 +201,7 @@ export function useNativeCreateOnly(table:VisibleTable,key:SeedKey,
   return records.every(row=>Object.entries(row.fields).every(([id,value])=>{
     const col=byId.get(id);
     return col?.isFormula===false&&col.formula===""&&(
-      col.type==="Text"||typeof key!=="string"&&col.type==="Choice"?typeof value==="string":
+      col.type==="Text"||typeof key!=="string"&&col.type==="Choice"&&!seedKeyColumns(key).includes(id)?typeof value==="string":
       col.type==="Int"?Number.isSafeInteger(value)&&(typeof key==="string"||
         typeof value==="number"&&value>= -2147483648&&value<=2147483647):
       col.type==="Numeric"?typeof value==="number":
