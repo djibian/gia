@@ -1563,3 +1563,32 @@ test("construction preview is explicit on reconciled actions only",async()=>{
   assert.throws(()=>registration.find(e=>e.name==="grist_add_ui")!.options.inputSchema!.parse(
     {...inputs[2][1],action:"create_page",preview:true}));
 });
+
+test("native identity maintenance previews are explicit and preserve legacy dispatch",async()=>{
+  const calls:unknown[]=[];
+  const registration=capture(Object.fromEntries(["renameColumn","deleteColumns","deleteTable"]
+    .map(name=>[name,async(...args:unknown[])=>{calls.push([name,...args]);return {};} ])));
+  const tool=registration.find(entry=>entry.name==="grist_change_structure")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const base={documentId:"doc",tableId:"Items"};
+  const inputs=[
+    {...base,action:"rename_column",oldColumnId:"A",newColumnId:"B"},
+    {...base,action:"delete_columns",columnIds:["B","A"]},
+    {...base,action:"delete_table"}
+  ];
+  for(const input of inputs){
+    await tool.callback(schema.parse(input));
+    await tool.callback(schema.parse({...input,preview:true}));
+    assert.equal(schema.safeParse({...input,preview:false}).success,false);
+    assert.equal(schema.safeParse({...input,preview:"true"}).success,false);
+  }
+  assert.deepEqual(calls,[
+    ["renameColumn","doc","Items","A","B"],
+    ["renameColumn","doc","Items","A","B",{preview:true}],
+    ["deleteColumns","doc","Items",["B","A"]],
+    ["deleteColumns","doc","Items",["B","A"],{preview:true}],
+    ["deleteTable","doc","Items"],["deleteTable","doc","Items",{preview:true}]
+  ]);
+  assert.throws(()=>schema.parse({...inputs[0],oldColumnId:"gristHelper_Secret",preview:true}));
+  assert.throws(()=>schema.parse({...inputs[1],columnIds:["manualSort"],preview:true}));
+});

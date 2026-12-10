@@ -149,6 +149,23 @@ requested names, not created identities. No native acceptance, reservation,
 persisted effect or cross-operation snapshot is claimed. Execution repeats
 preflight.
 
+`grist_change_structure` actions `rename_column`, `delete_columns` and
+`delete_table` also accept optional literal `preview:true`. The existing
+schema-write grant, public table boundary, item bounds, target identity
+resolution and initial native freshness check still apply. Preview source
+column IDs must be public ordinary identifiers (no metadata/helper/row IDs).
+It returns `{documentId,tableId,preview:true,oldColumnId,requestedNewColumnId,pendingRename:true}`,
+`{documentId,tableId,preview:true,pendingDeletionColumnIds}` (in request order),
+or `{documentId,tableId,preview:true,pendingDeletionTableId}`, respectively.
+No native mutation is dispatched. The rename name is requested, not a
+predicted canonical ID. Censored or missing targets, ambiguous metadata and
+detected drift refuse the preview. Column deletion preview checks all requested
+identities at the initial preflight; subsequent per-column checks depend on
+actual native effects. No later batch readiness, acceptance, dependent cascade,
+reservation, persisted effect or transaction is claimed. Compose separate
+dependency inspection and explicit native execution; execution repeats checks.
+Omitted preview retains the existing mutation and result contract.
+
 `grist_change_records(action="reconcile_record")` reconciles one existing
 row by positive safe `recordId` and two maps `expected` and `fields` (desired
 values) with identical sets of 1–32 public column IDs. It requires the existing

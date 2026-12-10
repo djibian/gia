@@ -1434,7 +1434,8 @@ export function registerLeanTools(
           .object({
             action: z.literal("delete_table"),
             documentId: documentIdSchema,
-            tableId: tableIdSchema
+            tableId: tableIdSchema,
+            preview:z.literal(true).optional()
           })
           .strict(),
         z
@@ -1701,9 +1702,11 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             oldColumnId: columnIdSchema,
-            newColumnId: columnIdSchema
+            newColumnId: columnIdSchema,
+            preview:z.literal(true).optional()
           })
-          .strict(),
+          .strict().refine(input=>input.preview!==true||PUBLIC_FORMULA_COLUMN_ID.test(input.oldColumnId),
+            "Schema preview requires a public source column ID."),
         z
           .object({
             action: z.literal("delete_columns"),
@@ -1715,9 +1718,11 @@ export function registerLeanTools(
             ).refine(
               (ids) => new Set(ids).size === ids.length,
               "Column IDs must be unique."
-            )
+            ),
+            preview:z.literal(true).optional()
           })
-          .strict(),
+          .strict().refine(input=>input.preview!==true||input.columnIds.every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id)),
+            "Schema preview requires public source column IDs."),
         z
           .object({
             action: z.literal("ensure_owner_schema_guard"),
@@ -1812,7 +1817,8 @@ export function registerLeanTools(
             );
           case "delete_table":
             return textResult(
-              await grist.deleteTable(input.documentId, input.tableId)
+              await grist.deleteTable(input.documentId, input.tableId,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}])
             );
           case "update_columns":
             return textResult(
@@ -1922,7 +1928,8 @@ export function registerLeanTools(
                 input.documentId,
                 input.tableId,
                 input.oldColumnId,
-                input.newColumnId
+                input.newColumnId,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
           case "delete_columns":
@@ -1930,7 +1937,8 @@ export function registerLeanTools(
               await grist.deleteColumns(
                 input.documentId,
                 input.tableId,
-                input.columnIds
+                input.columnIds,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
           case "ensure_owner_schema_guard":

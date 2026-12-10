@@ -113,7 +113,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    and freshness checks as execution; disclose only requested or observed
    public IDs and pending creation status. Summary widget previews retain
    the existing native Owner and grouping checks. No creation, reservation,
-   shared snapshot or native acceptance is inferred. ChoiceList
+   shared snapshot or native acceptance is inferred. Explicit column rename,
+   column deletion and table deletion previews retain their existing schema
+   grant, native current-credential target identity and initial freshness
+   checks; preview source columns are public IDs. Censored/missing targets
+   cannot qualify, private refs and unrelated metadata stay internal. No
+   native writes, cascade prediction, canonicalization, later batch readiness
+   or reservation; execution repeats checks. ChoiceList
    reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible

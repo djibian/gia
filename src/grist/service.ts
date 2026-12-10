@@ -827,7 +827,7 @@ export class GristService {
     return byRef;
   }
 
-  async deleteTable(documentIdOrUrl: string, tableId: string): Promise<unknown> {
+  async deleteTable(documentIdOrUrl: string, tableId: string, options:{preview?:boolean}={}): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
     const read = () => this.readDeletionIdentities(documentId, "tables");
@@ -835,6 +835,7 @@ export class GristService {
     const target = [...before].find(([, identity]) => identity.name === tableId);
     if (!target || !isDeepStrictEqual(before, await read()))
       throw new Error("Native table identity is unavailable or changed before deletion; reconcile first.");
+    if(options.preview===true)return {documentId,tableId,preview:true,pendingDeletionTableId:tableId};
     await this.client.applyUserActions(documentId, [["RemoveTable", tableId]]);
     try {
       const after = await read();
@@ -1133,7 +1134,8 @@ export class GristService {
     documentIdOrUrl: string,
     tableId: string,
     oldColumnId: string,
-    newColumnId: string
+    newColumnId: string,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
@@ -1142,8 +1144,12 @@ export class GristService {
     if (oldColumnId === newColumnId) {
       throw new Error("New column ID must differ from the current column ID.");
     }
+    if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(oldColumnId))
+      throw new Error("Schema preview requires a public source column ID.");
     const read=()=>this.client.listColumns(documentId,tableId,{hidden:true});
     const {before,refs:[targetRef]}=await freshSchemaTargets("columns",[oldColumnId],read);
+    if(options.preview===true)return {documentId,tableId,preview:true,oldColumnId,
+      requestedNewColumnId:newColumnId,pendingRename:true};
     const response = await this.client.applyUserActions(documentId, [
       ["RenameColumn", tableId, oldColumnId, newColumnId]
     ]);
@@ -1184,13 +1190,16 @@ export class GristService {
   async deleteColumns(
     documentIdOrUrl: string,
     tableId: string,
-    columnIds: string[]
+    columnIds: string[],
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
     this.assertSchemaCount(columnIds.length);
     this.assertUniqueStrings(columnIds, "Column IDs");
     for (const columnId of columnIds) this.assertIdentifier(columnId, "Column ID");
+    if(options.preview===true&&columnIds.some(id=>!PUBLIC_FORMULA_COLUMN_ID.test(id)))
+      throw new Error("Schema preview requires public source column IDs.");
 
     const read = async () => ({
       tables: await this.readDeletionIdentities(documentId, "tables"),
@@ -1206,6 +1215,14 @@ export class GristService {
       if (ref === undefined) throw new Error("Native column identity is unavailable.");
       targetRefs.set(id, ref);
     }
+    const assertFresh=async()=>{
+      if(!isDeepStrictEqual(before,await read()))
+        throw new Error("Native schema identities changed before column deletion; reconcile first.");
+    };
+    if(options.preview===true){
+      await assertFresh();
+      return {documentId,tableId,preview:true,pendingDeletionColumnIds:[...columnIds]};
+    }
     const verified: string[] = [];
     await this.executeBatches(
       "deleteColumns",
@@ -1215,10 +1232,10 @@ export class GristService {
         const ref = targetRefs.get(id)!;
         const identity = before.columns.get(ref);
         if (before.tables.get(tableRef)?.name !== tableId ||
-            identity?.parentRef !== tableRef || identity.name !== id ||
-            !isDeepStrictEqual(before, await read())) {
+            identity?.parentRef !== tableRef || identity.name !== id) {
           throw new Error("Native schema identities changed before column deletion; reconcile first.");
         }
+        await assertFresh();
         await this.client.deleteColumn(documentId, tableId, id);
         try {
           const after = await read();
