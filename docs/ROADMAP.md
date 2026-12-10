@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Generalize existing no-write reconciliation previews to explicit native schema
-identity maintenance: column rename, column deletion and table deletion. Reuse
-the actual authorized target identity and freshness preflight, return only
-requested/observed public targets, distinguish requested rename names from
-native canonicalization, and prove no writes in existing native regressions.
-No prediction of cascades, native acceptance, reservation, transaction or
-additional authority. Remove this task on convergence.
+No selected unfinished work.
 
 ## Deferred work
 
