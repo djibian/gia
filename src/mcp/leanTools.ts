@@ -1599,8 +1599,10 @@ export function registerLeanTools(
           .strict(),
         z.object({
           action:z.literal("patch_style_rules"),documentId:documentIdSchema,tableId:tableIdSchema,
-          columnId:columnIdSchema.optional(),widgetId:positiveIdSchema.optional(),patch:stylePatchSchema
-        }).strict(),
+          columnId:columnIdSchema.optional(),widgetId:positiveIdSchema.optional(),patch:stylePatchSchema,
+          preview:z.literal(true).optional()
+        }).strict().refine(input=>input.preview!==true||input.columnId===undefined||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId),
+          "Style preview requires a public column ID."),
         z
           .object({
             action: z.literal("style_rules"),
@@ -1904,7 +1906,7 @@ export function registerLeanTools(
           case "patch_style_rules":
             return textResult(await grist.patchStyleRules(input.documentId,{
               tableId:input.tableId,columnId:input.columnId,widgetId:input.widgetId
-            },input.patch));
+            },input.patch,...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "style_rules":
             return textResult(await grist.changeColumnStyleRule(
               input.documentId, input.tableId, input.columnId, {
