@@ -125,6 +125,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    exact option planning and freshness check when a change is pending.
    No option values or private refs leave the preview; only target IDs,
    source and pending-change status. No dispatch or native rendering claim.
+   Widget update previews retain the same schema-write grant, applicable
+   native Owner proof, explicit confirmations, approved-widget restrictions
+   and freshness checks as execution. The native bundle planner is pure;
+   previews expose only document/page/widget IDs and pending dispatch status,
+   not options, private references, native acceptance or persisted effects.
    ChoiceList
    reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
