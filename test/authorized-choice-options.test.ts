@@ -8,7 +8,7 @@ import { errorResult } from "../src/mcp/results.js";
 import type { GristService } from "../src/grist/service.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error; drift?: boolean } = {}) {
+function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error; drift?: boolean; fieldOptions?:unknown } = {}) {
   let reads = 0, writes = 0;
   let raw = JSON.stringify({ choices: opts.choices ?? ["validé"], custom: { keep: true },
     choiceOptions: { "validé": { fillColor: "#12AB34" } }, formRequired: true });
@@ -22,6 +22,17 @@ function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; cho
         ...(opts.formula ? {formula: opts.corruptFormula && writes ? "$Changed" : "$Other"} : {}),
         widgetOptions: opts.corrupt && writes || opts.drift && reads>1 ? "{}" : raw
       } }] };
+    },
+    queryRecords:async(_doc:string,table:string)=>{
+      reads++;
+      const records:Record<string,unknown[]> = {
+        _grist_Tables:[{id:1,fields:{tableId:"Stages",rawViewSectionRef:10}}],
+        _grist_Tables_column:[{id:2,fields:{parentId:1,colId:"Status",type:opts.type??"Choice",
+          isFormula:false,formula:"",widgetOptions:raw}}],
+        _grist_Views_section:[{id:7,fields:{tableRef:1,parentId:3}}],
+        _grist_Views_section_field:[{id:8,fields:{parentId:7,colRef:2,widgetOptions:opts.fieldOptions}}]
+      };
+      return {records:records[table]??[]};
     },
     updateColumns: async (_doc: string, _table: string,
       columns: Array<{ id: string; fields: { widgetOptions: string } }>) => {
@@ -366,4 +377,43 @@ test("field ownership preview shares explicit transition preflight without write
     assert.deepEqual(await run(restore),{...base,source:"column",pendingChange:false});
     assert.equal(writes,2);
   }
+});
+
+test("combined presentation inspection shares one authorized acquisition and independent domains",async()=>{
+  for(const opts of [{},{type:"Numeric"},{fieldOptions:""},{fieldOptions:'{"choices":["Local"],"alignment":"left","opaque":"private"}'},
+    {type:"Numeric",fieldOptions:'{"numMode":"unsupported-private","fontBold":true}'}]){
+    const widgetId=Object.hasOwn(opts,"fieldOptions")?7:undefined;
+    const h=harness(opts);
+    const combined=await h.service.inspectPresentationOptions("doc","Stages","Status",widgetId);
+    assert.equal(h.current().reads,widgetId===undefined?1:4);
+    assert.equal(h.current().writes,0);
+    const controls=harness(opts);
+    const strip=(value:unknown)=>{
+      const {documentId,tableId,columnId,widgetId,source,...projection}=value as Record<string,unknown>;
+      assert.equal(documentId,"doc");assert.equal(tableId,"Stages");assert.equal(columnId,"Status");
+      return {source,projection};
+    };
+    const [choice,format,appearance]=await Promise.all([
+      controls.service.inspectChoiceOptions("doc","Stages","Status",widgetId),
+      controls.service.inspectFormatOptions("doc","Stages","Status",widgetId),
+      controls.service.inspectAppearanceOptions("doc","Stages","Status",widgetId)
+    ]).then(values=>values.map(strip));
+    assert.deepEqual(combined,{documentId:"doc",tableId:"Stages",columnId:"Status",
+      ...(widgetId===undefined?{}:{widgetId,source:choice!.source}),
+      choiceOptions:choice!.projection,formatOptions:format!.projection,appearanceOptions:appearance!.projection});
+    assert.equal(controls.current().reads,widgetId===undefined?3:12);
+    assert(!JSON.stringify(combined).includes("private"));
+    assert(!JSON.stringify(combined).includes("opaque"));
+  }
+  const unknown=harness({fieldOptions:42});
+  assert.deepEqual(await unknown.service.inspectPresentationOptions("doc","Stages","Status",7),
+    {documentId:"doc",tableId:"Stages",columnId:"Status",widgetId:7,source:"unknown",status:"incomplete"});
+  for(const opts of [{denied:true},{editor:true}]){
+    const h=harness(opts);
+    await assert.rejects(h.service.inspectPresentationOptions("doc","Stages","Status",7),/DENIED|Owner/);
+    assert.equal(h.current().reads,0);
+  }
+  const invalid=harness();
+  await assert.rejects(invalid.service.inspectPresentationOptions("doc","Stages","gristHelper_Private"),/public/);
+  assert.equal(invalid.current().reads,0);
 });
