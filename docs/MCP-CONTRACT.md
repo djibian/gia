@@ -1438,6 +1438,22 @@ calculation values, not a simulator, truthiness conversion, applied style
 combination or rendered appearance. No visual qualification or new mutation
 authority is implied.
 
+`grist_inspect(action="style_rule_set",documentId,tableId,targets,includeDependencies?,recordIds?)`
+accepts 2–8 distinct explicit owners on one ordinary public table, each
+`{columnId?,widgetId?}` with the same scope semantics; `{}` selects raw-row
+rules, widgetId requires a public columnId. It shares the same Owner/read
+authorization and one acquisition of the required native metadata. Returns
+`{documentId,tableId,observations:[...]}` in request order, where each
+observation retains its public selectors, scope and existing structural
+projection. Optional 1–8 distinct record IDs share one typed row read and
+metadata recheck; each observation has its existing ordered calculation
+classification and effective persisted source. No eligible helpers means no
+row read. Missing/ambiguous targets or unavailable required metadata refuse
+the request. Shared metadata drift or invalid native rows invalidate all
+eligible calculations, not the structural observations or independent
+no_rules/unsupported statuses. No raw cells, helper identities, rendering,
+evaluation or atomic snapshot claim. Legacy single-owner results are unchanged.
+
 Expanded column discovery (`grist_discover(columns)` and
 `grist_discover(tables, expandColumns=true)`) reports
 `conditionalStyleRules: {status: "protected" | "incomplete"}` for

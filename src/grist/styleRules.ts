@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { FormulaInspector } from "./formulaInspector.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 const MAX_OPTIONS = 16_384;
@@ -121,7 +122,7 @@ const ROW_HELPER = /^gristHelper_RowConditionalRule\d*$/;
 function resolveStyleOwners(
   tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
   fieldResponse: unknown, tableId: string, columnId: string | undefined,
-  widgetId: number | undefined, limit: number
+  widgetId: number | undefined, limit: number, ordinaryOnly=false
 ): { owner: StyleOwner; column?: StyleOwner; section?: ReturnType<typeof nativeRows>[number]; tables: ReturnType<typeof nativeRows> } {
   if (!IDENTIFIER.test(tableId) || (columnId !== undefined &&
       (!IDENTIFIER.test(columnId) || columnId.startsWith("gristHelper_")))) {
@@ -135,6 +136,8 @@ function resolveStyleOwners(
   const matches = tables.filter(row => row.fields.tableId === tableId);
   if (matches.length !== 1) throw new Error("Style table identity missing or ambiguous.");
   const table = matches[0]!;
+  if(ordinaryOnly&&table.fields.summarySourceTable!==0)
+    throw new Error("Style owner set requires a verified ordinary table.");
   const columns = nativeRows(columnResponse, "Column", limit);
   const makeOwner = (row: typeof table, optionsKey: StyleOwner["optionsKey"], helperName: RegExp): StyleOwner =>
     ({ref: row.id, fields: row.fields, optionsKey, helperName, columns, tableRef: table.id});
@@ -211,6 +214,23 @@ export interface StyleTarget {
   tableId: string;
   columnId?: string | undefined;
   widgetId?: number | undefined;
+}
+/** A set selects distinct explicit owners; an empty selector is the raw-row owner. */
+export function validStyleInspectionTargets(raw:unknown):raw is Omit<StyleTarget,"tableId">[] {
+  if(!Array.isArray(raw)||raw.length<2||raw.length>8)return false;
+  const seen=new Set<string>();
+  return Array.from(raw).every(value=>{
+    const target=object(value);
+    if(!target||Object.keys(target).some(key=>key!=="columnId"&&key!=="widgetId"))return false;
+    const {columnId,widgetId}=target;
+    if(columnId!==undefined&&(typeof columnId!=="string"||!IDENTIFIER.test(columnId)||
+      !PUBLIC_FORMULA_COLUMN_ID.test(columnId)))return false;
+    if(widgetId!==undefined&&(columnId===undefined||typeof widgetId!=="number"||
+      !Number.isSafeInteger(widgetId)||widgetId<1))return false;
+    const key=JSON.stringify([columnId??null,widgetId??null]);
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  });
 }
 export interface StyleMetadata {
   tables: unknown;
@@ -571,10 +591,10 @@ export function visitRawRowStyleFormulas(nativeTables:unknown,nativeColumns:unkn
 export function inspectNativeStyleRules(
   tableResponse: unknown, columnResponse: unknown, sectionResponse: unknown,
   fieldResponse: unknown, tableId: string, columnId: string | undefined,
-  widgetId: number | undefined, limit: number, includeDependencies = false
+  widgetId: number | undefined, limit: number, includeDependencies = false, ordinaryOnly=false
 ) {
   const {owner, column, tables} = resolveStyleOwners(tableResponse, columnResponse,
-    sectionResponse, fieldResponse, tableId, columnId, widgetId, limit);
+    sectionResponse, fieldResponse, tableId, columnId, widgetId, limit, ordinaryOnly);
   const inspector = new FormulaInspector();
   // Only public stable schema identities enter the advisory lexical inspector.
   const schema = includeDependencies ? tables.flatMap(table => {

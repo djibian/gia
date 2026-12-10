@@ -494,6 +494,13 @@ Local rule removal retains exclusive helper checks. No raw helper aliases,
 implicit common promotion or helper-dependent reference transition. Native formatting tests operate on disposable synthetic
 documents; no full-table export or local formatter is exposed as qualification.
 
+Grouped conditional-style inspection retains the fresh native Owner and read
+grant, strict public owner selectors and bounded native metadata/helper
+resolution. A shared typed row read and metadata recheck expose only the
+existing per-owner classifications, never raw values or private helper IDs.
+Detected shared drift invalidates eligible calculations; no rendering,
+atomic snapshot or new write authority is implied.
+
 Native conditional-format changes require doc.schema:write and a verified
 native owner. Formula text is a Grist column formula, not an ACL condition.
 The shared executor uses fixed private native actions, preserves unrelated

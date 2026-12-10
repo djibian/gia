@@ -97,9 +97,9 @@ import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdat
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation, type FormulaExpectation } from "./columnFormulaReplacement.js";
-import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows, projectNativeExpectations, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
+import { assertCalculationRecordIds, classifyNativeCalculation, observeNativeCalculation, observeNativeResult, selectNativeRows, projectNativeExpectations, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
-  styleCalculationTargets,
+  styleCalculationTargets, validStyleInspectionTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
 import { planOwnerSchemaGuard, verifyOwnerSchemaGuard } from "./schemaEditGuard.js";
 import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
@@ -459,32 +459,56 @@ export class AuthorizedGristService {
     documentIdOrUrl: string, tableId: string, columnId?: string,
     widgetId?: number, includeDependencies = false, recordIds?: readonly number[]
   ): Promise<unknown> {
+    const {documentId,observations}=await this.readStyleRuleSet(documentIdOrUrl,tableId,
+      [{columnId,widgetId}],includeDependencies,recordIds);
+    return {documentId,tableId,...observations[0]!};
+  }
+
+  async inspectStyleRuleSet(documentIdOrUrl:string,tableId:string,targets:readonly Omit<StyleTarget,"tableId">[],
+    includeDependencies=false,recordIds?:readonly number[]):Promise<unknown>{
+    if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!validStyleInspectionTargets(targets))
+      throw Error("Provide two to eight distinct public style owners on one ordinary table.");
+    return this.readStyleRuleSet(documentIdOrUrl,tableId,targets,includeDependencies,recordIds);
+  }
+
+  private async readStyleRuleSet(documentIdOrUrl:string,tableId:string,targets:readonly Omit<StyleTarget,"tableId">[],
+    includeDependencies:boolean,recordIds?:readonly number[]) {
     return this.execute("inspect_style_rules", documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
-      // Conditional helpers are private metadata. Do not expose their formula
-      // text to a principal without fresh native document Owner proof.
+      // Conditional helpers remain private to a fresh native Owner.
       await this.inner.assertDocumentOwner(id);
-      const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      const target={tableId,columnId,widgetId};
-      const read=()=>this.loadPresentationMetadata(id,limit,columnId===undefined||widgetId!==undefined,widgetId!==undefined);
+      const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
+      const read=()=>this.loadPresentationMetadata(id,limit,
+        targets.some(t=>t.columnId===undefined||t.widgetId!==undefined),targets.some(t=>t.widgetId!==undefined));
       const before=await read();
-      const observation=inspectNativeStyleRules(before.tables,before.columns,before.sections,before.fields,
-        tableId,columnId,widgetId,limit,includeDependencies);
-      const base={documentId:id,tableId,
+      const observations=targets.map(({columnId,widgetId})=>({
         ...(widgetId!==undefined?{columnId,widgetId,scope:"field"}:
-          columnId!==undefined?{columnId,scope:"column"}:{scope:"raw_row"}),...observation};
-      if (recordIds===undefined) return base;
-      assertCalculationRecordIds(recordIds, limit);
-      const selected=styleCalculationTargets(before,target,limit);
-      const context={channel:"native_rest_api",identity:"current_grist_credential",
-        renderingQualified:false,recordIds,...(selected?{source:selected.source}:{})};
-      const outcome=(status:string)=>({...base,calculation:{...context,status}});
-      if (!selected) return outcome("unsupported");
-      if (!selected.helperIds.length) return outcome("no_rules");
-      const calculation = await observeNativeCalculation(() => this.inner.queryRecords(id, tableId, {
-        filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
-      }), read, before, recordIds, selected.helperIds);
-      return {...base,calculation:{...context,...calculation}};
+          columnId!==undefined?{columnId,scope:"column"}:{scope:"raw_row"}),
+        ...inspectNativeStyleRules(before.tables,before.columns,before.sections,before.fields,
+          tableId,columnId,widgetId,limit,includeDependencies,targets.length>1)
+      }));
+      const base={documentId:id,tableId,observations};
+      if(recordIds===undefined)return base;
+      assertCalculationRecordIds(recordIds,limit);
+      const selected=targets.map(target=>styleCalculationTargets(before,{tableId,...target},limit));
+      const qualified=selected.some(target=>target?.helperIds.length)?await observeNativeResult(async()=>{
+        const response=await this.inner.queryRecords(id,tableId,{
+          filter:{id:[...recordIds]},limit:recordIds.length,hidden:true,cellFormat:"typed"
+        });
+        const rowsByTarget=selected.map(target=>target?.helperIds.length
+          ?classifyNativeCalculation(response,recordIds,target.helperIds):undefined);
+        if(selected.some((target,index)=>target?.helperIds.length&&!rowsByTarget[index]))return undefined;
+        return {rowsByTarget};
+      },read,before):undefined;
+      return {...base,observations:observations.map((observation,index)=>{
+        const target=selected[index];
+        const context={channel:"native_rest_api",identity:"current_grist_credential",
+          renderingQualified:false,recordIds,...(target?{source:target.source}:{})};
+        const calculation=!target?{status:"unsupported"}:!target.helperIds.length?{status:"no_rules"}:
+          qualified?.status==="observed"?{status:"observed",rows:qualified.rowsByTarget[index]}:
+          {status:qualified?.status??"unknown"};
+        return {...observation,calculation:{...context,...calculation}};
+      })};
     });
   }
 

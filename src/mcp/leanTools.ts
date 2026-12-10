@@ -2,6 +2,7 @@ import { MAX_RECONCILIATION_COLUMNS, nativeMatchSupported } from "../grist/recor
 import { compositeSeedKeySupported } from "../grist/recordEnsure.js";
 import { validCalculationExpectations, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH } from "../grist/nativeCalculation.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
+import { validStyleInspectionTargets } from "../grist/styleRules.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -1047,6 +1048,14 @@ export function registerLeanTools(
               .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
           })
           .strict(),
+        z.object({
+          action:z.literal("style_rule_set"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          targets:z.array(z.object({columnId:publicStableIdSchema.optional(),widgetId:positiveIdSchema.optional()}).strict())
+            .min(2).max(8).refine(validStyleInspectionTargets,"Provide distinct public style owners."),
+          includeDependencies:z.boolean().optional(),
+          recordIds:z.array(positiveIdSchema).min(1).max(8)
+            .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
+        }).strict(),
         z
           .object({
             action: z.literal("access_rules"),
@@ -1101,6 +1110,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectStyleRules(
               input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies, input.recordIds
             ));
+          case "style_rule_set":
+            return textResult(await grist.inspectStyleRuleSet(input.documentId,input.tableId,input.targets,input.includeDependencies,input.recordIds));
           case "access_rule_checks":
             return textResult(await grist.inspectAccessRuleChecks(input.documentId,input.checks));
           case "access_rules":

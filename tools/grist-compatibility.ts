@@ -2712,6 +2712,12 @@ async function run(): Promise<void> {
     const existingSummary = await ensureSummary("record", ["Name"]);
     assert(!existingSummary.changed && existingSummary.persistedWidgetVerified &&
       isDeepStrictEqual(existingSummary.widget, groupedSummary.widget), "ensure_summary_did_not_reuse_section");
+    const summaryStyleRefusal=await callToolExpectError(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rule_set",documentId,tableId:existingSummary.summary.summaryTableId,
+      targets:[{columnId:"Name"},{}]
+    });
+    assert(JSON.stringify(summaryStyleRefusal).includes("verified ordinary table"),
+      "native_style_set_summary_provenance_not_checked");
     const summaryChart = await ensureSummary("chart", ["Name"]);
     const summaryChartReplay = await ensureSummary("chart", ["Name"]);
     assert(summaryChart.changed && summaryChart.persistedWidgetVerified &&
@@ -6113,6 +6119,12 @@ async function run(): Promise<void> {
     assert(columnCalc.status==="observed"&&columnCalc.source==="column"&&
       isDeepStrictEqual(columnCalc.rows.map(row=>row.results),[["false","false"],["true","false"]]),
       "native_column_calculation_not_observed");
+    const groupedStyleCalc=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rule_set",documentId,tableId:TABLE_ID,
+      targets:[{columnId:"Name",widgetId:formSection.id},{columnId:"Name"}],recordIds:calcIds
+    }),"native_style_rule_set");
+    assert(isDeepStrictEqual((groupedStyleCalc.observations as Array<{calculation:unknown}>).map(o=>o.calculation),
+      [fieldCalc,columnCalc]),"native_style_rule_set_calculation_differs");
     await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records/delete`,{
       method:"POST",body:JSON.stringify(calcIds)
     });
@@ -6377,6 +6389,14 @@ async function run(): Promise<void> {
     }),"native_row_style_calculation").calculation as {status:string;source:string;renderingQualified:boolean;rows:Array<{results:string[]}>};
     assert(rowCalc.status==="observed"&&rowCalc.source==="raw_row"&&rowCalc.renderingQualified===false&&
       isDeepStrictEqual(rowCalc.rows.map(row=>row.results),[["false"],["true"]]),"native_row_calculation_not_observed");
+    const columnRowControl=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rules",documentId,tableId:TABLE_ID,columnId:"Name",recordIds:rowCalcIds
+    }),"native_style_row_set_control");
+    const groupedRowCalc=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rule_set",documentId,tableId:TABLE_ID,targets:[{}, {columnId:"Name"}],recordIds:rowCalcIds
+    }),"native_style_row_set");
+    assert(isDeepStrictEqual((groupedRowCalc.observations as Array<{calculation:unknown}>).map(o=>o.calculation),
+      [rowCalc,columnRowControl.calculation]),"native_style_row_set_calculation_differs");
     await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${TABLE_ID}/records/delete`,{
       method:"POST",body:JSON.stringify(rowCalcIds)
     });
