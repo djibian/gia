@@ -767,6 +767,13 @@ function actionInputSchema(schema: z.ZodType, action: string | null) {
   return z.toJSONSchema(matches[0]!, { io: "input" });
 }
 
+/** Preserve legacy common choice call arity while forwarding explicit preview. */
+function choicePresentationArgs(input:{widgetId?:number|undefined;preview?:true|undefined}):
+  [widgetId?:number,options?:{preview:boolean}] {
+  return input.preview===true?[input.widgetId,{preview:true}]:
+    input.widgetId===undefined?[]:[input.widgetId];
+}
+
 export function registerLeanTools(
   server: McpServer,
   grist: AuthorizedGristService,
@@ -1871,19 +1878,19 @@ export function registerLeanTools(
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "remove_choice_option":
             return textResult(await grist.removeChoiceOption(
-              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
+              input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...choicePresentationArgs(input)
             ));
           case "append_choice_options":
             return textResult(await grist.appendChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.values, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
+              input.documentId, input.tableId, input.columnId, input.values, ...choicePresentationArgs(input)
             ));
           case "reorder_choice_options":
             return textResult(await grist.reorderChoiceOptions(
-              input.documentId, input.tableId, input.columnId, input.orderedLabels, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
+              input.documentId, input.tableId, input.columnId, input.orderedLabels, ...choicePresentationArgs(input)
             ));
           case "set_choice_colors":
             return textResult(await grist.setChoiceColors(
-              input.documentId, input.tableId, input.columnId, input.label, input.colors, ...(input.preview===true?[input.widgetId,{preview:true}]:input.widgetId===undefined?[]:[input.widgetId]) as []|[number]|[number|undefined,{preview:boolean}]
+              input.documentId, input.tableId, input.columnId, input.label, input.colors, ...choicePresentationArgs(input)
             ));
           case "update_dropdown_condition":
             return textResult(await grist.updateDropdownCondition(
