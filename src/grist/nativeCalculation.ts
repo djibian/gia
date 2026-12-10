@@ -15,16 +15,65 @@ export function selectNativeRows(response:unknown,ids:readonly number[]) {
     rows.map(row=>[object(row)!.id as number,object(object(row)?.fields)]));
 }
 
+export type TemporalValue=["d",number]|["D",number,string];
+// Bounded UTC epoch-second storage domain, not a calendar conversion.
+export const MIN_RECONCILIATION_SECONDS=-62135596800;
+export const MAX_RECONCILIATION_SECONDS=253402300800;
+export const RECONCILIATION_TIMEZONE=/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
+export const MAX_RECONCILIATION_TIMEZONE_LENGTH=128;
+function temporalSeconds(value:unknown):value is number {
+  return typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)&&
+    value>=MIN_RECONCILIATION_SECONDS&&value<MAX_RECONCILIATION_SECONDS;
+}
+export function timezone(value:unknown):value is string {
+  return typeof value==="string"&&value.length<=MAX_RECONCILIATION_TIMEZONE_LENGTH&&
+    RECONCILIATION_TIMEZONE.test(value);
+}
+export function temporalValue(value:unknown):value is TemporalValue {
+  return Array.isArray(value)&&temporalSeconds(value[1])&&
+    (value[0]==="d"&&value.length===2||value[0]==="D"&&value.length===3&&timezone(value[2]));
+}
+export const MAX_RECONCILIATION_LIST_LABELS=64;
+export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
+
+export function choiceList(value:unknown):value is string[] {
+  // DocApiUtils.applyQueryParameters -> reencodeAsTypedCellValue maps
+  // a stored null ChoiceList to ["L"]. Use that exact typed REST encoding
+  // for both input and comparison, including the empty list.
+  // Never interpret censored/error/reference objects as writable lists.
+  return Array.isArray(value)&&value[0]==="L"&&value.length>=1&&
+    value.length<=MAX_RECONCILIATION_LIST_LABELS+1&&
+    Array.from(value.slice(1)).every(label=>typeof label==="string"&&label.length>0&&
+      label.length<=MAX_RECONCILIATION_LIST_LABEL_LENGTH)&&
+    new Set(value.slice(1)).size===value.length-1;
+}
+
+type CalculationValue=string|number|boolean|null|TemporalValue|string[];
+
 export type CalculationExpectation = {
   recordId:number;
   columnId:string;
-  expected:string|number|boolean|null;
+  expected:CalculationValue;
 };
 
 /** The shared exact scalar comparison domain; no coercion or tolerance. */
 export function isNativeComparableScalar(value:unknown):value is string|number|boolean {
   return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
+}
+
+/** Only an explicitly requested structured domain opts into comparison.
+ * Preserve the scalar comparison contract and never decode other native tags. */
+function compareCalculationValue(actual:unknown,expected:CalculationValue) {
+  if(Array.isArray(expected)){
+    const comparable=expected[0]==="L"?choiceList(actual):
+      temporalValue(actual)&&actual[0]===expected[0];
+    return comparable?(isDeepStrictEqual(actual,expected)?"match" as const:"mismatch" as const):
+      "not_qualified" as const;
+  }
+  return actual===null||isNativeComparableScalar(actual)
+    ? Object.is(actual,expected)?"match" as const:"mismatch" as const
+    : "not_qualified" as const;
 }
 
 export function validCalculationExpectations(
@@ -39,7 +88,8 @@ export function validCalculationExpectations(
         !["recordId","columnId","expected"].every(key=>Object.hasOwn(item,key)) ||
         typeof item.recordId!=="number" || !recordIds.includes(item.recordId) ||
         typeof item.columnId!=="string" || !columnIds.includes(item.columnId) ||
-        !(item.expected===null || isNativeComparableScalar(item.expected))) return false;
+        !(item.expected===null || isNativeComparableScalar(item.expected) ||
+          choiceList(item.expected) || temporalValue(item.expected))) return false;
     const key=JSON.stringify([item.recordId,item.columnId]);
     if (seen.has(key)) return false;
     seen.add(key);
@@ -71,9 +121,7 @@ function projectNativeCalculation(
     expectations:expectations.map(({recordId,columnId,expected})=>{
       const fields=helperIds.includes(columnId)?rows.get(recordId):undefined;
       const actual=fields&&Object.hasOwn(fields,columnId)?fields[columnId]:undefined;
-      return {recordId,columnId,result:actual===null||isNativeComparableScalar(actual)
-        ? Object.is(actual,expected)?"match" as const:"mismatch" as const
-        : "not_qualified" as const};
+      return {recordId,columnId,result:compareCalculationValue(actual,expected)};
     })
   })};
 }

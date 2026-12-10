@@ -200,6 +200,6 @@ test("formula-set expectations share the eligible native observation and do not 
   await assert.rejects(()=>denied.service.inspectColumnFormulas("doc-1","Items",["Other","Base","Total"],false,[1,2],expectations),/owner required/);
   assert.deepEqual(denied.calls,["doc:read","owner"]);
   const invalid=harness();
-  await assert.rejects(()=>invalid.service.inspectColumnFormulas("doc-1","Items",["Other"],false,[1,2],expectations),/distinct scalar expectations/);
+  await assert.rejects(()=>invalid.service.inspectColumnFormulas("doc-1","Items",["Other"],false,[1,2],expectations),/distinct supported expectations/);
   assert(!invalid.calls.includes("rows"));
 });

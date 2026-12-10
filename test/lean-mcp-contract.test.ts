@@ -1419,6 +1419,12 @@ test("ordinary formula matrix dispatch is explicit and bounded", async()=>{
   const expectations=[{recordId:1,columnId:"Total",expected:42},{recordId:2,columnId:"Other",expected:null}];
   await registration.callback(schema.parse({...input,expectations}));
   assert.deepEqual(calls[1],["doc-1","Items",["Other","Total"],true,[1,2],expectations]);
+  const structured=[{recordId:1,columnId:"Total",expected:["d",1735689600]},
+    {recordId:2,columnId:"Other",expected:["L","A","B"]},{recordId:2,columnId:"Total",expected:["D",1735686000,"Europe/Paris"]}];
+  await registration.callback(schema.parse({...input,expectations:structured}));
+  assert.deepEqual(calls[2],["doc-1","Items",["Other","Total"],true,[1,2],structured]);
+  for(const expected of [["R","Items",1],["L","x","x"],["D",0,"bad zone"],["d",-0],["L",1]])
+    assert.throws(()=>schema.parse({...input,expectations:[{recordId:1,columnId:"Total",expected}]}));
   for (const invalid of [{...input,columnIds:[]},{...input,columnIds:["Total","Total"]},
     {...input,columnIds:["gristHelper_Secret"]},{...input,columnIds:["manualSort"]},
     {...input,columnIds:Array.from({length:9},(_,i)=>"C"+i)},

@@ -613,7 +613,7 @@ export class AuthorizedGristService {
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       if (recordIds !== undefined) assertCalculationRecordIds(recordIds, limit);
       if (expectations!==undefined&&!validCalculationExpectations(expectations,recordIds,columnIds))
-        throw Error("Provide distinct scalar expectations for explicitly selected record and column IDs.");
+        throw Error("Provide distinct supported expectations for explicitly selected record and column IDs.");
       const read = () => this.inner.listColumns(id, tableId, {hidden:false});
       const before = await read();
       const columns = inspectColumnFormulas(before, columnIds, limit, includeDependencies)
