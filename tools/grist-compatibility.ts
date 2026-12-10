@@ -6942,6 +6942,32 @@ async function run(): Promise<void> {
         columnIds: ["Payload", "ProtectedDerived", "ExposedDerived"],
         rows: [matrixRow(2,[maskedField,maskedDerived,"returned"]),matrixRow(1,["returned","returned","returned"])]}),
         "native_access_matrix_mismatch");
+      const valueExpectations=[
+        {recordId:2,columnId:"Payload",expected:"synthetic-masked-cell"},
+        {recordId:2,columnId:"ProtectedDerived",expected:deniedFlagEmail},
+        {recordId:2,columnId:"ExposedDerived",expected:deniedFlagEmail},
+        {recordId:1,columnId:"Payload",expected:"wrong-synthetic-value"},
+        {recordId:1,columnId:"ProtectedDerived",expected:allowedFlagEmail},
+        {recordId:3,columnId:"Payload",expected:"synthetic-visible-cell"}
+      ];
+      const valueMatrix=resultJson(await callTool(observationBase,"grist_query",{
+        action:"observe_records_access",documentId,tableId:observationTable,
+        recordIds:[2,1,3],columnIds:["Payload","ProtectedDerived","ExposedDerived"],expectations:valueExpectations
+      }),"native_record_value_expectations");
+      assert(isDeepStrictEqual(valueMatrix,{...matrix,rows:[matrixRow(2,[maskedField,maskedDerived,"returned"]),
+        matrixRow(1,["returned","returned","returned"]),
+        {recordId:3,observation:"not_returned",fields:["Payload","ProtectedDerived","ExposedDerived"]
+          .map(columnId=>({columnId,observation:"unknown"}))}],
+        expectations:valueExpectations.map(({recordId,columnId},i)=>({recordId,columnId,
+          result:["not_qualified","not_qualified","match","mismatch","match","not_qualified"][i]}))
+      }),"native_record_value_expectations_wrong");
+      const refusedValues=resultJson(await callTool(observationBase,"grist_query",{
+        action:"observe_records_access",documentId,tableId:patchTable,recordIds:[1],columnIds:["Payload"],
+        expectations:[{recordId:1,columnId:"Payload",expected:"synthetic"}]
+      }),"native_record_value_refusal");
+      assert(!Object.hasOwn(refusedValues,"expectations")&&isDeepStrictEqual(refusedValues.rows,
+        [{recordId:1,observation:"http_403",fields:[{columnId:"Payload",observation:"unknown"}]}]),
+        "native_record_value_refusal_wrong");
       const missingId = Math.max(...principals.records.map(row => row.id)) + 1;
       const rowMatrix = resultJson(await callTool(observationBase, "grist_query", {
         action: "observe_records_access", documentId, tableId: ACL_TABLE_ID,

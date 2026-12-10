@@ -95,7 +95,7 @@ import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdat
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation, type FormulaExpectation } from "./columnFormulaReplacement.js";
-import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
+import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows, projectNativeExpectations, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
@@ -2458,7 +2458,7 @@ export class AuthorizedGristService {
 
   /** Observe a bounded explicit matrix, with one native read and no cell values. */
   async observeRecordsAccess(documentId: string, tableId: string,
-    recordIds: number[], columnIds: string[]): Promise<unknown> {
+    recordIds: number[], columnIds: string[], expectations?:readonly CalculationExpectation[]): Promise<unknown> {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(documentId) ||
         !Array.isArray(recordIds) || recordIds.length < 1 || recordIds.length > 16 ||
         new Set(recordIds).size !== recordIds.length ||
@@ -2469,11 +2469,15 @@ export class AuthorizedGristService {
         new Set(columnIds).size !== columnIds.length) {
       throw new Error("Provide 0–16 distinct public field IDs.");
     }
-    return this.readRecordAccess(documentId, tableId, recordIds, columnIds);
+    if(expectations!==undefined&&(!validCalculationExpectations(expectations,recordIds,columnIds)||
+      expectations.some(item=>!PUBLIC_FORMULA_COLUMN_ID.test(item.columnId)))) {
+      throw Error("Provide distinct supported expectations for explicitly selected public record and column IDs.");
+    }
+    return this.readRecordAccess(documentId, tableId, recordIds, columnIds, expectations);
   }
 
   private async readRecordAccess(documentId: string, tableId: string,
-    ids: number[], columnIds: string[]) {
+    ids: number[], columnIds: string[], expectations?:readonly CalculationExpectation[]) {
     assertPublicTableId(tableId);
     if (columnIds.some(columnId => typeof columnId !== "string" ||
         !/^(?!_grist_|gristHelper_|id$)[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(columnId))) {
@@ -2507,7 +2511,8 @@ export class AuthorizedGristService {
         if (!rows) return shared("unknown");
         return {...scope, rows: ids.map(recordId => rows.has(recordId)
           ? outcome(recordId, "visible", rows.get(recordId))
-          : outcome(recordId, "not_returned"))};
+          : outcome(recordId, "not_returned")),
+          ...(expectations===undefined?{}:{expectations:projectNativeExpectations(rows,columnIds,expectations)})};
       } catch (error) {
         // HTTP refusal is a request-level observation, not proof of its cause.
         return shared(error instanceof GristApiError && error.status === 403

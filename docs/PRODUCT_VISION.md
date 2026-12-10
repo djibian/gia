@@ -26,6 +26,10 @@ Native authorization and confidentiality require separately scoped evidence;
 structural coverage is not effective enforcement. Explicit bounded row/column
 access matrices share the single-target/control native read observation and
 classify selected fields without exposing values or inferring ACL causes.
+Sparse value expectations reuse the formula-set native typed comparison
+projection within that same current-credential access read, including stored
+and readable calculated cells without requiring Owner or echoing values.
+This qualifies only the returned encoding, not policy or schema identity.
 Native conditional styles expose independent ordered inspection of column,
 raw-row and widget-field owners, persisted common/local source, advisory
 formula dependencies, and bounded differential edits preserving opaque

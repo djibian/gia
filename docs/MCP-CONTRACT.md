@@ -101,6 +101,20 @@ whole response; native HTTP 403 concerns the request, not individual rows.
 No raw values, identity override, policy snapshot, denial/existence inference
 or cross-channel evidence. The legacy single-target/control result is unchanged.
 
+Optional `expectations:[{recordId,columnId,expected}]` on this matrix selects
+1–64 distinct explicitly selected public cell pairs. It shares the exact
+bounded scalar and typed d/D/L/R/r expectation domain of `column_formulas`
+(including its public column selectors, excluding manualSort). The same
+native typed read supplies ordered `expectations:[{recordId,columnId,result}]`
+with match, mismatch or not_qualified; no expected or observed values are
+returned. Unavailable, censored, erroneous, incompatible or unsupported cells
+cannot qualify. Invalid native row identities or request refusal omit the
+entire assertion projection. Unlike formula inspection, this observes the
+returned cell encoding only, without schema or policy recheck, native Owner
+requirement, column-kind attestation, reference existence or calculation-event
+proof. It does not infer a cause for any unavailable value. No extra native
+read or permission is introduced; omitted expectations preserve legacy output.
+
 `grist_add_structure(action="create_tables")` requires a nonempty `columns` array per new table, matching native Grist TablePost. Missing or empty arrays are refused before any native write; Gia does not invent application columns.
 
 The bounded `grist_add_ui(action="ensure_widget")` reconciles exactly one
