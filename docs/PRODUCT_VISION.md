@@ -121,8 +121,10 @@ retain legacy native creation semantics and limitations for single keys.
 Explicit composite Text and ordinary unpaired Ref keys share the same
 qualified create-only and acknowledgement mechanism, using bounded exact typed
 tuple reads rather than synthetic key columns or Cartesian candidate scans.
-Ref keys retain stable destination identity, translating positive signed
-32-bit row IDs only for native reads and writes. Composite requests
+All supplied Ref fields, whether keys or payload, retain stable destination
+identity, translating positive signed 32-bit row IDs only for native reads
+and writes. Choice payloads share the same exact typed creation and readback
+without changing the Text/Ref key domain. Composite requests
 require one qualified native batch and unrestricted policy without fallback.
 Bounded single-row and multi-row record reconciliation
 share explicit expected/desired comparison, changed-only native bulk actions and

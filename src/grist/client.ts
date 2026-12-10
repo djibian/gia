@@ -408,7 +408,8 @@ export class GristClient {
     const keyColumns=seedKeyColumns(keyColumnId);
     const entries=records.map(({fields})=>({
       require:Object.fromEntries(keyColumns.map(id=>[id,nativeLookupValue(fields[id])])),
-      fields:Object.fromEntries(Object.entries(fields).filter(([id])=>!keyColumns.includes(id)))
+      fields:Object.fromEntries(Object.entries(fields).filter(([id])=>!keyColumns.includes(id))
+        .map(([id,value])=>[id,typeof keyColumnId==="string"?value:nativeLookupValue(value)]))
     }));
     return this.request(
       `/api/docs/${encodeURIComponent(documentId)}/tables/${encodeURIComponent(tableId)}/records?noupdate=true&onmany=none`,
