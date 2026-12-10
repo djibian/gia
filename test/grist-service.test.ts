@@ -1348,3 +1348,44 @@ test("construction schema preview refuses conflicting or stale plans before disp
     }
   }
 });
+
+test("schema identity previews share fresh preflight and never dispatch",async()=>{
+  for(const kind of ["rename","table","columns"] as const){
+    for(const scenario of ["success","missing","stale","private"] as const){
+      if(kind==="table"&&scenario==="private")continue;
+      let reads=0;
+      const columnId=scenario==="private"?"gristHelper_Secret":"A";
+      const {grist,observed}=service(1000,100,2,20,{
+        listColumns:async()=>({columns:[{id:scenario==="missing"?"Other":columnId,
+          fields:{colRef:++reads===2&&scenario==="stale"?9:4}}]}),
+        queryRecords:async(_doc:string,table:string)=>{
+          if(table==="_grist_Tables"){
+            if(kind==="table")reads++;
+            return {records:[{id:kind==="table"&&reads===2&&scenario==="stale"?9:1,
+              fields:{tableId:kind==="table"&&scenario==="missing"?"Other":"Items"}},
+              {id:8,fields:{tableId:""}}]};
+          }
+          reads++;
+          return {records:[{id:reads===2&&scenario==="stale"?9:4,
+            fields:{colId:scenario==="missing"?"Other":columnId,parentId:1}},
+            {id:5,fields:{colId:"B",parentId:1}},{id:6,fields:{colId:"",parentId:0}}]};
+        }
+      });
+      const preview={preview:true};
+      const operation=kind==="rename"?grist.renameColumn("doc","Items",columnId,"Requested",preview):
+        kind==="table"?grist.deleteTable("doc","Items",preview):
+        grist.deleteColumns("doc","Items",["B",columnId],preview);
+      if(scenario==="success"){
+        const expected={documentId:"doc",tableId:"Items",preview:true,
+          ...(kind==="rename"?{oldColumnId:"A",requestedNewColumnId:"Requested",pendingRename:true}:
+            kind==="table"?{pendingDeletionTableId:"Items"}:{pendingDeletionColumnIds:["B","A"]})};
+        assert.deepEqual(await operation,expected);
+        assert.equal(reads,2);
+      }else{
+        await assert.rejects(operation);
+        if(scenario==="private")assert.equal(reads,0);
+      }
+      assert.deepEqual(observed,[]);
+    }
+  }
+});
