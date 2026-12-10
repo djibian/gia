@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+### Model-facing deployment constraints
+
+Expose the configured write-batch bound and operator-attested native lookup
+write status in existing selected tool help. Use the same startup configuration
+as dispatch; no remote version inference, credentials, new authority, native
+query or changes to registered action schemas. Preserve compact index and
+qualify both reported states on the retained native matrix.
 
 ## Deferred work
 
