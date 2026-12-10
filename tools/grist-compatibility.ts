@@ -2712,6 +2712,12 @@ async function run(): Promise<void> {
     const existingSummary = await ensureSummary("record", ["Name"]);
     assert(!existingSummary.changed && existingSummary.persistedWidgetVerified &&
       isDeepStrictEqual(existingSummary.widget, groupedSummary.widget), "ensure_summary_did_not_reuse_section");
+    const summaryStyleRefusal=await callToolExpectError(bridgeBaseUrl,"grist_inspect",{
+      action:"style_rule_set",documentId,tableId:existingSummary.summary.summaryTableId,
+      targets:[{columnId:"Name"},{}]
+    });
+    assert(JSON.stringify(summaryStyleRefusal).includes("verified ordinary table"),
+      "native_style_set_summary_provenance_not_checked");
     const summaryChart = await ensureSummary("chart", ["Name"]);
     const summaryChartReplay = await ensureSummary("chart", ["Name"]);
     assert(summaryChart.changed && summaryChart.persistedWidgetVerified &&
