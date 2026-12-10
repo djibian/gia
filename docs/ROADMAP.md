@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Preview explicit common/local field presentation transitions using the existing native ownership planner, confirmation, Owner, helper protection and freshness checks; return only public target, requested source and pending change. No writes or rendering claim. Verify native metadata preservation and replay in both directions.
 
 ## Deferred work
 
