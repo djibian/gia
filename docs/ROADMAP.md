@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Native reference-dropdown condition previews: reuse the existing authorized
-expanded-schema operand compiler, option preservation planner and pending
-freshness check for explicit predicate replacement and removal without
-native dispatch. Return only public target and pending-change status;
-no candidate visibility or ACL claim. Retain the native contract and qualify
-with the existing disposable native predicate/AST and Form witnesses.
+No selected unfinished work.
 
 ## Deferred work
 
