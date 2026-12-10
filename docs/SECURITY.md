@@ -119,7 +119,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    checks; preview source columns are public IDs. Censored/missing targets
    cannot qualify, private refs and unrelated metadata stay internal. No
    native writes, cascade prediction, canonicalization, later batch readiness
-   or reservation; execution repeats checks. ChoiceList
+   or reservation; execution repeats checks. The six common/local differential
+   presentation previews retain the existing schema-write grant, public
+   column selectors, applicable Owner proof, existing local ownership,
+   exact option planning and freshness check when a change is pending.
+   No option values or private refs leave the preview; only target IDs,
+   source and pending-change status. No dispatch or native rendering claim.
+   ChoiceList
    reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible

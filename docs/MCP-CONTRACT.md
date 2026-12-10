@@ -608,6 +608,18 @@ operations is used, under existing schema-write authority. Native regression
 tests distinguish configured choices from persisted values, including values
 outside the configured domain. Compose bounded `grist_query` observations
 to verify actual readable rows. This is not a data-validation or ACL feature.
+The six differential common/local presentation mutations (`append_choice_options`,
+`reorder_choice_options`, `set_choice_colors`, `remove_choice_option`,
+`patch_format_options`, `patch_appearance_options`) accept optional literal
+`preview:true` for public column IDs. The same authorization, ownership,
+target, option plan and freshness check (when a change is pending) apply
+without native dispatch. Returns only
+`{documentId,tableId,columnId,source:"column"|"field",preview:true,pendingChange:boolean}`
+and `widgetId` for local settings. No labels, colors, raw options, persisted
+effect, native acceptance, rendering or reservation are claimed. Existing
+local settings and removal confirmation requirements remain; execution
+repeats preflight. Omitted preview preserves the existing contract.
+
 All four choice presentation mutations accept optional `widgetId`. Local edits
 require fresh native Owner proof in addition to the existing schema-write
 capability, and existing separate field settings. They never activate local

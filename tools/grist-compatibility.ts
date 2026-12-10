@@ -5081,6 +5081,11 @@ async function run(): Promise<void> {
         {action:"set_choice_colors",label:"LocalC",colors:{textColor:"#123456"}},
         {action:"remove_choice_option",label:"LocalB",confirmRemoveChoice:true}];
       for(const edit of edits) {
+        const beforePreview=await readChoiceFields();
+        const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit,preview:true}),"native_local_choice_preview");
+        assert(isDeepStrictEqual(preview,{...target,source:"field",preview:true,pendingChange:true})&&
+          isDeepStrictEqual(await readChoiceFields(),beforePreview)&&isDeepStrictEqual(await choiceColumnMeta(),commonBefore),
+          "native_local_choice_preview_changed_state");
         const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit}),"native_local_choice_change");
         const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit}),"native_local_choice_replay");
         assert(changed.changed===true&&changed.persistedOptionsVerified===true&&changed.source==="field"&&replay.changed===false,
@@ -7559,13 +7564,20 @@ async function run(): Promise<void> {
       const docPath="/api/docs/"+encodeURIComponent(formatDoc);
       const readValues=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/Formats/records") as Promise<MetaRecords>;
       const before=await readValues();
+      const readFormatColumns=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/Formats/columns");
       const specs=[{columnId:"Rate",update:{numMode:"percent",decimals:1,maxDecimals:1}},
         {columnId:"Year",update:{dateFormat:"YYYY"}},{columnId:"Moment",update:{dateFormat:"YYYY-MM-DD",timeFormat:"HH:mm"}},
         {columnId:"Count",update:{numMode:"decimal",decimals:0,maxDecimals:0}},
         {columnId:"Balance",update:{numMode:"currency",currency:"EUR",numSign:"parens",decimals:2,maxDecimals:2}}];
       for(const spec of specs) {
         const request={...formatTarget,action:"patch_format_options",...spec};
+        const beforePreview=await readFormatColumns();
+        const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...request,preview:true}),"native_common_format_preview");
+        assert(isDeepStrictEqual(preview,{...formatTarget,columnId:spec.columnId,source:"column",preview:true,pendingChange:true})&&
+          isDeepStrictEqual(await readFormatColumns(),beforePreview),"native_common_format_preview_changed_state");
         const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_format_change");
+        const noChange=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...request,preview:true}),"native_common_format_preview_noop");
+        assert(noChange.pendingChange===false&&noChange.preview===true,"native_common_format_preview_noop_wrong");
         const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",request),"native_format_replay");
         assert(changed.changed===true&&changed.persistedOptionsVerified===true&&replay.changed===false,
           "native_format_not_reconciled");
@@ -7669,6 +7681,12 @@ async function run(): Promise<void> {
       assert(detachedAppearance.source==="field"&&isDeepStrictEqual(detachedAppearance.appearance,commonAppearance.update),
         "native_detached_base_appearance_not_copied");
       const localAppearance={...target,action:"patch_appearance_options",update:{fontBold:false,headerFillColor:null,wrap:false}};
+      const readFormatFields=()=>gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true");
+      const beforeAppearancePreview=await readFormatFields(),beforeAppearanceColumns=await readFormatColumns();
+      const appearancePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...localAppearance,preview:true}),"native_local_appearance_preview");
+      assert(isDeepStrictEqual(appearancePreview,{...target,source:"field",preview:true,pendingChange:true})&&
+        isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
+        isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_local_appearance_preview_changed_state");
       const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance");
       const localAppearanceReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",localAppearance),"native_local_base_appearance_replay");
       assert(localAppearanceFirst.changed===true&&localAppearanceReplay.changed===false,"native_local_base_appearance_not_reconciled");

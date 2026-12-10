@@ -68,6 +68,9 @@ helpers, explicitly exclude inherited common rules when separating, compose
 independent local rules, or deliberately return to common settings.
 Base cell/header appearance uses the same differential common/local
 presentation machinery, independently of scalar formats and conditional rules.
+All six shared differential common/local presentation operations can preview
+their actual plan without native writes, returning public target and pending
+change status only; no rendering, acceptance or reservation is inferred.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.
