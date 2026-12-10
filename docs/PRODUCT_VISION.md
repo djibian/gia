@@ -164,6 +164,10 @@ only observed IDs and pending creation indices, changed fields or deletion IDs
 without cell values or native writes. Clients compose these previews to prepare
 data migrations; execution repeats checks and no reservation, shared snapshot,
 native acceptance or cross-operation transaction is claimed.
+Existing widget updates also expose the shared authorized native bundle plan
+without dispatch, returning only target IDs and whether the current execution
+path would dispatch. The native adapter's pure bundle construction is shared
+with execution; this does not attest native acceptance or changed state.
 Reconciled table, column, page and widget construction exposes the same
 bounded pre-dispatch planning principle, returning only observed/requested
 identities and pending creations. Clients can check incremental application
