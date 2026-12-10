@@ -3711,11 +3711,13 @@ export class AuthorizedGristService {
 
   async updateDropdownCondition(
     documentIdOrUrl: string, tableId: string, columnId: string,
-    condition: DropdownConditionInput | null
+    condition: DropdownConditionInput | null, options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("update_dropdown_condition", documentIdOrUrl, 1, async (id) => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Dropdown update requires a stable column ID.");
+      if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
+        throw new Error("Dropdown preview requires a public column ID.");
       const read = async () => readDropdownConditionSnapshot(
         await this.inner.listTables(id, { expandColumns: true }), tableId, columnId, condition,
         this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000
@@ -3723,12 +3725,13 @@ export class AuthorizedGristService {
       const before = await read();
       const plan = planDropdownConditionUpdate(before.options, before.condition);
       const base = { documentId: id, tableId, columnId };
-      if (!plan.changed) return { ...base, changed: false,
-        persistedOptionsVerified: true, nativeDropdownRenderingQualified: false };
       // Detect stale planning state before submission; not an atomic CAS.
-      if (!isDeepStrictEqual(before, await read())) {
+      if (plan.changed&&!isDeepStrictEqual(before, await read())) {
         throw new Error("Native dropdown state changed before mutation; reconcile first.");
       }
+      if(options.preview===true)return {...base,preview:true,pendingChange:plan.changed};
+      if (!plan.changed) return { ...base, changed: false,
+        persistedOptionsVerified: true, nativeDropdownRenderingQualified: false };
       await this.inner.updateColumns(id, tableId, [{
         id: columnId, fields: { widgetOptions: plan.widgetOptions }
       }]);
