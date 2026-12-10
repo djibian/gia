@@ -1,34 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, ordinaryUnpairedReferenceTarget } from "./visibleSchema.js";
-import { selectNativeRows, isNativeComparableScalar as nativeMatchScalar } from "./nativeCalculation.js";
+import { selectNativeRows, isNativeComparableScalar as nativeMatchScalar, choiceList, temporalValue, timezone, type TemporalValue } from "./nativeCalculation.js";
 import { nativeLookupKeySupported, positiveNativeReference } from "./recordEnsure.js";
 
 export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
 export type RecordReconciliation=RecordExpectation&{fields:Record<string,unknown>};
 type ReferenceValue=["R",string,number]|["r",string,number[]];
-type TemporalValue=["d",number]|["D",number,string];
 type ReconciliationValue=string|number|boolean|string[]|ReferenceValue|TemporalValue|null;
-// Bounded UTC epoch-second storage domain, not a calendar conversion.
-export const MIN_RECONCILIATION_SECONDS=-62135596800;
-export const MAX_RECONCILIATION_SECONDS=253402300800;
-export const RECONCILIATION_TIMEZONE=/^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/;
-export const MAX_RECONCILIATION_TIMEZONE_LENGTH=128;
-function temporalSeconds(value:unknown):value is number {
-  return typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)&&
-    value>=MIN_RECONCILIATION_SECONDS&&value<MAX_RECONCILIATION_SECONDS;
-}
-function timezone(value:unknown):value is string {
-  return typeof value==="string"&&value.length<=MAX_RECONCILIATION_TIMEZONE_LENGTH&&
-    RECONCILIATION_TIMEZONE.test(value);
-}
-function temporalValue(value:unknown):value is TemporalValue {
-  return Array.isArray(value)&&temporalSeconds(value[1])&&
-    (value[0]==="d"&&value.length===2||value[0]==="D"&&value.length===3&&timezone(value[2]));
-}
 export const MAX_RECONCILIATION_COLUMNS=32;
-export const MAX_RECONCILIATION_LIST_LABELS=64;
-export const MAX_RECONCILIATION_LIST_LABEL_LENGTH=120;
 export const MAX_RECONCILIATION_REFERENCE_IDS=64;
 type Schema={tableRef:number;columns:{id:string;colRef:number;type:string;targetTableRef?:number}[]};
 
@@ -70,17 +50,6 @@ export class NativeRecordBatchMatchError extends Error {
   }
 }
 
-function choiceList(value:unknown):value is string[] {
-  // DocApiUtils.applyQueryParameters -> reencodeAsTypedCellValue maps
-  // a stored null ChoiceList to ["L"]. Use that exact typed REST encoding
-  // for both input and comparison, including the empty list.
-  // Never interpret censored/error/reference objects as writable lists.
-  return Array.isArray(value)&&value[0]==="L"&&value.length>=1&&
-    value.length<=MAX_RECONCILIATION_LIST_LABELS+1&&
-    Array.from(value.slice(1)).every(label=>typeof label==="string"&&label.length>0&&
-      label.length<=MAX_RECONCILIATION_LIST_LABEL_LENGTH)&&
-    new Set(value.slice(1)).size===value.length-1;
-}
 function referenceValue(value:unknown):value is ReferenceValue {
   if(!Array.isArray(value)||value.length!==3||typeof value[1]!=="string"||
     !PUBLIC_FORMULA_COLUMN_ID.test(value[1]))return false;
@@ -91,10 +60,7 @@ function referenceValue(value:unknown):value is ReferenceValue {
     new Set(value[2]).size===value[2].length;
 }
 function supportedValue(value:unknown):value is ReconciliationValue {
-  return typeof value==="string"&&value.length<=4096||
-    typeof value==="boolean"||
-    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0)||
-    choiceList(value)||referenceValue(value)||temporalValue(value)||value===null;
+  return nativeMatchScalar(value)||choiceList(value)||referenceValue(value)||temporalValue(value)||value===null;
 }
 function matchesType(value:unknown,type:string,nativeMatch=false):value is ReconciliationValue {
   // Native Int lookup converts through float to signed 32-bit storage. Do not
