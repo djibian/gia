@@ -6859,9 +6859,9 @@ async function run(): Promise<void> {
     assert((await gristApi(gristBaseUrl, allowedFlagKey, patchPath) as MetaRecords).records.length === 1,
       "native_acl_insert_viewer_not_allowed");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", insertionRequest);
-    const removalRequest={action:"remove_access_rule",documentId,target:patchRequest.target,expected:insertionRequest.rule};
-    await qualifyAclPreview(removalRequest,true);
-    await callTool(bridgeBaseUrl,"grist_change_structure",removalRequest);
+    const aclRemovalPreviewRequest={action:"remove_access_rule",documentId,target:patchRequest.target,expected:insertionRequest.rule};
+    await qualifyAclPreview(aclRemovalPreviewRequest,true);
+    await callTool(bridgeBaseUrl,"grist_change_structure",aclRemovalPreviewRequest);
     assert(isDeepStrictEqual(byId(await readNativeAcl()), byId(insertionBefore)) &&
       await gristStatus(gristBaseUrl, allowedFlagKey, patchPath, {method: "GET"}) === 403,
       "native_acl_insert_removal_not_restored");
