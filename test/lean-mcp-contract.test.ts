@@ -1703,3 +1703,32 @@ test("differential style previews are explicit and preserve legacy dispatch",asy
     {...input,patch:{kind:"remove",conditionFormula:"$Qty > 0"},preview:true}])
     assert.throws(()=>schema.parse(invalid));
 });
+
+test("ACL mutation previews preserve legacy dispatch and accept only literal true",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture(Object.fromEntries(["changeAccessRuleGroup","patchAccessRule","retargetAccessRuleColumns"].map(name=>[name,async(...args:unknown[])=>{calls.push([name,...args]);return {};} ])));
+  const tool=registration.find(entry=>entry.name==="grist_change_structure")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const base={documentId:"doc-1",target:{tableId:"Projects"}};
+  const expected={condition:{kind:"user_access",operator:"equals",role:"viewer"},permissions:{read:"allow",update:"unspecified"}};
+  const permissions={read:"deny",update:"unspecified"};
+  const condition={kind:"user_access",operator:"equals",role:"editor"};
+  const inputs=[
+    {...base,action:"access_rule_group",mode:"ensure",rules:[expected]},
+    {...base,action:"access_rule_group",mode:"ensure",target:{userAttributeName:"Mentor"},
+      definition:{tableId:"Projects",lookupColId:"OwnerEmail",source:{kind:"user_property",property:"Email"}}},
+    {...base,action:"retarget_access_rule_columns",target:{tableId:"Projects",columnIds:["Title"]},expectedRules:[expected],newColumnIds:["OwnerEmail"]},
+    {...base,action:"patch_access_rule_permissions",expected,permissions},
+    {...base,action:"patch_access_rule_condition",expected,condition},
+    {...base,action:"insert_access_rule_before",expected,rule:{condition,permissions}},
+    {...base,action:"remove_access_rule",expected},
+    {...base,action:"swap_access_rule_order",expected,swapWith:{condition,permissions}}
+  ];
+  for(const [i,input] of inputs.entries()){
+    await tool.callback(schema.parse(input));
+    await tool.callback(schema.parse({...input,preview:true}));
+    assert.deepEqual(calls[i*2+1],[...calls[i*2]!,{preview:true}]);
+    for(const invalid of [false,"true",1])assert.equal(schema.safeParse({...input,preview:invalid}).success,false);
+    assert.equal(schema.safeParse({...input,preview:true,aclFormula:"True"}).success,false);
+  }
+});

@@ -30,7 +30,7 @@ const principal: Principal = {
 
 function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   aclChangesBeforeWrite?: boolean; existingGroup?: boolean; columnGroup?: boolean; ambiguousScope?: boolean; existingAttribute?: boolean; mixedGroup?: boolean; shareResponse?: unknown;
-  writeError?: Error; postReadError?: Error; guardFixture?: boolean } = {}) {
+  writeError?: Error; postReadError?: Error; guardFixture?: boolean; denyGrant?: boolean; denyOwner?: boolean } = {}) {
   const resources: Array<{ id: number; fields: Record<string, unknown> }> = [
     { id: 1, fields: { tableId: "*", colIds: "*" } }
   ];
@@ -90,6 +90,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     maxSchemaItems: 100,
     assertDocumentOwner: async (documentId: string) => {
       ownerChecks.push(documentId);
+      if(options.denyOwner)throw new Error("Owner required.");
     },
     queryRecords: async (_documentId: string, tableId: string, queryOptions?: unknown) => {
       if (tableId === "_grist_Shares") {
@@ -140,6 +141,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       capability: GristCapability | null
     ) => {
       capabilities.push(capability);
+      if(options.denyGrant)throw new Error("Missing grant.");
       return documentId;
     }
   } as unknown as AuthorizationService;
@@ -607,4 +609,60 @@ test("ACL writes share the acknowledgement boundary without leaking private poli
       assert.equal(h.getRuleReads(),(operation==="guard" ? 1 : 2)+(scenario.startsWith("acknowledged") ? 1 : 0));
     }
   }
+});
+
+test("ACL previews share all four planning branches, redact policy and never mutate",async()=>{
+  const target={tableId:"Projects"}, columnTarget={...target,columnIds:["Title"]};
+  const allow={condition:{kind:"everyone"},permissions:{read:"allow",update:"unspecified"}} as const;
+  const deny={...allow,permissions:{read:"deny",update:"unspecified"}} as const;
+  const attr={tableId:"Projects",lookupColId:"OwnerEmail",source:{kind:"user_property",property:"Email"}} as const;
+  const attrTarget={userAttributeName:"Mentor"};
+  const preview={preview:true};
+  const result=(pendingChange:boolean)=>({documentId:"doc-1",preview:true,pendingChange});
+  const group=harness();
+  assert.deepEqual(await group.service.changeAccessRuleGroup("doc-1",target,"ensure",[deny],undefined,preview),result(true));
+  const existing=harness({existingGroup:true});
+  assert.deepEqual(await existing.service.changeAccessRuleGroup("doc-1",target,"ensure",[allow],undefined,preview),result(false));
+  assert.deepEqual(await existing.service.patchAccessRule("doc-1",target,allow,{permissions:deny.permissions},preview),result(true));
+  assert.deepEqual(await existing.service.patchAccessRule("doc-1",target,allow,{permissions:allow.permissions},preview),result(false));
+  const column=harness({columnGroup:true});
+  assert.deepEqual(await column.service.retargetAccessRuleColumns("doc-1",columnTarget,[allow],["OwnerEmail"],preview),result(true));
+  assert.deepEqual(await column.service.retargetAccessRuleColumns("doc-1",columnTarget,[allow],["Title"],preview),result(false));
+  const attribute=harness({existingAttribute:true});
+  assert.deepEqual(await attribute.service.changeAccessRuleGroup("doc-1",attrTarget,"ensure",undefined,attr,preview),result(false));
+  assert.deepEqual(await attribute.service.changeAccessRuleGroup("doc-1",attrTarget,"replace",undefined,{...attr,lookupColId:"ShareToken"},preview),result(true));
+  for(const h of [group,existing,column,attribute]){
+    assert.equal(h.getMutationCalls(),0);
+    assert.ok(h.capabilities.every(c=>c==="doc.schema:write"));
+    assert.equal(h.capabilities.length,h.ownerChecks.length);
+  }
+  assert.equal(group.getRuleReads(),2);
+  assert.equal(existing.getRuleReads(),4);
+  assert.equal(column.getRuleReads(),3);
+  assert.equal(attribute.getRuleReads(),3);
+});
+
+test("ACL previews refuse missing authority, stale policy and ambiguous expected rules",async()=>{
+  const target={tableId:"Projects"};
+  const allow={condition:{kind:"everyone"},permissions:{read:"allow",update:"unspecified"}} as const;
+  const deny={...allow,permissions:{read:"deny",update:"unspecified"}} as const;
+  const preview={preview:true};
+  for(const options of [{denyGrant:true},{denyOwner:true}]){
+    const h=harness(options);
+    await assert.rejects(h.service.changeAccessRuleGroup("doc-1",target,"ensure",[deny],undefined,preview),/grant|Owner/);
+    assert.equal(h.getRuleReads(),0);
+    assert.equal(h.getMutationCalls(),0);
+  }
+  const staleGroup=harness({aclChangesBeforeWrite:true});
+  await assert.rejects(staleGroup.service.changeAccessRuleGroup("doc-1",target,"ensure",[deny],undefined,preview),/state changed before mutation/);
+  const stalePatch=harness({existingGroup:true,aclChangesBeforeWrite:true});
+  await assert.rejects(stalePatch.service.patchAccessRule("doc-1",target,allow,{permissions:deny.permissions},preview),/state changed before mutation/);
+  const staleRetarget=harness({columnGroup:true,aclChangesBeforeWrite:true});
+  await assert.rejects(staleRetarget.service.retargetAccessRuleColumns("doc-1",{...target,columnIds:["Title"]},[allow],["OwnerEmail"],preview),/state changed before mutation/);
+  const staleAttr=harness({existingAttribute:true,aclChangesBeforeWrite:true});
+  await assert.rejects(staleAttr.service.changeAccessRuleGroup("doc-1",{userAttributeName:"Mentor"},"replace",undefined,
+    {tableId:"Projects",lookupColId:"ShareToken",source:{kind:"user_property",property:"Email"}},preview),/state changed before mutation/);
+  const staleExpected=harness({existingGroup:true});
+  await assert.rejects(staleExpected.service.patchAccessRule("doc-1",target,deny,{permissions:allow.permissions},preview),/absent or ambiguous/);
+  for(const h of [staleGroup,stalePatch,staleRetarget,staleAttr,staleExpected])assert.equal(h.getMutationCalls(),0);
 });

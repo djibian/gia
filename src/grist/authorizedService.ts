@@ -3268,7 +3268,7 @@ export class AuthorizedGristService {
 
   async patchAccessRule(
     documentIdOrUrl: string, target: AccessRuleTarget,
-    expected: AccessRuleInput, replacement: AccessRulePatchReplacement
+    expected: AccessRuleInput, replacement: AccessRulePatchReplacement, options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("change_access_rule_group", documentIdOrUrl, "swapWith" in replacement ? 2 : 1, async id => {
       await this.inner.assertDocumentOwner(id);
@@ -3276,8 +3276,9 @@ export class AuthorizedGristService {
       const plan = resolveAccessRulePatch(before, target, expected, replacement);
       const result = {documentId: id, target, changed: plan.changed,
         persistedDefinitionVerified: true, effectiveEnforcementVerified: false};
+      if (plan.changed) await this.assertAccessRulesUnchanged(id, before);
+      if (options.preview===true) return {documentId:id,preview:true,pendingChange:plan.changed};
       if (!plan.changed) return result;
-      await this.assertAccessRulesUnchanged(id, before);
       await this.uiActions.patchAccessRule(id, plan);
       try {
         verifyAccessRulePatch(before, await this.loadAccessRulesSnapshot(id), plan);
@@ -3290,15 +3291,16 @@ export class AuthorizedGristService {
   }
 
   async retargetAccessRuleColumns(documentIdOrUrl: string, target: AccessRuleTarget,
-    expectedRules: readonly AccessRuleInput[], newColumnIds: readonly string[]): Promise<unknown> {
+    expectedRules: readonly AccessRuleInput[], newColumnIds: readonly string[], options:{preview?:boolean}={}): Promise<unknown> {
     return this.execute("change_access_rule_group", documentIdOrUrl, 1, async id => {
       await this.inner.assertDocumentOwner(id);
       const before = await this.loadAccessRulesSnapshot(id);
       const plan = resolveAccessRuleColumnRetarget(before, target, expectedRules, newColumnIds);
       const result = {documentId: id, target: plan.target, changed: plan.changed,
         persistedDefinitionVerified: true, effectiveEnforcementVerified: false};
+      if (plan.changed) await this.assertAccessRulesUnchanged(id, before);
+      if (options.preview===true) return {documentId:id,preview:true,pendingChange:plan.changed};
       if (!plan.changed) return result;
-      await this.assertAccessRulesUnchanged(id, before);
       await this.uiActions.retargetAccessRuleColumns(id, plan);
       try {
         verifyAccessRuleColumnRetarget(before, await this.loadAccessRulesSnapshot(id), plan);
@@ -3315,7 +3317,8 @@ export class AuthorizedGristService {
     target: AccessRuleTarget | AccessUserAttributeTarget,
     mode: AccessRuleMutationIntent,
     rules?: readonly AccessRuleInput[],
-    definition?: AccessUserAttributeDefinitionInput
+    definition?: AccessUserAttributeDefinitionInput,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("change_access_rule_group", documentIdOrUrl, 1, async (id) => {
       await this.inner.assertDocumentOwner(id);
@@ -3326,11 +3329,12 @@ export class AuthorizedGristService {
         }
         const plan = resolveUserAttributeMutation(before, target, mode, definition);
         const base = { documentId: id, target, mode };
+        if (plan.mode !== "noop") await this.assertAccessRulesUnchanged(id, before);
+        if (options.preview===true) return {documentId:id,preview:true,pendingChange:plan.mode!=="noop"};
         if (plan.mode === "noop") {
           return { ...base, changed: false, persistedDefinitionVerified: true,
             effectiveEnforcementVerified: false };
         }
-        await this.assertAccessRulesUnchanged(id, before);
         await this.uiActions.mutateUserAttribute(id, plan);
         try {
           const after = await this.loadAccessRulesSnapshot(id);
@@ -3345,6 +3349,8 @@ export class AuthorizedGristService {
       }
       const plan = resolveAccessRuleMutation(before, target, mode, rules);
 
+      if (plan.mode !== "noop") await this.assertAccessRulesUnchanged(id, before);
+      if (options.preview===true) return {documentId:id,preview:true,pendingChange:plan.mode!=="noop"};
       if (plan.mode === "noop") {
         return {
           documentId: id,
@@ -3360,7 +3366,6 @@ export class AuthorizedGristService {
         };
       }
 
-      await this.assertAccessRulesUnchanged(id, before);
       await this.uiActions.mutateAccessRuleGroup(id, plan);
       try {
         const after = await this.loadAccessRulesSnapshot(id);

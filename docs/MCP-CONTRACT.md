@@ -1633,6 +1633,20 @@ Document/page inspection additionally returns `navigationPageIds`, the exact cur
 
 ## Application access rules
 
+Optional literal `preview:true` on `access_rule_group` (ordinary groups and
+user attributes), `retarget_access_rule_columns`, `patch_access_rule_permissions`,
+`patch_access_rule_condition`, `swap_access_rule_order`,
+`insert_access_rule_before` and `remove_access_rule` runs the same native
+Owner and schema-write authorization, strict snapshot, typed planner and
+freshness check when a change is pending. Returns only
+`{documentId,preview:true,pendingChange:boolean}`, without native dispatch.
+False denotes an observed no-op under the existing planner, not a new
+persisted or effective verification. No policy contents, private refs,
+native acceptance, new identities, effective enforcement or reservation
+are claimed. Execution repeats preflight. Omitted preview preserves the
+existing result and behavior. The fixed Owner schema guard and document
+sharing actions are outside this preview scope.
+
 Gia keeps the ten-tool MCP v3 surface unchanged. `grist_inspect(action="access_rules")` returns a normalized view of persisted ordinary table/column access-rule groups, while `grist_change_structure(action="access_rule_group")` accepts exactly one `create`, `ensure`, `replace` or `delete` intention.
 
 `ensure` requires the existing Owner and document-schema authorization and

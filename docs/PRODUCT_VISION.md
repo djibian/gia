@@ -22,6 +22,9 @@ rules, targeted rule/order/resource patches and bounded user-attribute changes
 with opaque-neighbor preservation; and native qualification through current-
 credential read observations and explicitly authorized operations. General and
 special policy remain observational except for the fixed Owner schema guard.
+Existing ordinary ACL group, user-attribute, targeted rule and column-resource
+mutations expose their same authorized native preflight without writes,
+returning only document identity and pending change, not effective policy.
 Native authorization and confidentiality require separately scoped evidence;
 structural coverage is not effective enforcement. Explicit bounded row/column
 access matrices share the single-target/control native read observation and
