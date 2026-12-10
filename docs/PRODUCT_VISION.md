@@ -142,9 +142,11 @@ The same typed record reconciliation can be previewed under the execution
 preconditions to identify pending rows and fields without exposing cell values
 or dispatching a native write.
 Explicit native conditional matching on 1–8 plain stored Text, Choice, Bool,
-signed 32-bit Int or finite Numeric cells moves the
+signed 32-bit Int, finite Numeric or ordinary unpaired Ref cells moves the
 conjunction of observed values and row ID into the native no-add update,
 including already-desired guards while writing only pending fields.
+Positive signed 32-bit Ref row IDs retain exact typed destination identity
+through planning and readback, translating only at native dispatch.
 It shares single-row and bounded multi-row reconciliation, grouping explicit
 guard and changed-field shapes into one native bundle. Strict native slot
 correlation separates verified match, corroborated skip, mixed application,

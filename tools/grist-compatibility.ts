@@ -1203,6 +1203,40 @@ async function run(): Promise<void> {
             "native_ref_guard_race");
           await update({Left:1,Right:1});
           assert(isDeepStrictEqual(await typedRead(),baseline),"native_ref_guard_restore");
+          // Exercise the new bounded MCP path on the same native Ref witness.
+          const request={action:"reconcile_record",documentId,tableId:linkTable,recordId:rowId,
+            expected:{Left:typedRef(leftTable,1),Right:typedRef(rightTable,1),Code:"A"},
+            fields:{Left:typedRef(leftTable,3),Right:typedRef(rightTable,1),Code:"A"},requireNativeMatch:true};
+          if(qualifiedLookup){
+            const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...request,preview:true}),"native_ref_mcp_preview");
+            assert(preview.preview===true&&isDeepStrictEqual(preview.pendingChanges,[{recordId:rowId,columnIds:["Left"]}])&&
+              isDeepStrictEqual(await typedRead(),baseline),"native_ref_mcp_preview");
+            const changed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request),"native_ref_mcp");
+            const after=baseline.map(row=>row.id===rowId?{...row,fields:{...row.fields,Left:typedRef(leftTable,3)}}:row);
+            assert(changed.nativeMatch==="matched"&&changed.persistedRecordVerified===true&&
+              isDeepStrictEqual(await typedRead(),after),"native_ref_mcp_verified");
+            const noop=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",request),"native_ref_mcp_noop");
+            assert(noop.changed===false&&noop.nativeMatch==="not_dispatched","native_ref_mcp_noop");
+            for(const bad of [typedRef(rightTable,2),typedRef(leftTable,0),typedRef(leftTable,2147483648),2]){
+              await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...request,fields:{...request.fields,Left:bad}});
+              assert(isDeepStrictEqual(await typedRead(),after),"native_ref_mcp_bad_target_preservation");
+            }
+            const secondId=slots[1]![0]!;
+            const batch={action:"reconcile_records",documentId,tableId:linkTable,requireNativeMatch:true,records:[
+              {recordId:secondId,expected:{Left:typedRef(leftTable,2),Qty:2},fields:{Left:typedRef(leftTable,2),Qty:12}},
+              {recordId:rowId,expected:{Left:typedRef(leftTable,3)},fields:{Left:typedRef(leftTable,1)}}]};
+            const result=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",batch),"native_ref_batch_mcp");
+            assert(result.nativeMatch==="matched"&&result.persistedRecordsVerified===true&&
+              isDeepStrictEqual(result.updatedRecordIds,[secondId,rowId])&&
+              isDeepStrictEqual(await typedRead(),baseline.map(row=>row.id===secondId?{...row,fields:{...row.fields,Qty:12}}:row)),
+              "native_ref_batch_mcp_verified");
+            await apply([["UpdateRecord",linkTable,secondId,{Qty:2}]]);
+          }else{
+            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_change_records",request),"native_ref_mcp_unqualified");
+            assert(unavailable.error==="Native lookup is not qualified for this deployment.","native_ref_mcp_unqualified_reason");
+          }
+          assert(isDeepStrictEqual(await typedRead(),baseline)&&isDeepStrictEqual(await schemas(),schema)&&
+            isDeepStrictEqual(await targetRows(),targets),"native_ref_mcp_preservation");
           const [lResult,rResult]=await Promise.all([
             refPut([refSeed(3,1,"race",10),refSeed(3,3,"race",11)]),
             refPut([refSeed(3,3,"race",21),refSeed(1,3,"race",22)])

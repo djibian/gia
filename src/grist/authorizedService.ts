@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { validateRecordReconciliation, recordReconciliationSchema, readReconciliationValues,
-  planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError, nativeScalarMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
+  planRecordReconciliation, RecordReconciliationVerificationError, NativeRecordMatchConflictError, NativeRecordBatchMatchError, nativeMatchSupported, MAX_RECONCILIATION_COLUMNS, type RecordReconciliation, type RecordExpectation } from "./recordReconcile.js";
 import { acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords, seedKeyColumns, seedKeyTuple, compositeSeedKeySupported, type SeedKey } from "./recordEnsure.js";
 import { readReferenceRelation, referencePairRecordIds, classifyReferencePairs, type ReferenceRowPair } from "./referenceRelation.js";
 import type { AuditLogger } from "../audit/auditLogger.js";
@@ -2746,8 +2746,8 @@ export class AuthorizedGristService {
       validateRecordReconciliation(row.recordId,row.expected,row.fields)))].sort();
     if(keys.length>MAX_RECONCILIATION_COLUMNS)
       throw Error("Record reconciliation exceeds the 32-column union bound.");
-    if(requireNativeMatch&&!records.every(row=>nativeScalarMatchSupported(row.expected,row.fields)))
-      throw Error("Native conditional matching requires 1–8 selected supported scalar fields.");
+    if(requireNativeMatch&&!records.every(row=>nativeMatchSupported(row.expected,row.fields)))
+      throw Error("Native conditional matching requires 1–8 selected supported scalar or ordinary Ref fields.");
     const ids=records.map(row=>row.recordId);
     if(new Set(ids).size!==ids.length)throw Error("Batch reconciliation requires distinct record IDs.");
     return this.execute(operation,documentIdOrUrl,records.length,async id=>{
@@ -2776,7 +2776,7 @@ export class AuthorizedGristService {
       const read=async()=>readReconciliationValues(await readRows(),records,before,requireNativeMatch);
       const values=await read();
       const patches=records.map(({recordId,expected,fields},index)=>({
-        id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields)
+        id:recordId,fields:planRecordReconciliation(values[index]!,expected,fields,requireNativeMatch)
       })).filter(row=>Object.keys(row.fields).length>0);
       const changed=deletion||patches.length>0;
       if(requiresPolicy)await assertOwnerPolicy();
@@ -2802,7 +2802,7 @@ export class AuthorizedGristService {
         if(deletion)await this.inner.deleteReconciledRecords(id,tableId,ids);
         else if(requireNativeMatch){
           const observedById=new Map(records.map((row,index)=>[row.recordId,values[index]!]));
-          matchedIds=await this.inner.updateConditionallyReconciledScalars(id,tableId,
+          matchedIds=await this.inner.updateConditionallyReconciledRecords(id,tableId,
             patches.map(row=>({...row,expected:observedById.get(row.id)!})));
         }
         else await this.inner.updateReconciledRecords(id,tableId,patches);
