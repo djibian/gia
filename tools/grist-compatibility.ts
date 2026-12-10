@@ -4786,6 +4786,31 @@ async function run(): Promise<void> {
     assert(values.SeedAny===42&&isDeepStrictEqual(values.SeedChoices,["L","A","B"])&&
       values.SeedRef===targetFirst.id&&isDeepStrictEqual(values.SeedRefs,["L",targetFirst.id,targetSecond.id]),
       "native_relational_trigger_seed_values_wrong");
+    const structuredBefore=await readFormulaRows();
+    const structuredColumns=["SeedDate","SeedUTC","SeedParis","SeedChoices","SeedRef","SeedAny"];
+    const structuredExpectations=[
+      {recordId:seedRow.id,columnId:"SeedDate",expected:["d",1735689600]},
+      {recordId:seedRow.id,columnId:"SeedUTC",expected:["D",1735689600,"UTC"]},
+      {recordId:seedRow.id,columnId:"SeedParis",expected:["D",1735686000,"UTC"]},
+      {recordId:seedRow.id,columnId:"SeedChoices",expected:["L","B","A"]},
+      {recordId:seedRow.id,columnId:"SeedRef",expected:["L","A"]},
+      {recordId:seedRow.id,columnId:"SeedAny",expected:["d",0]}
+    ];
+    const structuredRequest={action:"column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
+      columnIds:structuredColumns,recordIds:[seedRow.id],expectations:structuredExpectations};
+    const structured=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",structuredRequest),
+      "native_structured_formula_expectations") as {calculation?:{status:string;expectations?:unknown;triggerEventQualified?:boolean}};
+    assert(structured.calculation?.status==="observed"&&structured.calculation.triggerEventQualified===false&&
+      isDeepStrictEqual(structured.calculation.expectations,structuredExpectations.map(({recordId,columnId},i)=>({
+        recordId,columnId,result:["match","match","mismatch","mismatch","not_qualified","not_qualified"][i]
+      }))),"native_structured_formula_expectations_wrong");
+    const structuredMatch=[{recordId:seedRow.id,columnId:"SeedParis",expected:["D",1735686000,"Europe/Paris"]},
+      {recordId:seedRow.id,columnId:"SeedChoices",expected:["L","A","B"]}];
+    const matchedStructured=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{...structuredRequest,expectations:structuredMatch}),
+      "native_structured_formula_matches") as {calculation?:{status:string;expectations?:unknown}};
+    assert(matchedStructured.calculation?.status==="observed"&&
+      isDeepStrictEqual(matchedStructured.calculation.expectations,structuredMatch.map(({recordId,columnId})=>({recordId,columnId,result:"match"})))&&
+      isDeepStrictEqual(await readFormulaRows(),structuredBefore),"native_structured_formula_match_or_preservation_wrong");
     await updatePolicy(seedRow.id,{Base:"SeedChanged",Extra:"4"});
     const changedSeed=(await readFormulaRows()).records.find(r=>r.id===seedRow.id)!;
     assert(changedSeed.fields.SeedMulti==="SeedChanged:4"&&changedSeed.fields.SeedManual==="SeedChanged"&&
