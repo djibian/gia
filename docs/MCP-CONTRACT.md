@@ -736,7 +736,12 @@ other native `widgetOptions` and verifies the persisted options and unchanged
 visible schema (including native identities) after submission. This is detection
 and read-back, not an atomic compare-and-set against other writers; reconcile
 uncertain effects before retrying. It does not accept arbitrary expressions or
-establish Form visibility/ACL rights.
+establish Form visibility/ACL rights. Optional literal `preview:true` runs the
+same authorized operand compilation, option plan and freshness check when
+changed for a public column ID, without dispatch. Returns only
+`{documentId,tableId,columnId,preview:true,pendingChange:boolean}`.
+No predicate or option values, persisted effect, candidate visibility,
+native acceptance or reservation are claimed. Execution repeats preflight.
 
 Prefer `grist_change_structure(action="patch_style_rules", documentId, tableId,
 columnId?, widgetId?, patch, preview?)` for differential native conditional-style
