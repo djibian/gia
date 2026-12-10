@@ -1667,6 +1667,20 @@ Document/page inspection additionally returns `navigationPageIds`, the exact cur
 
 ## Application access rules
 
+`grist_inspect(action="access_rule_checks",documentId,checks)` performs 1–8
+distinct explicit structural probes without returning the full ACL inventory.
+Each check is `{kind:"schema_impact",target}` or
+`{kind:"policy_coverage",target,operation:"read"|"create"|"update"|"delete"}`;
+targets are `{kind:"table",tableId}` or `{kind:"column",tableId,columnId}`
+with public stable IDs. The same native Owner/read grant, bounded policy
+acquisition and share-metadata presence observation as `access_rules`
+supply `{documentId,sharePolicyContext,observations:[{kind,observation}]}` in
+request order. Each observation is exactly the existing schemaChangeImpact
+or policyCoverage projection; missing targets refuse the whole request,
+unsupported coverage retains its existing status. No policy inventory,
+raw values, inferred permission, mutation-effect or atomic snapshot claim.
+Legacy inspection remains unchanged.
+
 Optional literal `preview:true` on `access_rule_group` (ordinary groups and
 user attributes), `retarget_access_rule_columns`, `patch_access_rule_permissions`,
 `patch_access_rule_condition`, `swap_access_rule_order`,

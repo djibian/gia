@@ -1791,3 +1791,23 @@ test("combined presentation inspection selects only one stable public owner",asy
     {...input,raw:true},{...input,columnIds:["Status"]}])
     assert.equal(schema.safeParse(bad).success,false);
 });
+
+test("focused ACL checks are closed, bounded and semantically distinct",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({inspectAccessRuleChecks:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const target={kind:"column",tableId:"Projects",columnId:"Title"};
+  const checks=[{kind:"schema_impact",target},{kind:"policy_coverage",target,operation:"read"}];
+  const input={action:"access_rule_checks",documentId:"doc",checks};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc",checks]]);
+  for(const invalid of [{...input,checks:[]},{...input,checks:Array(9).fill(checks[0])},
+    {...input,checks:[checks[0],{kind:"schema_impact",target:{columnId:"Title",tableId:"Projects",kind:"column"}}]},
+    {...input,checks:[{...checks[0],operation:"read"}]},
+    {...input,checks:[{...checks[1],operation:"schema"}]},
+    {...input,checks:[{...checks[0],target:{...target,columnId:"gristHelper_Private"}}]},
+    {...input,checks:[{...checks[0],target:{...target,tableId:"_grist_Tables"}}]},
+    {...input,checks:[{...checks[1],identity:"viewer"}]},{...input,raw:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

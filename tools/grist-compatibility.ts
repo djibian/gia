@@ -6772,6 +6772,22 @@ async function run(): Promise<void> {
     assert(mixedImpact.possibleConditionGroups.some(group => group.target.tableId === patchTable &&
       group.reasons.includes("record_condition") && group.evidence === "persisted_parsed_ast"),
       "native_mixed_schema_impact_lost_possible_reference");
+    const focusedTarget={kind:"column",tableId:patchTable,columnId:"Name"};
+    const focusedCoverage={target:focusedTarget,operation:"read"};
+    const mixedCoverage=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"access_rules",documentId,policyCoverage:focusedCoverage
+    }),"native_focused_acl_coverage_control");
+    const focusedChecks=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+      action:"access_rule_checks",documentId,checks:[
+        {kind:"policy_coverage",...focusedCoverage},{kind:"schema_impact",target:focusedTarget}
+      ]
+    }),"native_focused_acl_checks");
+    assert(isDeepStrictEqual(focusedChecks,{documentId,sharePolicyContext:mixedCoverage.sharePolicyContext,
+      observations:[{kind:"policy_coverage",observation:mixedCoverage.policyCoverage},
+        {kind:"schema_impact",observation:mixedPatchInspection.schemaChangeImpact}]}),
+      "native_focused_acl_checks_not_equivalent");
+    await callToolExpectError(bridgeBaseUrl,"grist_inspect",{action:"access_rule_checks",documentId,
+      checks:[{kind:"schema_impact",target:{...focusedTarget,columnId:"Missing"}}]});
     const patchPath = `${docPath}/tables/${patchTable}/records`;
     const patchBefore = await readNativeAcl();
     const patchRow = patchBefore.find(r => r.fields.rulePos === startPos &&

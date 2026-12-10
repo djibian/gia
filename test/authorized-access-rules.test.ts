@@ -75,6 +75,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
   let nextResourceId = 2;
   let nextRuleId = 20;
   let ruleReads = 0;
+  const inspectionReads:string[]=[];
   let mutationCalls = 0;
   const beginWrite = () => { mutationCalls++; if (options.writeError) throw options.writeError; };
   const capabilities: Array<GristCapability | null> = [];
@@ -93,6 +94,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
       if(options.denyOwner)throw new Error("Owner required.");
     },
     queryRecords: async (_documentId: string, tableId: string, queryOptions?: unknown) => {
+      inspectionReads.push(tableId);
       if (tableId === "_grist_Shares") {
         assert.deepEqual(queryOptions, { limit: 1, hidden: true });
         assert.equal(ownerChecks.at(-1), _documentId);
@@ -225,7 +227,7 @@ function harness(options: { applyWrite?: boolean; persistedPredicate?: string;
     patches,
     retargets,
     getMutationCalls: () => mutationCalls,
-    getRuleReads: () => ruleReads
+    inspectionReads, getRuleReads: () => ruleReads
   };
 }
 
@@ -665,4 +667,48 @@ test("ACL previews refuse missing authority, stale policy and ambiguous expected
   const staleExpected=harness({existingGroup:true});
   await assert.rejects(staleExpected.service.patchAccessRule("doc-1",target,deny,{permissions:allow.permissions},preview),/absent or ambiguous/);
   for(const h of [staleGroup,stalePatch,staleRetarget,staleAttr,staleExpected])assert.equal(h.getMutationCalls(),0);
+});
+
+test("focused ACL checks share native policy acquisition without returning the policy inventory",async()=>{
+  const checks=[
+    {kind:"schema_impact",target:{kind:"column",tableId:"Projects",columnId:"Title"}},
+    {kind:"policy_coverage",target:{kind:"table",tableId:"Projects"},operation:"read"},
+    {kind:"policy_coverage",target:{kind:"table",tableId:"Projects"},operation:"update"},
+    {kind:"policy_coverage",target:{kind:"column",tableId:"Projects",columnId:"Title"},operation:"delete"}
+  ] as const;
+  const options={mixedGroup:true,existingAttribute:true,shareResponse:{records:[{id:7,fields:{linkId:"private-link"}}]}};
+  const h=harness(options);
+  const observed=await h.service.inspectAccessRuleChecks("doc-1",checks);
+  const controls=harness(options);
+  const observations=await Promise.all(checks.map(async check=>{
+    const result=await controls.service.inspectAccessRules("doc-1",check.kind==="schema_impact"?check.target:undefined,
+      check.kind==="policy_coverage"?check:undefined) as Record<string,unknown>;
+    return {kind:check.kind,observation:check.kind==="schema_impact"?result.schemaChangeImpact:result.policyCoverage};
+  }));
+  assert.deepEqual(observed,{documentId:"doc-1",sharePolicyContext:{metadataObservation:"row_observed",effectiveRulesObserved:false},observations});
+  assert.deepEqual(h.inspectionReads,["_grist_ACLResources","_grist_ACLRules","_grist_Tables","_grist_Tables_column","_grist_Shares"]);
+  assert.deepEqual(h.capabilities,["doc:read"]);
+  assert.deepEqual(h.ownerChecks,["doc-1"]);
+  assert.equal(h.getMutationCalls(),0);
+  assert.equal(controls.inspectionReads.length,20);
+  assert.doesNotMatch(JSON.stringify(observed),/do-not-expose|sensitive memo|private-link/);
+  const unknown=harness({...options,shareResponse:new Error("private-error")});
+  assert.deepEqual(await unknown.service.inspectAccessRuleChecks("doc-1",[checks[0]]),
+    {documentId:"doc-1",sharePolicyContext:{metadataObservation:"unknown",effectiveRulesObserved:false},observations:[observations[0]]});
+  for(const opts of [{denyGrant:true},{denyOwner:true}]){
+    const denied=harness(opts);
+    await assert.rejects(denied.service.inspectAccessRuleChecks("doc-1",checks),/grant|Owner/);
+    assert.deepEqual(denied.inspectionReads,[]);
+  }
+  for(const invalid of [[],[checks[0],checks[0]],Array(9).fill(checks[0]),
+    [{...checks[0],target:{kind:"column",tableId:"Projects",columnId:"gristHelper_Private"}}],
+    [{...checks[1],operation:"schema"}],[{...checks[0],operation:"read"}]]){
+    const bad=harness();
+    await assert.rejects(bad.service.inspectAccessRuleChecks("doc-1",invalid as never),/distinct public/);
+    assert.deepEqual(bad.inspectionReads,[]);
+  }
+  const absent=harness();
+  await assert.rejects(absent.service.inspectAccessRuleChecks("doc-1",[checks[0],
+    {kind:"schema_impact",target:{kind:"column",tableId:"Projects",columnId:"Missing"}}]),/does not exist/);
+  assert.equal(absent.getMutationCalls(),0);
 });

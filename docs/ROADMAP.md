@@ -4,14 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Expose focused structural ACL checks for 1–8 distinct explicit public
-schema-impact and policy-coverage requests. Share the existing Owner-gated
-native policy acquisition and share-metadata presence observation; return
-only selected projections in request order, not the full policy inventory.
-Preserve legacy inspection, protected/unknown distinctions and native
-qualification limits. No evaluation, additional authority or atomic snapshot.
-Qualify redaction, acquisition count and equivalence against existing native
-inspection witnesses.
+No selected unfinished work.
 
 ## Deferred work
 

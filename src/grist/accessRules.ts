@@ -1,4 +1,5 @@
 import { isNativePredicateName as isName, projectNativePredicateTree } from "./nativePredicateProjection.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -143,6 +144,35 @@ export interface AccessRuleTarget {
 export type AccessRuleSchemaImpactTarget =
   | { kind: "table"; tableId: string }
   | { kind: "column"; tableId: string; columnId: string };
+
+export type AccessRuleCheck =
+  | {kind:"schema_impact";target:AccessRuleSchemaImpactTarget}
+  | ({kind:"policy_coverage"} & AccessPolicyCoverageRequest);
+
+/** Shared runtime and wire bound; duplicates are semantic, not object-key order. */
+export function validAccessRuleChecks(raw:unknown):raw is AccessRuleCheck[] {
+  if(!Array.isArray(raw)||raw.length<1||raw.length>8)return false;
+  const seen=new Set<string>();
+  return Array.from(raw).every(check=>{
+    if(!check||typeof check!=="object"||Array.isArray(check)||
+      !Object.hasOwn(check,"kind")||!Object.hasOwn(check,"target"))return false;
+    const {kind,target,operation}=check;
+    if(kind!=="schema_impact"&&kind!=="policy_coverage"||
+      Object.keys(check).length!==(kind==="schema_impact"?2:3)||
+      kind==="policy_coverage"&&(!Object.hasOwn(check,"operation")||!ACCESS_POLICY_OPERATIONS.includes(operation)))return false;
+    if(!target||typeof target!=="object"||Array.isArray(target)||
+      !Object.hasOwn(target,"kind")||!Object.hasOwn(target,"tableId")||
+      typeof target.tableId!=="string"||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
+      target.kind!=="table"&&target.kind!=="column"||
+      Object.keys(target).length!==(target.kind==="table"?2:3)||
+      target.kind==="column"&&(!Object.hasOwn(target,"columnId")||
+        typeof target.columnId!=="string"||!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId)))return false;
+    const key=JSON.stringify([kind,target.kind,target.tableId,
+      target.kind==="column"?target.columnId:null,kind==="policy_coverage"?operation:null]);
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
 
 /** Closed structural mutation of a native Grist user-attribute definition. */
 export interface AccessUserAttributeTarget {

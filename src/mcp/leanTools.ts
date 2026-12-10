@@ -10,6 +10,7 @@ import { configuredColumnSchema, dropdownConditionSchema } from "../grist/config
 
 import {
   ACCESS_POLICY_OPERATIONS,
+  validAccessRuleChecks,
   ACCESS_RULE_USER_PROPERTIES,
   ACCESS_USER_ATTRIBUTE_PROPERTIES,
   MAX_ACCESS_RULE_COLUMNS,
@@ -157,6 +158,15 @@ const accessPolicyCoverageSchema = z.object({
   target: accessRuleSchemaIdentity,
   operation: z.enum(ACCESS_POLICY_OPERATIONS)
 }).strict();
+const publicAclCheckTargetSchema=z.discriminatedUnion("kind",[
+  z.object({kind:z.literal("table"),tableId:publicStableIdSchema}).strict(),
+  z.object({kind:z.literal("column"),tableId:publicStableIdSchema,columnId:publicStableIdSchema}).strict()
+]);
+const accessRuleChecksSchema=z.array(z.discriminatedUnion("kind",[
+  z.object({kind:z.literal("schema_impact"),target:publicAclCheckTargetSchema}).strict(),
+  z.object({kind:z.literal("policy_coverage"),target:publicAclCheckTargetSchema,
+    operation:z.enum(ACCESS_POLICY_OPERATIONS)}).strict()
+])).min(1).max(8).refine(validAccessRuleChecks,"Provide distinct public structural ACL checks.");
 
 // Same access_rule_group action, closed alternate target; no additional MCP tool.
 const accessUserAttributeTargetSchema = z.object({
@@ -1044,7 +1054,9 @@ export function registerLeanTools(
             schemaImpact: accessRuleSchemaIdentity.optional(),
             policyCoverage: accessPolicyCoverageSchema.optional()
           })
-          .strict()
+          .strict(),
+        z.object({action:z.literal("access_rule_checks"),documentId:documentIdSchema,
+          checks:accessRuleChecksSchema}).strict()
       ]))
     },
     async (input) => {
@@ -1089,6 +1101,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectStyleRules(
               input.documentId, input.tableId, input.columnId, input.widgetId, input.includeDependencies, input.recordIds
             ));
+          case "access_rule_checks":
+            return textResult(await grist.inspectAccessRuleChecks(input.documentId,input.checks));
           case "access_rules":
             return textResult(await grist.inspectAccessRules(
               input.documentId, input.schemaImpact, input.policyCoverage
