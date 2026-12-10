@@ -312,3 +312,58 @@ test("shared presentation preview is redacted, no-write, freshness checked and a
   await assert.rejects(editor.service.appendChoiceOptions("doc","Items","Status",["x"],7,opts),/Owner required/);
   assert.equal(editor.current().reads,0);
 });
+
+test("field ownership preview shares explicit transition preflight without writes",async()=>{
+  for(const fault of ["none","drift","owner","grant","protected"] as const){
+    let raw="",reads=0,writes=0;
+    const common='{"numMode":"percent","opaque":{"private":"not-returned"}}';
+    const inner={maxReadRecords:100,
+      assertDocumentOwner:async()=>{if(fault==="owner")throw Error("Owner required");},
+      queryRecords:async(_id:string,table:string)=>{
+        if(table==="_grist_Tables")reads++;
+        const rows:Record<string,unknown[]>={
+          _grist_Tables:[{id:1,fields:{tableId:"Items",rawViewSectionRef:10}}],
+          _grist_Tables_column:[{id:2,fields:{parentId:1,colId:"Value",type:"Numeric",isFormula:false,formula:"",
+            widgetOptions:common,rules:null,displayCol:0,visibleCol:0}}],
+          _grist_Views_section:[{id:11,fields:{tableRef:1,parentId:3,parentKey:"record"}}],
+          _grist_Views_section_field:[{id:12,fields:{parentId:11,colRef:2,
+            widgetOptions:fault==="drift"&&reads>1?'{"numMode":"decimal"}':raw,
+            rules:null,displayCol:fault==="protected"?9:0,visibleCol:0}}]
+        };
+        return {records:rows[table]};
+      }
+    } as unknown as GristService;
+    const auth={assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
+      assert.equal(capability,"doc.schema:write");
+      if(fault==="grant")throw Error("DENIED");
+      return id;
+    }} as unknown as AuthorizationService;
+    const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
+    const principal={id:"synthetic",transport:"mcp",grants:[{documentIds:["doc"],workspaceIds:[],capabilities:["doc.schema:write"]}]} as Principal;
+    const ui={updateFormFieldOptions:async(_id:string,ref:number,options:string)=>{assert.equal(ref,12);writes++;raw=options;}} as unknown as GristUiActionsAdapter;
+    const service=new AuthorizedGristService(inner,auth,audit,principal,ui);
+    const separate={source:"field"} as const, restore={source:"column",confirmDiscardLocal:true} as const;
+    const base={documentId:"doc",tableId:"Items",columnId:"Value",widgetId:11,preview:true};
+    const run=(change:typeof separate|typeof restore,preview=true)=>service.setFieldPresentationSource("doc","Items","Value",11,change,{preview});
+    if(fault!=="none"){
+      await assert.rejects(run(separate),fault==="drift"?/changed before update/:fault==="owner"?/Owner/:fault==="grant"?/DENIED/:/protected or incomplete/);
+      assert.equal(writes,0);
+      assert.equal(reads,fault==="drift"?2:fault==="protected"?1:0);
+      continue;
+    }
+    assert.deepEqual(await run(separate),{...base,source:"field",pendingChange:true});
+    assert.equal(reads,2);assert.equal(writes,0);assert.equal(raw,"");
+    assert.deepEqual(await run(restore),{...base,source:"column",pendingChange:false});
+    assert.equal(reads,3);assert.equal(writes,0);
+    await run(separate,false);
+    assert.equal(raw,common);assert.equal(writes,1);
+    assert.deepEqual(await run(separate),{...base,source:"field",pendingChange:false});
+    await assert.rejects(service.setFieldPresentationSource("doc","Items","Value",11,{source:"column"} as never,{preview:true}),/confirm/);
+    assert.deepEqual(await run(restore),{...base,source:"column",pendingChange:true});
+    assert.equal(raw,common);assert.equal(writes,1);
+    await run(restore,false);
+    assert.equal(raw,"");assert.equal(writes,2);
+    assert.deepEqual(await run(restore),{...base,source:"column",pendingChange:false});
+    assert.equal(writes,2);
+  }
+});
