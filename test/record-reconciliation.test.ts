@@ -706,7 +706,7 @@ test("conditional ordinary Ref retains typed identity through planning and post-
 });
 
 test("verified deletion preview shares complete preflight without deleting or claiming absence",async()=>{
-  const rows=[{recordId:9,expected:{Qty:3}},{recordId:7,expected:{Name:"A"}}];
+  const rows=[{recordId:9,expected:{Qty:3}},{recordId:7,expected:{Name:"A",Qty:1}}];
   const h=harness({batch:true,deleteMode:"success"});
   assert.deepEqual(await h.service.deleteVerifiedRecords("doc","Items",rows,{preview:true}),{
     documentId:"doc",tableId:"Items",preview:true,pendingDeletionRecordIds:[9,7]});
