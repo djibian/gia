@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Expose bounded incoming dependency inspection for 2–8 distinct explicit
+public column targets across ordinary visible tables in one document.
+Reuse one Owner-gated metadata acquisition and the existing per-target
+projectors, preserving independent incomplete/truncated domains and legacy
+single-target output. Reject absent or ambiguous targets; no new graph,
+cache, mutation prediction, atomic snapshot or authority. Qualify equivalent
+native projections, metadata acquisition count and redaction.
 
 ## Deferred work
 
