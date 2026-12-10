@@ -6,7 +6,7 @@ import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
-import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import { GristApiError, GristTransportError } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
 
@@ -83,7 +83,11 @@ function harness(applyWrite = true, changeFieldsOnWrite = false,
       capabilities: ["doc.schema:write"]
     }]
   };
+  const previewAdapter = new GristUiActionsAdapter({
+    applyUserActions: async () => { throw new Error("Preview dispatched a native write."); }
+  });
   const uiActions = {
+    previewPageWidgetUpdate: previewAdapter.previewPageWidgetUpdate.bind(previewAdapter),
     updatePageWidget: async (
       documentId: string,
       widgetId: number,
@@ -251,4 +255,23 @@ test("verified grid update preserves the native acknowledgement boundary and red
     assert.equal(h.writes.length,scenario==="no-op"?0:1);
     assert.equal(h.getReads()-beforeReads,scenario==="http"||scenario==="transport"?2:3);
   }
+});
+
+test("verified grid preview retains freshness and replay without dispatch or readback",async()=>{
+  const fault:{failReadAt?:number}={};
+  const h=harness(true,false,fault);
+  const update={gridOptions:{frozenColumnIds:["A"]}};
+  const before=structuredClone(h.currentOptions());
+  const base={documentId:"doc-1",pageId:7,widgetId:21,preview:true};
+  assert.deepEqual(await h.service.updatePageWidget("doc-1",7,21,update,{preview:true}),
+    {...base,pendingNativeDispatch:true});
+  assert.equal(h.getReads(),2);
+  assert.deepEqual(h.currentOptions(),before);
+  assert.deepEqual(h.writes,[]);
+  await h.service.updatePageWidget("doc-1",7,21,update);
+  assert.deepEqual(await h.service.updatePageWidget("doc-1",7,21,update,{preview:true}),
+    {...base,pendingNativeDispatch:false});
+  fault.failReadAt=h.getReads()+2;
+  await assert.rejects(h.service.updatePageWidget("doc-1",7,21,update,{preview:true}));
+  assert.equal(h.writes.length,1);
 });
