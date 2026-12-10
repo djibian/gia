@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Native formula replacement previews: extend the existing single and bounded set
+replacement actions with explicit no-write preflight for public targets. Reuse
+changed-only native planning and freshness checks, disclose only selected and
+pending public column IDs, preserve legacy execution and authority, and qualify
+unchanged native schema and rows. No formula evaluation, native acceptance,
+reservation or new tool. Absorb the selection at convergence.
 
 ## Deferred work
 
