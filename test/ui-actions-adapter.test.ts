@@ -445,3 +445,16 @@ test("widget adapter acknowledges a nonempty native bundle only after its respon
   const failed=new GristUiActionsAdapter({applyUserActions:async()=>{throw failure;}});
   await assert.rejects(failed.updatePageWidget("doc-1",11,{title:"New title"}),error=>error===failure);
 });
+
+test("widget bundle preview validates the same plan without native I/O",async()=>{
+  const {adapter,observed}=harness();
+  assert.equal(adapter.previewPageWidgetUpdate(11,{title:"New title"}),true);
+  assert.equal(adapter.previewPageWidgetUpdate(11,{
+    visibleFields:{expected:[],removeFieldIds:[],reposition:[],resize:[],add:[]}
+  }),false);
+  assert.throws(()=>adapter.previewPageWidgetUpdate(11,{optionsJson:"[]"}),/JSON object/);
+  assert.throws(()=>adapter.previewPageWidgetUpdate(0,{title:"New title"}));
+  assert.deepEqual(observed,[]);
+  assert.equal(await adapter.updatePageWidget("doc-1",11,{title:"New title"}),true);
+  assert.equal(observed.length,1);
+});
