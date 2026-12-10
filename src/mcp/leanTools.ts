@@ -769,7 +769,7 @@ function actionInputSchema(schema: z.ZodType, action: string | null) {
 
 /** Preserve legacy common choice call arity while forwarding explicit preview. */
 function choicePresentationArgs(input:{widgetId?:number|undefined;preview?:true|undefined}):
-  [widgetId?:number,options?:{preview:boolean}] {
+  [widgetId?:number|undefined,options?:{preview:boolean}] {
   return input.preview===true?[input.widgetId,{preview:true}]:
     input.widgetId===undefined?[]:[input.widgetId];
 }
