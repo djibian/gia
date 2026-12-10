@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Preview existing ordinary ACL group, user-attribute, targeted rule and column-resource mutations with their actual Owner-gated expected-state planners and freshness checks, without native policy writes. Expose only document ID and pending change, not policy contents or effective enforcement. Preserve all authority, opaque neighbors and legacy semantics; qualify native unchanged policy and access before execution.
+No selected unfinished work.
 
 ## Deferred work
 
