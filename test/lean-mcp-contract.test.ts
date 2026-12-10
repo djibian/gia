@@ -1627,3 +1627,32 @@ test("native identity maintenance previews are explicit and preserve legacy disp
   assert.throws(()=>schema.parse({...inputs[0],oldColumnId:"gristHelper_Secret",preview:true}));
   assert.throws(()=>schema.parse({...inputs[1],columnIds:["manualSort"],preview:true}));
 });
+
+test("presentation previews use literal true and preserve legacy dispatch",async()=>{
+  const calls:unknown[]=[];
+  const names=["appendChoiceOptions","reorderChoiceOptions","setChoiceColors","removeChoiceOption","patchFormatOptions","patchAppearanceOptions"];
+  const registration=capture(Object.fromEntries(names.map(name=>[name,async(...args:unknown[])=>{calls.push([name,...args]);return {};} ])));
+  const tool=registration.find(entry=>entry.name==="grist_change_structure")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const base={documentId:"doc",tableId:"Items",columnId:"Status"};
+  const inputs=[
+    {...base,action:"append_choice_options",values:["A"]},
+    {...base,action:"reorder_choice_options",orderedLabels:["B","A"]},
+    {...base,action:"set_choice_colors",label:"A",colors:{textColor:"#FFFFFF"}},
+    {...base,action:"remove_choice_option",label:"B",confirmRemoveChoice:true},
+    {...base,action:"patch_format_options",update:{numMode:"decimal"}},
+    {...base,action:"patch_appearance_options",update:{fontBold:true}}
+  ];
+  for(const [i,input] of inputs.entries()){
+    await tool.callback(schema.parse(input));
+    await tool.callback(schema.parse({...input,preview:true}));
+    await tool.callback(schema.parse({...input,widgetId:7,preview:true}));
+    assert.equal(schema.safeParse({...input,preview:false}).success,false);
+    assert.equal(schema.safeParse({...input,preview:"true"}).success,false);
+    const legacy=calls[3*i] as unknown[];
+    const prefix=i<4?legacy:[...legacy.slice(0,-1)];
+    assert.equal(legacy[0],names[i]);
+    assert.deepEqual(calls[3*i+1],[...prefix,undefined,{preview:true}]);
+    assert.deepEqual(calls[3*i+2],[...prefix,7,{preview:true}]);
+  }
+});
