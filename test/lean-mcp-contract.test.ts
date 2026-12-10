@@ -1656,3 +1656,19 @@ test("presentation previews use literal true and preserve legacy dispatch",async
     assert.deepEqual(calls[3*i+2],[...prefix,7,{preview:true}]);
   }
 });
+
+test("update_widget preview uses literal true and preserves the legacy call shape",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}});
+  const tool=registration.find(entry=>entry.name==="grist_change_ui")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,update:{title:"New title"}};
+  await tool.callback(schema.parse(input));
+  await tool.callback(schema.parse({...input,preview:true}));
+  assert.equal(schema.safeParse({...input,preview:false}).success,false);
+  assert.equal(schema.safeParse({...input,preview:"true"}).success,false);
+  assert.deepEqual(calls,[
+    ["doc",7,21,{title:"New title"}],
+    ["doc",7,21,{title:"New title"},{preview:true}]
+  ]);
+});
