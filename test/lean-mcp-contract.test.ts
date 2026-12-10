@@ -1297,6 +1297,24 @@ test("row height uses a closed bounded mode and standalone grid intention",()=>{
 });
 
 
+test("incoming dependency sets accept only distinct bounded public targets",async()=>{
+  const calls:unknown[][]=[];
+  const inspect=capture({inspectColumnDependencySet:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=inspect.options.inputSchema!;
+  const targets=[{tableId:"Items",columnId:"Name"},{tableId:"Other",columnId:"Name"}];
+  const request={action:"column_dependency_set",documentId:"doc-1",targets};
+  assert.deepEqual(schema.parse(request),request);
+  await inspect.callback(schema.parse(request));
+  assert.deepEqual(calls,[["doc-1",targets]]);
+  for(const bad of [{...request,targets:[]},{...request,targets:[targets[0]]},
+    {...request,targets:[targets[0],targets[0]]},{...request,targets:[targets[0],{tableId:"Items",columnId:"gristHelper_Private"}]},
+    {...request,targets:[targets[0],{tableId:"_grist_Tables",columnId:"Name"}]},
+    {...request,targets:[targets[0],{...targets[1],raw:true}]},{...request,columnId:"Name"},
+    {...request,targets:Array.from({length:9},(_,i)=>({tableId:"Items",columnId:"C"+i}))}])
+    assert.throws(()=>schema.parse(bad));
+});
+
 test("incoming dependencies accept only a closed public column target",()=>{
   const inspect=capture({}).find(entry=>entry.name==="grist_inspect")!;
   const request={action:"column_dependencies",documentId:"doc-1",tableId:"Items",columnId:"Name"};

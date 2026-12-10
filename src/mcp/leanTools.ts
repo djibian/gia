@@ -984,6 +984,12 @@ export function registerLeanTools(
           tableId:publicStableIdSchema,columnId:publicStableIdSchema
         }).strict(),
         z.object({
+          action:z.literal("column_dependency_set"),documentId:documentIdSchema,
+          targets:z.array(z.object({tableId:publicStableIdSchema,columnId:publicStableIdSchema}).strict())
+            .min(2).max(8).refine(targets=>new Set(targets.map(({tableId,columnId})=>JSON.stringify([tableId,columnId]))).size===targets.length,
+              "Column targets must be distinct.")
+        }).strict(),
+        z.object({
           action:z.literal("reference_relation"),documentId:documentIdSchema,
           tableId:publicStableIdSchema,columnId:publicStableIdSchema,
           pairs:nativeRecordPairsSchema.optional()
@@ -1059,6 +1065,8 @@ export function registerLeanTools(
             return textResult(await grist.inspectSummaryGroup(input.documentId,input.tableId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "column_dependencies":
             return textResult(await grist.inspectColumnDependencies(input.documentId,input.tableId,input.columnId));
+          case "column_dependency_set":
+            return textResult(await grist.inspectColumnDependencySet(input.documentId,input.targets));
           case "reference_relation":
             return textResult(await grist.inspectReferenceRelation(input.documentId,input.tableId,input.columnId,...(input.pairs===undefined?[]:[input.pairs]) as []|[NonNullable<typeof input.pairs>]));
           case "column_formula":

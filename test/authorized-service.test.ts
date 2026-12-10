@@ -491,3 +491,60 @@ test("conditional style preview retains native ownership, freshness and grant ch
   await assert.rejects(()=>privateTarget.service.patchStyleRules("doc",{tableId:"Items",columnId:"gristHelper_ConditionalRule"},patch,preview),/public column/);
   assert(!privateTarget.calls.includes("_grist_Tables_column"));
 });
+
+test("incoming dependency sets reuse the authorized native acquisition across tables",async()=>{
+  const col=(id:string,colRef:number,fields:Record<string,unknown>={})=>({id,fields:{
+    colRef,type:"Text",isFormula:false,formula:"",visibleCol:0,reverseCol:0,summarySourceCol:0,...fields}});
+  const tables=[{id:"Items",fields:{tableRef:1,summarySourceTable:0,onDemand:false},columns:[col("Name",10)]},
+    {id:"Other",fields:{tableRef:2,summarySourceTable:0,onDemand:false},columns:[
+      col("Name",20),col("Item",21,{type:"Ref:Items",visibleCol:10})]}];
+  const nativeColumns={records:tables.flatMap(table=>table.columns.map(c=>({id:c.fields.colRef,
+    fields:{parentId:table.fields.tableRef,colId:c.id,summarySourceCol:c.fields.summarySourceCol}})))};
+  function make(fault?:"grant"|"owner"|"metadata"){
+    const calls:string[]=[];
+    const inner={maxReadRecords:100,
+      assertDocumentOwner:async()=>{calls.push("owner");if(fault==="owner")throw Error("Owner required");},
+      listTables:async(_id:string,options:unknown)=>{calls.push("visible");assert.deepEqual(options,{expandColumns:true});return {tables};},
+      queryRecords:async(_id:string,table:string,options:unknown)=>{
+        calls.push(table);assert.deepEqual(options,{limit:100,hidden:true});
+        if(fault==="metadata"&&table==="_grist_Views_section_field")throw Error("unavailable");
+        return table==="_grist_Tables_column"?nativeColumns:{records:[]};
+      }
+    } as unknown as GristService;
+    const auth={assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
+      calls.push(capability);if(fault==="grant")throw Error("DENIED");return id;
+    }} as unknown as AuthorizationService;
+    const audit={nextRequestId:()=>"request",record:()=>undefined} as unknown as AuditLogger;
+    const principal:Principal={id:"test",transport:"mcp",grants:[]};
+    return {calls,service:new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter)};
+  }
+  const targets=[{tableId:"Other",columnId:"Name"},{tableId:"Items",columnId:"Name"}];
+  for(const fault of [undefined,"metadata"] as const){
+    const h=make(fault);
+    const result=await h.service.inspectColumnDependencySet("doc",targets) as {documentId:string;observations:Record<string,unknown>[]};
+    assert.deepEqual(h.calls,["doc:read","owner","visible","_grist_Tables_column","_grist_Pages","_grist_Views",
+      "_grist_Views_section","_grist_Views_section_field","_grist_Filters","_grist_Tables"]);
+    const singles=await Promise.all(targets.map(async ({tableId,columnId})=>{
+      const {documentId,...rest}=await make(fault).service.inspectColumnDependencies("doc",tableId,columnId) as Record<string,unknown>;
+      assert.equal(documentId,"doc");return rest;
+    }));
+    assert.deepEqual(result,{documentId:"doc",observations:singles});
+    assert.deepEqual(result.observations[1]!.referenceDisplay,{references:[{tableId:"Other",columnId:"Item"}],incomplete:false,truncated:false});
+    assert.deepEqual(result.observations[0]!.referenceDisplay,{references:[],incomplete:false,truncated:false});
+    if(fault==="metadata")assert.equal((result.observations[1]!.widgetField as {incomplete:boolean}).incomplete,true);
+  }
+  for(const fault of ["grant","owner"] as const){
+    const h=make(fault);
+    await assert.rejects(h.service.inspectColumnDependencySet("doc",targets),/DENIED|Owner/);
+    assert.deepEqual(h.calls,fault==="grant"?["doc:read"]:["doc:read","owner"]);
+  }
+  for(const invalid of [[],[targets[0]!],[targets[0]!,targets[0]!],
+    [...targets,{tableId:"Items",columnId:"gristHelper_Private"}],
+    Array.from({length:9},(_,i)=>({tableId:"Items",columnId:"C"+i}))]){
+    const h=make();await assert.rejects(h.service.inspectColumnDependencySet("doc",invalid));
+    assert(!h.calls.includes("visible"));
+  }
+  const absent=make();
+  await assert.rejects(absent.service.inspectColumnDependencySet("doc",[targets[0]!,{tableId:"Items",columnId:"Absent"}]),/existing visible ordinary column/);
+  assert(!absent.calls.includes("_grist_Pages"));
+});

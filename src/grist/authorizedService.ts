@@ -561,32 +561,50 @@ export class AuthorizedGristService {
   }
 
   async inspectColumnDependencies(documentIdOrUrl: string, tableId: string, columnId: string): Promise<unknown> {
+    const {documentId,observations}=await this.readColumnDependencySet(documentIdOrUrl,[{tableId,columnId}]);
+    return {documentId,...observations[0]!};
+  }
+
+  async inspectColumnDependencySet(documentIdOrUrl:string,targets:readonly {tableId:string;columnId:string}[]):Promise<unknown>{
+    if(!Array.isArray(targets)||targets.length<2||targets.length>8)
+      throw Error("Provide two to eight distinct public column targets.");
+    return this.readColumnDependencySet(documentIdOrUrl,targets);
+  }
+
+  private async readColumnDependencySet(documentIdOrUrl:string,targets:readonly {tableId:string;columnId:string}[]){
     return this.execute("inspect_column_dependencies", documentIdOrUrl, undefined, async id => {
-      if (!PUBLIC_FORMULA_COLUMN_ID.test(tableId) || !PUBLIC_FORMULA_COLUMN_ID.test(columnId))
-        throw Error("Public stable IDs required.");
+      if(targets.some(target=>!target||typeof target.tableId!=="string"||typeof target.columnId!=="string"||
+          !PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))||
+        new Set(targets.map(({tableId,columnId})=>JSON.stringify([tableId,columnId]))).size!==targets.length)
+        throw Error("Distinct public stable column targets required.");
       await this.inner.assertDocumentOwner(id);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       const visible = await this.inner.listTables(id,{expandColumns:true});
       // Independently unavailable summary evidence must not hide visible references.
       const nativeColumns = await this.inner.queryRecords(id,"_grist_Tables_column",{limit,hidden:true})
         .catch(() => undefined);
-      const schema = inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId);
+      // Validate every target against the same visible inventory before acquiring UI metadata.
+      const schema = targets.map(({tableId,columnId})=>
+        inspectColumnDependencies(visible,nativeColumns,limit,tableId,columnId));
       const uiLimit = Math.min(limit, 5000);
-      let ui = emptyUiColumnDependencies(true);
       const [pages,views,sections,fields,filters,nativeTables] = await Promise.all([
         "_grist_Pages", "_grist_Views", "_grist_Views_section",
         "_grist_Views_section_field", "_grist_Filters", "_grist_Tables"
       ].map(table => this.inner.queryRecords(id,table,{limit:uiLimit,hidden:true})
         .catch(() => undefined)));
-      const rawRowStyleLexical=inspectRawRowStyleDependencies(visible,nativeTables,nativeColumns,
-        sections,uiLimit,tableId,columnId);
-      try {
-        ui = inspectUiColumnDependencies(this.documentUi,id,visible,
-          {pages,views,sections,fields,filters,nativeColumns},uiLimit,tableId,columnId);
-      } catch {
-        // An unavailable UI observation cannot erase verified schema evidence.
-      }
-      return {documentId:id,tableId,columnId,...schema,...ui,rawRowStyleLexical};
+      const observations=targets.map(({tableId,columnId},index)=>{
+        const rawRowStyleLexical=inspectRawRowStyleDependencies(visible,nativeTables,nativeColumns,
+          sections,uiLimit,tableId,columnId);
+        let ui=emptyUiColumnDependencies(true);
+        try {
+          ui=inspectUiColumnDependencies(this.documentUi,id,visible,
+            {pages,views,sections,fields,filters,nativeColumns},uiLimit,tableId,columnId);
+        } catch {
+          // An unavailable UI observation cannot erase verified schema evidence.
+        }
+        return {tableId,columnId,...schema[index]!,...ui,rawRowStyleLexical};
+      });
+      return {documentId:id,observations};
     });
   }
 

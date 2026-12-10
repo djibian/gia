@@ -1190,6 +1190,19 @@ Empty results are scoped to observed supported metadata, not proof of no other
 dependents. The result is neither atomic nor a complete dependency graph and
 never predicts the effect or safety of a rename/deletion.
 
+`grist_inspect(action="column_dependency_set",documentId,targets)` accepts
+2–8 distinct explicit public `{tableId,columnId}` targets in ordinary visible
+tables of the same document. It shares the same Owner-gated metadata
+acquisition and existing per-target projections, returning
+`{documentId,observations:[{tableId,columnId,...domains}]}` in request order.
+Each observation has the same domains and independent bounds and flags as the
+single-target action. An absent, unsupported or ambiguous target refuses the
+whole request; unavailable independent metadata domains retain existing
+incompleteness semantics. The acquisition comprises several native reads,
+not an atomic snapshot. No new graph, cache, raw metadata, ACL-policy
+qualification or predicted mutation effect is introduced. The single-target
+contract remains unchanged.
+
 The same action also returns seven independent bounded incoming native navigable
 widget domains: `widgetField`, `widgetSort`, `widgetFilter`, `widgetSelectBy`,
 `chartRole`, `calendarRole`, and `customWidgetMapping`. Each has up to 100
