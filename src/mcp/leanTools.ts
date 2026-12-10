@@ -147,7 +147,7 @@ const accessRuleTargetColumnIdsSchema = z.array(columnIdSchema)
   .meta({id:"GiaAclCols"});
 const accessRuleTargetSchema = z.object({
   tableId:tableIdSchema,columnIds:accessRuleTargetColumnIdsSchema.optional()
-}).strict();
+}).strict().meta({id:"GiaAclTarget"});
 
 const accessRuleSchemaIdentity = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("table"), tableId: tableIdSchema }).strict(),
