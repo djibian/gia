@@ -4588,6 +4588,33 @@ async function run(): Promise<void> {
       isDeepStrictEqual(formulaMatrix.calculation.columnIds,["Dependent","Echo"]) &&
       isDeepStrictEqual(formulaMatrix.calculation.rows,[{recordId:defaulted!.id,
         observation:"returned",results:["non_boolean","error"]}]),"native_formula_matrix_wrong");
+    // Compare explicitly expected scalar results against the actual native
+    // calculation, using the same read as the formula matrix, not a simulator.
+    const expectedBefore=await readFormulaRows();
+    const numericFormulaRow=expectedBefore.records.find(row=>row.fields.Mixed===0);
+    assert(numericFormulaRow!==undefined,"native_formula_numeric_fixture_missing");
+    const absentFormulaRow=Math.max(...expectedBefore.records.map(row=>row.id))+1;
+    const formulaExpectationRequest={action:"column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
+      columnIds:["Dependent","Base","Echo","Mixed"],recordIds:[defaulted!.id,numericFormulaRow!.id,absentFormulaRow],
+      expectations:[
+        {recordId:defaulted!.id,columnId:"Dependent",expected:"Next!"},
+        {recordId:defaulted!.id,columnId:"Base",expected:"Next"},
+        {recordId:defaulted!.id,columnId:"Echo",expected:null},
+        {recordId:defaulted!.id,columnId:"Mixed",expected:0},
+        {recordId:numericFormulaRow!.id,columnId:"Mixed",expected:0},
+        {recordId:absentFormulaRow,columnId:"Dependent",expected:""}
+      ]};
+    const qualifiedFormula=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",formulaExpectationRequest),
+      "native_formula_expectations") as {calculation?:{status:string;expectations?:unknown;triggerEventQualified?:boolean}};
+    assert(qualifiedFormula.calculation?.status==="observed"&&qualifiedFormula.calculation.triggerEventQualified===false&&
+      isDeepStrictEqual(qualifiedFormula.calculation.expectations,formulaExpectationRequest.expectations.map(({recordId,columnId},i)=>({
+        recordId,columnId,result:["match","not_qualified","not_qualified","mismatch","match","not_qualified"][i]
+      }))),"native_formula_expectation_wrong");
+    await callToolExpectError(bridgeBaseUrl,"grist_inspect",{...formulaExpectationRequest,
+      expectations:[formulaExpectationRequest.expectations[0],formulaExpectationRequest.expectations[0]]});
+    await callToolExpectError(bridgeBaseUrl,"grist_inspect",{...formulaExpectationRequest,
+      recordIds:[defaulted!.id]});
+    assert(isDeepStrictEqual(await readFormulaRows(),expectedBefore),"native_formula_expectation_changed_rows");
     const formulaSetRequest={action:"replace_column_formulas",documentId:emptyDocumentId,tableId:"CompatFormula",
       replacements:[{columnId:"Echo",formula:"$Base"},
         {columnId:"Dependent",formula:'$Base + "?"',formulaKind:"trigger"},

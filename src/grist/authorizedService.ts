@@ -95,7 +95,7 @@ import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdat
 import type { DropdownConditionInput } from "./configuredColumns.js";
 import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation } from "./columnFormulaReplacement.js";
-import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows } from "./nativeCalculation.js";
+import { assertCalculationRecordIds, observeNativeCalculation, observeNativeResult, selectNativeRows, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets,
   type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
@@ -604,13 +604,16 @@ export class AuthorizedGristService {
 
   async inspectColumnFormulas(
     documentIdOrUrl: string, tableId: string, columnIds: readonly string[],
-    includeDependencies = false, recordIds?: readonly number[]
+    includeDependencies = false, recordIds?: readonly number[],
+    expectations?:readonly CalculationExpectation[]
   ) {
     return this.execute("inspect_column_formula", documentIdOrUrl, undefined, async id => {
       assertPublicTableId(tableId);
       await this.inner.assertDocumentOwner(id);
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       if (recordIds !== undefined) assertCalculationRecordIds(recordIds, limit);
+      if (expectations!==undefined&&!validCalculationExpectations(expectations,recordIds,columnIds))
+        throw Error("Provide distinct scalar expectations for explicitly selected record and column IDs.");
       const read = () => this.inner.listColumns(id, tableId, {hidden:false});
       const before = await read();
       const columns = inspectColumnFormulas(before, columnIds, limit, includeDependencies)
@@ -626,7 +629,7 @@ export class AuthorizedGristService {
       }
       const calculation = await observeNativeCalculation(() => this.inner.queryRecords(id, tableId, {
         filter:{id:[...recordIds]},limit:recordIds.length,hidden:false,cellFormat:"typed"
-      }), read, before, recordIds, eligible);
+      }), read, before, recordIds, eligible, expectations);
       return {...base,calculation:{...context,...calculation}};
     });
   }

@@ -27,7 +27,7 @@ function harness(owner = true, allowed = true, drift = false) {
     queryRecords:async(id:string,table:string,options:unknown)=>{
       assert.equal(id,"doc-1");assert.equal(table,"Items");
       assert.deepEqual(options,{filter:{id:[1,2]},limit:2,hidden:false,cellFormat:"typed"});
-      calls.push("rows");return {records:[{id:1,fields:{Total:["E","private"],Other:"private"}}]};
+      calls.push("rows");return {records:[{id:1,fields:{Total:["E","private"],Other:"private",Base:"private-base"}}]};
     }
   } as unknown as GristService;
   const auth = {assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
@@ -145,4 +145,37 @@ test("formula-set replacement makes one sparse schema write and verifies all sel
   allow=false;
   await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",replacements),/grant denied/);
   assert.equal(writes.length,1);
+});
+
+test("formula-set expectations share the eligible native observation and do not qualify data cells or errors",async()=>{
+  const {service,calls}=harness();
+  const expectations=[
+    {recordId:1,columnId:"Other",expected:"private"},
+    {recordId:1,columnId:"Base",expected:"private-base"},
+    {recordId:1,columnId:"Total",expected:null},
+    {recordId:2,columnId:"Other",expected:"private"}
+  ];
+  const result=await service.inspectColumnFormulas("doc-1","Items",["Other","Base","Total"],false,[1,2],expectations);
+  assert("calculation" in result);
+  assert.equal(result.calculation.status,"observed");
+  assert("expectations" in result.calculation);
+  assert.deepEqual(result.calculation.expectations,[
+    {recordId:1,columnId:"Other",result:"match"},
+    {recordId:1,columnId:"Base",result:"not_qualified"},
+    {recordId:1,columnId:"Total",result:"not_qualified"},
+    {recordId:2,columnId:"Other",result:"not_qualified"}
+  ]);
+  assert.deepEqual(calls,["doc:read","owner","columns","rows","columns"]);
+  assert(!JSON.stringify(result).includes("private"));
+  const stale=harness(true,true,true);
+  const drifting=await stale.service.inspectColumnFormulas("doc-1","Items",["Other","Base","Total"],false,[1,2],expectations);
+  assert("calculation" in drifting);
+  assert.equal(drifting.calculation.status,"unknown");
+  assert(!Object.hasOwn(drifting.calculation,"expectations"));
+  const denied=harness(false);
+  await assert.rejects(()=>denied.service.inspectColumnFormulas("doc-1","Items",["Other","Base","Total"],false,[1,2],expectations),/owner required/);
+  assert.deepEqual(denied.calls,["doc:read","owner"]);
+  const invalid=harness();
+  await assert.rejects(()=>invalid.service.inspectColumnFormulas("doc-1","Items",["Other"],false,[1,2],expectations),/distinct scalar expectations/);
+  assert(!invalid.calls.includes("rows"));
 });

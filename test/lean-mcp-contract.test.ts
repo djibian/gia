@@ -1416,10 +1416,21 @@ test("ordinary formula matrix dispatch is explicit and bounded", async()=>{
     includeDependencies:true,recordIds:[1,2]};
   await registration.callback(schema.parse(input));
   assert.deepEqual(calls,[["doc-1","Items",["Other","Total"],true,[1,2]]]);
+  const expectations=[{recordId:1,columnId:"Total",expected:42},{recordId:2,columnId:"Other",expected:null}];
+  await registration.callback(schema.parse({...input,expectations}));
+  assert.deepEqual(calls[1],["doc-1","Items",["Other","Total"],true,[1,2],expectations]);
   for (const invalid of [{...input,columnIds:[]},{...input,columnIds:["Total","Total"]},
     {...input,columnIds:["gristHelper_Secret"]},{...input,columnIds:["manualSort"]},
     {...input,columnIds:Array.from({length:9},(_,i)=>"C"+i)},
-    {...input,recordIds:[1,1]},{...input,columnId:"Total"}]) assert.throws(()=>schema.parse(invalid));
+    {...input,recordIds:[1,1]},{...input,columnId:"Total"},
+    {...input,expectations:[]},{...input,expectations,recordIds:undefined},
+    {...input,expectations:[expectations[0],expectations[0]]},
+    {...input,expectations:[{recordId:3,columnId:"Total",expected:42}]},
+    {...input,expectations:[{recordId:1,columnId:"Base",expected:42}]},
+    {...input,expectations:[{recordId:1,columnId:"Total",expected:["C"]}]},
+    {...input,expectations:[{recordId:1,columnId:"Total",expected:-0}]},
+    {...input,expectations:[{recordId:1,columnId:"Total",expected:"x".repeat(4097)}]}])
+    assert.throws(()=>schema.parse(invalid));
 });
 
 
