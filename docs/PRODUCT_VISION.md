@@ -107,6 +107,10 @@ metadata that distinguishes ACL-censored names from absent records, without
 claiming preservation of native cascades. Sequential explicit column deletion
 reuses that internal identity observation and preserves verified-prefix,
 acknowledged-unverified batch, uncertain dispatch and remaining-work evidence.
+These three explicit native schema maintenance operations also support no-write
+previews of the existing initial identity/freshness preflight, exposing only
+public targets and requested rename names, not canonicalization, native
+acceptance, later deletion-batch readiness or cascade effects.
 Keyed record seeding binds unique matching native readback to ordered creation
 acknowledgements across single and multiple seeds, retaining bounded recovery
 evidence without equating matching concurrent data with verified creation.
