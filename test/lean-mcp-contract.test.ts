@@ -1354,11 +1354,15 @@ test("explicit query projection is bounded and retains the legacy query shape",(
   assert.equal(schema.safeParse({...request,columnIds:[],hidden:true}).success,false);
 });
 
-test("native conditional matching is explicit and bounded to a scalar conjunction",()=>{
+test("native conditional matching is explicit and bounded to a typed conjunction",()=>{
   const schema=capture({}).find(entry=>entry.name==="grist_change_records")!.options.inputSchema!;
   const request={action:"reconcile_record",documentId:"doc",tableId:"Items",recordId:7,
     expected:{Name:"A"},fields:{Name:"B"},requireNativeMatch:true};
   assert.deepEqual(schema.parse(request),request);
+  const ref={...request,expected:{Target:["R","Targets",1]},fields:{Target:["R","Targets",2]}};
+  assert.deepEqual(schema.parse(ref),ref);
+  for(const bad of [2,["R","Other",2],["R","Targets",0],["R","Targets",2147483648],["r","Targets",[2]]])
+    assert.equal(schema.safeParse({...ref,fields:{Target:bad}}).success,false);
   const conjunction={...request,expected:{Name:"A",Other:"C"},fields:{Name:"B",Other:"D"}};
   assert.deepEqual(schema.parse(conjunction),conjunction);
   const oversized=Object.fromEntries(Array.from({length:9},(_,i)=>["C"+i,"x"]));

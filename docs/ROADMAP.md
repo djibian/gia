@@ -8,8 +8,8 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 Reuse the qualified positive row-ID matching of plain stored unpaired Ref
 columns on qualified native lookup engines, with the existing typed reference
-identity and stable destination-schema checks in conditional reconciliation
-and explicit composite-key seeding. Preserve bounded exact tuple reads,
+identity and stable destination-schema checks in explicit composite-key
+seeding. Preserve bounded exact tuple reads,
 policy, slot correlation and typed readback. Never resolve display labels or
 infer target-row existence from source-cell storage. RefList, reciprocal
 references, zero and arbitrary lookup objects are outside this selection.

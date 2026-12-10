@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { readVisibleSchema } from "./visibleSchema.js";
 import { createOnlyRecordsSupported, type SeedKey } from "./recordEnsure.js";
-import { nativeScalarMatchSupported, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
+import { nativeMatchSupported, nativeMatchValue, MAX_RECONCILIATION_COLUMNS } from "./recordReconcile.js";
 import { isTriggerColumnType, isTriggerRecalculation, resolveTriggerRecalculation, PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { columnCreationFieldsSchema } from "../operations/schemaMutationContract.js";
 import { planConfiguredColumns } from "./configuredColumns.js";
@@ -1373,7 +1373,7 @@ export class GristService {
 
   /** One bounded no-add native bundle. Group only identical guard and patch
    * shapes, then correlate each native slot to its original requested row. */
-  async updateConditionallyReconciledScalars(documentIdOrUrl:string,tableId:string,
+  async updateConditionallyReconciledRecords(documentIdOrUrl:string,tableId:string,
     records:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[]):Promise<number[]> {
     if(!this.nativeLookupQualified)throw Error("Native lookup is not qualified for this deployment.");
     const documentId=await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
@@ -1382,13 +1382,13 @@ export class GristService {
       records.length>this.options.writeBatchRecords||
       new Set(records.map(row=>row.id)).size!==records.length||
       new Set(records.flatMap(row=>Object.keys(row.expected))).size>MAX_RECONCILIATION_COLUMNS)
-      throw Error("Invalid or oversized native conditional scalar update.");
+      throw Error("Invalid or oversized native conditional record update.");
     const groups=new Map<string,typeof records>();
     for(const {id,expected,fields} of records){
-      if(!Number.isSafeInteger(id)||id<1||!nativeScalarMatchSupported(expected,{...expected,...fields})||
+      if(!Number.isSafeInteger(id)||id<1||!nativeMatchSupported(expected,{...expected,...fields})||
         Object.keys(fields).length===0||Object.entries(fields).some(([key,value])=>
-          !Object.hasOwn(expected,key)||expected[key]===value))
-        throw Error("Invalid native conditional scalar update.");
+          !Object.hasOwn(expected,key)||isDeepStrictEqual(expected[key],value)))
+        throw Error("Invalid native conditional record update.");
       const key=JSON.stringify([Object.keys(expected).sort(),Object.keys(fields).sort()]);
       const group=groups.get(key)??[];
       group.push({id,expected,fields});
@@ -1398,8 +1398,8 @@ export class GristService {
     const actions=batches.map(rows=>[
       "BulkAddOrUpdateRecord",tableId,
       {id:rows.map(row=>row.id),...Object.fromEntries(Object.keys(rows[0]!.expected).map(key=>
-        [key,rows.map(row=>row.expected[key])]))},
-      Object.fromEntries(Object.keys(rows[0]!.fields).map(key=>[key,rows.map(row=>row.fields[key])])),
+        [key,rows.map(row=>nativeMatchValue(row.expected[key]))]))},
+      Object.fromEntries(Object.keys(rows[0]!.fields).map(key=>[key,rows.map(row=>nativeMatchValue(row.fields[key]))])),
       {add:false,update:true,on_many:"none"}
     ]);
     const response=jsonRecord(await this.client.applyUserActions(documentId,actions));

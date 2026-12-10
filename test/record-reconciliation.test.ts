@@ -67,7 +67,7 @@ function harness(options:Options={}){
       const row={id:options.unexpected?8:7,fields:{...cells}};
       return {records:options.duplicate?[row,row]:options.batch?[row,{id:9,fields:{...second}}]:[row]};
     },
-    updateConditionallyReconciledScalars:async(_id:string,_table:string,rows:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[])=>{
+    updateConditionallyReconciledRecords:async(_id:string,_table:string,rows:{id:number;expected:Record<string,unknown>;fields:Record<string,unknown>}[])=>{
       writes.push(rows.length===1?[rows[0]!.id,rows[0]!.expected,rows[0]!.fields]:rows);
       if(options.dispatch==="uncertain")throw new GristTransportError("Response lost","UNCERTAIN");
       if(options.dispatch==="refusal")throw new GristApiError("Native refusal",400,"PRIVATE_BODY","NOT_APPLIED");
@@ -680,4 +680,27 @@ test("unqualified lookup refuses conditional preview, write and no-op without fa
       {requireNativeMatch:true,preview}),/not qualified/);
   }
   assert.deepEqual(h.state().writes,[]);
+});
+
+test("conditional ordinary Ref retains typed identity through planning and post-read",async()=>{
+  const h=harness({cellType:"Ref:Targets",cell:["R","Targets",1]});
+  const expected={Name:"A",Qty:["R","Targets",1]},fields={Name:"A",Qty:["R","Targets",2]};
+  const run=()=>h.service.reconcileRecord("doc","Items",7,expected,fields,{requireNativeMatch:true});
+  assert.deepEqual(await run(),{documentId:"doc",tableId:"Items",recordId:7,changed:true,
+    persistedRecordVerified:true,nativeMatch:"matched"});
+  assert.deepEqual(h.state().writes,[[7,expected,{Qty:fields.Qty}]]);
+  assert.deepEqual(h.state().cells.Qty,fields.Qty);
+  assert.equal((await run() as {changed:boolean}).changed,false);
+  for(const options of [{reverseCol:12},{targetDrift:true},{cell:["R","Other",1]},
+    {cell:["R","Targets",0]},{cellType:"RefList:Targets",cell:["r","Targets",[1]]},
+    {trigger:true},{policy:"restricted"}] as Options[]){
+    const q=harness({cellType:"Ref:Targets",cell:["R","Targets",1],...options});
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,fields,{requireNativeMatch:true}));
+    assert.deepEqual(q.state().writes,[]);
+  }
+  for(const value of [["R","Other",2],["R","Targets",0],["R","Targets",2147483648],["r","Targets",[2]],2]){
+    const q=harness({cellType:"Ref:Targets",cell:["R","Targets",1]});
+    await assert.rejects(q.service.reconcileRecord("doc","Items",7,expected,{Name:"A",Qty:value},{requireNativeMatch:true}));
+    assert.deepEqual(q.state().writes,[]);
+  }
 });

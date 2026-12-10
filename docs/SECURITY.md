@@ -115,12 +115,15 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    without fallback; legacy single-key seeds retain the documented POST path.
    Grist 1.7.16/17 have refuted cached lookup safety after error transitions.
    This deployment check does not replace native policy/identity checks.
-   Explicit native conditional scalar matching reuses fresh Owner, unrestricted
+   Explicit native conditional matching reuses fresh Owner, unrestricted
    bootstrap policy and stable schema checks. Only 1–8 selected plain stored
-   Text, Choice, Bool, Int (signed 32-bit) or Numeric (finite) columns and a
-   known row ID may form each fixed native no-add conjunction. Exact typed
-   expected/desired/readback values are required; null, negative-zero input
-   and other unsupported domains are refused. Native numeric equality is not
+   Text, Choice, Bool, Int (signed 32-bit), Numeric (finite) or ordinary
+   unpaired Ref (positive signed 32-bit row ID, exact stable destination)
+   columns and a known row ID may form each fixed native no-add conjunction.
+   Exact typed expected/desired/readback values are required; zero Ref,
+   RefList, null, negative-zero input and other unsupported domains are refused.
+   Ref guards and pending writes translate to IDs only after typed validation;
+   no target-row existence or reciprocal effects are attested. Native numeric equality is not
    bitwise identity.
    All selected observed values are guards, even already-desired fields;
    only pending fields are written. Bounded batches group identical guard and

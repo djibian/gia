@@ -195,17 +195,21 @@ without automatic retry. Ordinary update and delete remain unchanged.
 Optional `requireNativeMatch:true` on `reconcile_record` requires an
 operator-attested qualified native lookup release (see [Operations](OPERATIONS.md));
 otherwise preview, no-op and execution refuse without fallback. It restricts the
-request to 1–8 selected plain stored Text, Choice, Bool, Int or Numeric
-columns, excluding native lookup keyword names self, sort_by and order_by.
+request to 1–8 selected plain stored Text, Choice, Bool, Int, Numeric or
+ordinary unpaired Ref columns, excluding native lookup keyword names self, sort_by and order_by.
 Expected, desired and observed values must have the exact supported native
 type: strings up to 4096 characters for Text/Choice, booleans for Bool,
-signed 32-bit integers for Int, finite numbers for Numeric. Negative-zero
-input/observation, null, lists, temporal/reference tags and formula/trigger
-columns are refused. Native numeric equality is not bitwise storage identity
+signed 32-bit integers for Int, finite numbers for Numeric, and typed
+`["R",destinationTableId,rowId]` with the exact same visible ordinary
+destination and a positive signed 32-bit row ID for Ref. Zero, RefList,
+reciprocal references, negative-zero input/observation, null, other lists
+or temporal tags and formula/trigger columns are refused. Reference guards
+and pending writes translate to native row IDs only after typed validation;
+stable destination identity is rechecked and no target existence is inferred. Native numeric equality is not bitwise storage identity
 (e.g. signed zero is not distinguished by native lookup). It additionally
 requires verified unrestricted bootstrap ACL/share policy and fresh Owner checks.
 A changed plan uses one fixed native BulkAddOrUpdateRecord with row ID and the
-freshly observed supported scalar value of every selected field as a conjunction, including
+freshly observed supported typed value of every selected field as a conjunction, including
 already-desired fields, add=false, update=true and on_many=none; only pending
 cells are written. This moves the decisive selected-value conditions into the
 native update rather than merely comparing before dispatch.

@@ -40,17 +40,29 @@ export class RecordReconciliationVerificationError extends Error {
   }
 }
 
-/** Qualified native scalar lookup domain; exact column types are checked
- * against the visible schema, not inferred from the submitted values. */
+/** Qualified native lookup domain; exact column types and reference destinations
+ * are checked against the visible schema, not inferred from submitted values. */
 function nativeMatchScalar(value:unknown):boolean {
   return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
     typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
 }
-export function nativeScalarMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
+function positiveNativeReference(value:unknown):value is ["R",string,number] {
+  // Native Reference extends Id, whose storage domain is signed 32-bit.
+  return referenceValue(value)&&value[0]==="R"&&value[2]>0&&value[2]<=2147483647;
+}
+function nativeMatchPair(expected:unknown,desired:unknown):boolean {
+  return typeof expected===typeof desired&&nativeMatchScalar(expected)&&nativeMatchScalar(desired)||
+    positiveNativeReference(expected)&&positiveNativeReference(desired)&&expected[1]===desired[1];
+}
+/** Translate a validated typed Ref to the native row-ID representation only at dispatch. */
+export function nativeMatchValue(value:unknown):unknown {
+  return positiveNativeReference(value)?value[2]:value;
+}
+export function nativeMatchSupported(expected:Record<string,unknown>,fields:Record<string,unknown>):boolean {
   const keys=Object.keys(fields);
   return keys.length>=1&&keys.length<=8&&Object.keys(expected).length===keys.length&&
     keys.every(key=>nativeLookupKeySupported(key)&&Object.hasOwn(expected,key)&&
-      typeof expected[key]===typeof fields[key]&&nativeMatchScalar(expected[key])&&nativeMatchScalar(fields[key]));
+      nativeMatchPair(expected[key],fields[key]));
 }
 
 export class NativeRecordMatchConflictError extends Error {
@@ -99,7 +111,8 @@ function supportedValue(value:unknown):value is ReconciliationValue {
 function matchesType(value:unknown,type:string,nativeMatch=false):value is ReconciliationValue {
   // Native Int lookup converts through float to signed 32-bit storage. Do not
   // accept an out-of-domain typed observation even after acknowledgement.
-  if(nativeMatch&&(!nativeMatchScalar(value)||!["Text","Choice","Bool","Int","Numeric"].includes(type)||
+  if(nativeMatch&&(type.startsWith("Ref:")?!positiveNativeReference(value):
+    !nativeMatchScalar(value)||!["Text","Choice","Bool","Int","Numeric"].includes(type)||
     (type==="Int"&&(typeof value!=="number"||value< -2147483648||value>2147483647))))return false;
   return supportedValue(value)&&(type==="Text"||type==="Choice"?typeof value==="string":
     type==="Bool"?typeof value==="boolean":
@@ -166,12 +179,15 @@ export function readReconciliationValues(response:unknown,records:readonly Recor
   });
 }
 export function planRecordReconciliation(values:Record<string,ReconciliationValue>,expected:Record<string,unknown>,
-    fields:Record<string,unknown>):Record<string,unknown> {
+    fields:Record<string,unknown>,nativeMatch=false):Record<string,unknown> {
   const patch=Object.entries(fields).filter(([id,value])=>{
     if(isDeepStrictEqual(values[id],value))return false;
     if(!isDeepStrictEqual(values[id],expected[id]))throw Error("Native reconciliation conflict; no update dispatched.");
     return true;
   });
+  // Keep the conditional guard and patch in the same typed domain until the
+  // bounded native dispatcher validates their matching reference destinations.
+  if(nativeMatch)return Object.fromEntries(patch);
   // Native data actions accept compact references and numeric temporal storage.
   // Never send temporal object tags for decoding or perform timezone conversion.
   return Object.fromEntries(patch.map(([id,value])=>[id,referenceValue(value)
