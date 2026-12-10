@@ -704,3 +704,25 @@ test("conditional ordinary Ref retains typed identity through planning and post-
     assert.deepEqual(q.state().writes,[]);
   }
 });
+
+test("verified deletion preview shares complete preflight without deleting or claiming absence",async()=>{
+  const rows=[{recordId:9,expected:{Qty:3}},{recordId:7,expected:{Name:"A",Qty:1}}];
+  const h=harness({batch:true,deleteMode:"success"});
+  assert.deepEqual(await h.service.deleteVerifiedRecords("doc","Items",rows,{preview:true}),{
+    documentId:"doc",tableId:"Items",preview:true,pendingDeletionRecordIds:[9,7]});
+  assert.deepEqual(h.state().writes,[]);
+  assert.equal(h.state().policyReads,2);
+  assert.equal(h.state().reads,2);
+  assert.equal(h.state().schemaReads,2);
+  await h.service.deleteVerifiedRecords("doc","Items",rows);
+  assert.deepEqual(h.state().writes,[[9,7]]);
+  await assert.rejects(h.service.deleteVerifiedRecords("doc","Items",rows,{preview:true}));
+  assert.deepEqual(h.state().writes,[[9,7]]);
+  for(const options of [{missing:true},{duplicate:true},{secondCell:99},{secondCell:["C"]},
+    {grantDenied:true},{ownerDenied:true},{policy:"restricted"},{policy:"preDrift"},
+    {drift:"values"},{drift:"schema"},{batchLimit:1},{writeLimit:1}] as Options[]){
+    const q=harness({batch:true,deleteMode:"success",...options});
+    await assert.rejects(q.service.deleteVerifiedRecords("doc","Items",rows,{preview:true}));
+    assert.deepEqual(q.state().writes,[]);
+  }
+});

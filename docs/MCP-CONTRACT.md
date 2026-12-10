@@ -316,7 +316,12 @@ acknowledgedRecordIds, postconditionVerified:false and retryWholeOperation:false
 uncertain dispatch reports attemptedRecordIds, never blind retry. Native IDs
 may be reused and absence may change after observation. This operation is
 explicitly destructive, not a replay-idempotent ensure-absence operation.
-Ordinary delete behavior is unchanged.
+Optional `preview:true` on verified deletion runs the same Gia preflight,
+including write authorization, Owner/policy, typed expectations, freshness
+and deployment bounds, but returns only
+`{documentId,tableId,preview:true,pendingDeletionRecordIds}` in request order.
+No native deletion is attempted or absence/dependent effect asserted.
+Execution repeats preflight. Ordinary delete behavior is unchanged.
 
 The bounded `grist_add_records(action="ensure_record")` reconciles **one**
 explicit keyed record on a caller-authorized document. A fresh native Owner
@@ -390,7 +395,17 @@ multi-key read rejects duplicate requested or persisted keys, conflicting values
 non-writable columns and truncated results before creating missing rows.
 Both keyed actions share Owner-gated preflight, fresh schema/row comparison
 and acknowledged-identity verification, with their respective read bounds,
-result shapes and error evidence. The adapter validates schema and prior
+result shapes and error evidence. Both accept optional `preview:true`,
+running the same Gia preflight including applicable policy, qualification
+and deployment bounds without dispatch. Both preview shapes are
+`{documentId,tableId,preview:true,recordIds,pendingCreationIndices}`.
+`recordIds` is request-ordered with an observed matching native row ID or
+null for each key with no matching visible row; `pendingCreationIndices`
+contains the zero-based indices of those keys. This is not proof of global
+absence (especially on the legacy single-key path with restricted policy).
+No created IDs, raw values, reservation,
+native acceptance, verified effect or snapshot across operations is claimed.
+A later execution repeats all preflight checks. The adapter validates schema and prior
 records again, creates only missing keys,
 then verifies all stable row IDs in input order. For both keyed actions,
 a complete, ordered creation acknowledgement (including Gia's internal batches)

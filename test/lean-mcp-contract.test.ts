@@ -1449,7 +1449,7 @@ test("keyed actions accept exactly one explicit bounded key selector",async()=>{
   const request={action:"ensure_record",documentId:"doc",tableId:"Items",record:{fields:{Name:"A",GroupCode:"X"}}};
   await tool.callback(schema.parse({...request,keyColumnId:"Name"}));
   await tool.callback(schema.parse({...request,keyColumnIds:["Name","GroupCode"]}));
-  assert.deepEqual(calls,[["doc","Items","Name",request.record],["doc","Items",["Name","GroupCode"],request.record]]);
+  assert.deepEqual(calls,[["doc","Items","Name",request.record,{preview:false}],["doc","Items",["Name","GroupCode"],request.record,{preview:false}]]);
   for(const invalid of [request,{...request,keyColumnId:"Name",keyColumnIds:["Name","GroupCode"]},
     {...request,keyColumnIds:["Name"]},{...request,keyColumnIds:["Name","Name"]},
     {...request,keyColumnIds:["Name","sort_by"]},{...request,keyColumnIds:["A","B","C","D","E"]}])
@@ -1457,7 +1457,7 @@ test("keyed actions accept exactly one explicit bounded key selector",async()=>{
   const batch={action:"ensure_records",documentId:"doc",tableId:"Items",keyColumnIds:["Name","GroupCode"],
     records:[request.record,{fields:{Name:"A",GroupCode:"Y"}}]};
   await tool.callback(schema.parse(batch));
-  assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records]);
+  assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records,{preview:false}]);
 });
 
 test("keyed batch wire schema retains fixed bounds even with no configured write ceiling",()=>{
@@ -1493,4 +1493,31 @@ test("selected help exposes only explicit deployment constraints without reading
     assert.equal(action.deploymentQualification,undefined);
     assert.deepEqual(action.semanticGuide,{tools:["grist_change_records"]});
   }
+});
+
+test("record lifecycle preview is explicit and dispatched only through reconciled actions",async()=>{
+  const calls:unknown[]=[];
+  const registrations=capture({
+    ensureRecord:async(...args:unknown[])=>{calls.push(args);return {};},
+    ensureRecords:async(...args:unknown[])=>{calls.push(args);return {};},
+    deleteVerifiedRecords:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const add=registrations.find(entry=>entry.name==="grist_add_records")!;
+  const change=registrations.find(entry=>entry.name==="grist_change_records")!;
+  const base={documentId:"doc",tableId:"Items"},record={fields:{Name:"A"}},
+    records=[record,{fields:{Name:"B"}}],deletions=[{recordId:7,expected:{Name:"A"}}];
+  for(const [tool,input] of [[add,{...base,action:"ensure_record",keyColumnId:"Name",record}],
+    [add,{...base,action:"ensure_records",keyColumnId:"Name",records}],
+    [change,{...base,action:"delete_verified_records",records:deletions}]] as const){
+    const schema=tool.options.inputSchema! as z.ZodType;
+    const preview={...input,preview:true};
+    assert.deepEqual(schema.parse(preview),preview);
+    await tool.callback(schema.parse(preview));
+    assert.equal(schema.safeParse({...input,preview:false}).success,false);
+    assert.equal(schema.safeParse({...input,preview:"true"}).success,false);
+  }
+  assert.deepEqual(calls,[["doc","Items","Name",record,{preview:true}],
+    ["doc","Items","Name",records,{preview:true}],["doc","Items",deletions,{preview:true}]]);
+  assert.throws(()=>add.options.inputSchema!.parse({...base,records,preview:true}));
+  assert.throws(()=>change.options.inputSchema!.parse({...base,action:"delete",recordIds:[7],preview:true}));
 });

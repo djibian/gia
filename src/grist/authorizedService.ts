@@ -2508,25 +2508,26 @@ export class AuthorizedGristService {
   }
 
 
-  /** Reconcile one Owner-visible row by an explicit non-formula Text key. */
+  /** Reconcile one Owner-visible row by an explicit supported key. */
   async ensureRecord(
     documentIdOrUrl: string, tableId: string, keyColumnId: SeedKey,
-    record: NewGristRecord
+    record: NewGristRecord, options:{preview?:boolean}={}
   ): Promise<unknown> {
-    return this.reconcileKeyedRecords("ensure_record", documentIdOrUrl, tableId, keyColumnId, [record]);
+    return this.reconcileKeyedRecords("ensure_record", documentIdOrUrl, tableId, keyColumnId, [record], options);
   }
 
-  /** Reconcile a bounded homogeneous group of Owner-visible Text-keyed rows. */
+  /** Reconcile a bounded group of Owner-visible keyed rows. */
   async ensureRecords(
     documentIdOrUrl: string, tableId: string, keyColumnId: SeedKey,
-    records: NewGristRecord[]
+    records: NewGristRecord[], options:{preview?:boolean}={}
   ): Promise<unknown> {
-    return this.reconcileKeyedRecords("ensure_records", documentIdOrUrl, tableId, keyColumnId, records);
+    return this.reconcileKeyedRecords("ensure_records", documentIdOrUrl, tableId, keyColumnId, records, options);
   }
 
   private async reconcileKeyedRecords(
     operation: "ensure_record" | "ensure_records", documentIdOrUrl: string,
-    tableId: string, keyColumnId: SeedKey, records: NewGristRecord[]
+    tableId: string, keyColumnId: SeedKey, records: NewGristRecord[],
+    {preview=false}:{preview?:boolean}={}
   ): Promise<unknown> {
     const single = operation === "ensure_record";
     assertPublicTableId(tableId);
@@ -2619,6 +2620,13 @@ export class AuthorizedGristService {
           : "Native schema or keyed batch changed before creation; reconcile first.");
       }
       if(composite)await assertCompositePolicy();
+      // Legacy POST enforces this same pending-write cap at dispatch. Check
+      // before the shared preview boundary, including the zero-disabled case.
+      if(this.inner.maxWriteRecords>0&&missing.length>this.inner.maxWriteRecords)
+        throw Error(`Write count ${missing.length} exceeds configured maximum ${this.inner.maxWriteRecords}.`);
+      if(preview)return {documentId:id,tableId,preview:true,
+        recordIds:before.map(recordId=>recordId??null),
+        pendingCreationIndices:missing.map(item=>item.index)};
       if (!missing.length) return result(before, []);
       let acknowledged = false;
       let createdIds: (number|null)[] | undefined;
@@ -2728,10 +2736,11 @@ export class AuthorizedGristService {
     return this.reconcileStoredRows("reconcile_records",documentIdOrUrl,tableId,records,options);
   }
 
-  async deleteVerifiedRecords(documentIdOrUrl:string,tableId:string,records:RecordExpectation[]):Promise<unknown> {
+  async deleteVerifiedRecords(documentIdOrUrl:string,tableId:string,records:RecordExpectation[],
+    options:{preview?:boolean}={}):Promise<unknown> {
     // Deletion uses the same typed field/schema comparison, with no desired write.
     return this.reconcileStoredRows("delete_verified_records",documentIdOrUrl,tableId,
-      records.map(row=>({...row,fields:row.expected})));
+      records.map(row=>({...row,fields:row.expected})),options);
   }
 
   private async reconcileStoredRows(operation:"reconcile_record"|"reconcile_records"|"delete_verified_records",
@@ -2786,8 +2795,9 @@ export class AuthorizedGristService {
         throw Error("Native reconciliation values changed before writing; reconcile first.");
       if(!isDeepStrictEqual(before,await readSchema()))
         throw Error("Native reconciliation schema changed before writing; reconcile first.");
-      if(preview)return {documentId:id,tableId,preview:true,recordIds:ids,
-        pendingChanges:patches.map(({id,fields})=>({recordId:id,columnIds:Object.keys(fields).sort()}))};
+      if(preview)return {documentId:id,tableId,preview:true,...(deletion?
+        {pendingDeletionRecordIds:ids}:
+        {recordIds:ids,pendingChanges:patches.map(({id,fields})=>({recordId:id,columnIds:Object.keys(fields).sort()}))})};
       const writeIds=deletion?ids:patches.map(row=>row.id);
       const result=()=>({documentId:id,tableId,changed,
         ...(requireNativeMatch?{nativeMatch:changed?"matched":"not_dispatched"}:{}),...(deletion?

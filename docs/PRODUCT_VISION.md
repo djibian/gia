@@ -140,9 +140,12 @@ Multi-row plans accept independently selected fields per row, validate the
 bounded union of stable column identities and group changed-field sets into one bounded native
 bundle without padding cells or splitting requests. Homogeneous plans retain
 the single bulk action underlying REST PATCH.
-The same typed record reconciliation can be previewed under the execution
-preconditions to identify pending rows and fields without exposing cell values
-or dispatching a native write.
+The bounded record lifecycle (keyed creation, typed reconciliation, verified
+deletion) can be previewed under its existing execution preconditions, exposing
+only observed IDs and pending creation indices, changed fields or deletion IDs
+without cell values or native writes. Clients compose these previews to prepare
+data migrations; execution repeats checks and no reservation, shared snapshot,
+native acceptance or cross-operation transaction is claimed.
 Explicit native conditional matching on 1–8 plain stored Text, Choice, Bool,
 signed 32-bit Int, finite Numeric or ordinary unpaired Ref cells moves the
 conjunction of observed values and row ID into the native no-add update,

@@ -838,6 +838,14 @@ async function run(): Promise<void> {
       {fields:{Name:"Gia-Batch-A-295",Qty:11}},
       {fields:{Name:"Gia-Batch-B-295",Qty:12}}
     ];
+    const batchPath=`/api/docs/${encodeURIComponent(documentId)}/tables/${TABLE_ID}/records`;
+    const beforeBatchPreview=await gristApi(gristBaseUrl,apiKey,batchPath);
+    const batchPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{
+      action:"ensure_records",documentId,tableId:TABLE_ID,keyColumnId:"Name",records:batchRecords,preview:true
+    }),"native_ensure_records_preview");
+    assert(isDeepStrictEqual(batchPreview,{documentId,tableId:TABLE_ID,preview:true,
+      recordIds:[null,null],pendingCreationIndices:[0,1]})&&
+      isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,batchPath),beforeBatchPreview),"native_seed_preview_preservation");
     const batchCreated=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{
       action:"ensure_records",documentId,tableId:TABLE_ID,
       keyColumnId:"Name",records:batchRecords
@@ -854,6 +862,13 @@ async function run(): Promise<void> {
     assert(!batchAgain.changed &&
       batchAgain.recordIds.join(",")===batchCreated.recordIds.join(","),
       "native_batch_reconciliation_repeated_write");
+    const afterBatchPreview=await gristApi(gristBaseUrl,apiKey,batchPath);
+    const repeatedPreview=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{
+      action:"ensure_records",documentId,tableId:TABLE_ID,keyColumnId:"Name",records:batchRecords,preview:true
+    }),"native_ensure_records_preview_replay");
+    assert(isDeepStrictEqual(repeatedPreview,{documentId,tableId:TABLE_ID,preview:true,
+      recordIds:batchCreated.recordIds,pendingCreationIndices:[]})&&
+      isDeepStrictEqual(await gristApi(gristBaseUrl,apiKey,batchPath),afterBatchPreview),"native_seed_preview_noop");
     await callToolExpectError(bridgeBaseUrl,"grist_add_records",{
       action:"ensure_records",documentId,tableId:TABLE_ID,keyColumnId:"Name",
       records:[{fields:{Name:"Gia-Batch-A-295",Qty:99}},
@@ -1246,6 +1261,10 @@ async function run(): Promise<void> {
             {fields:{Left:typedRef(leftTable,3),Right:typedRef(rightTable,1),Code:"mcp",Qty:32}}
           ]};
           if(qualifiedLookup){
+            const preview=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",{...composite,preview:true}),"native_ref_seed_preview");
+            assert(isDeepStrictEqual(preview,{documentId,tableId:linkTable,preview:true,
+              recordIds:[null,null],pendingCreationIndices:[0,1]})&&
+              isDeepStrictEqual(await typedRead(),baseline),"native_ref_seed_preview_preservation");
             const created=resultJson(await callTool(bridgeBaseUrl,"grist_add_records",composite),"native_ref_seed_mcp");
             const after=await typedRead();
             assert(created.changed===true&&created.persistedRecordsVerified===true&&
@@ -1264,8 +1283,10 @@ async function run(): Promise<void> {
             assert(isDeepStrictEqual(await typedRead(),after),"native_ref_seed_mcp_refusal_preservation");
             await apply([["BulkRemoveRecord",linkTable,created.recordIds]]);
           }else{
-            const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_add_records",composite),"native_ref_seed_mcp_unqualified");
-            assert(unavailable.error==="Native lookup is not qualified for this deployment.","native_ref_seed_mcp_unqualified_reason");
+            for(const input of [composite,{...composite,preview:true}]){
+              const unavailable=resultJson(await callToolExpectError(bridgeBaseUrl,"grist_add_records",input),"native_ref_seed_mcp_unqualified");
+              assert(unavailable.error==="Native lookup is not qualified for this deployment.","native_ref_seed_mcp_unqualified_reason");
+            }
           }
           assert(isDeepStrictEqual(await typedRead(),baseline)&&isDeepStrictEqual(await schemas(),schema)&&
             isDeepStrictEqual(await targetRows(),targets),"native_ref_seed_mcp_preservation");
@@ -1998,8 +2019,15 @@ async function run(): Promise<void> {
           isDeepStrictEqual(otherBefore[0]?.fields.Targets,["r",table,[1,3]]),"native_delete_probe_fixture");
         await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:3,expected:{Name:"wrong"}}]));
         assert(isDeepStrictEqual(await read([1,2,3]),before),"native_verified_delete_conflict_preservation");
-        const removed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",
-          request([{recordId:3,expected:{Name:"last",Qty:33}}])),"native_verified_delete");
+        const pending=request([{recordId:3,expected:{Name:"last",Qty:33}}]);
+        const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",{...pending,preview:true}),"native_verified_delete_preview");
+        assert(isDeepStrictEqual(preview,{documentId:deletionDoc,tableId:table,preview:true,pendingDeletionRecordIds:[3]})&&
+          isDeepStrictEqual(await read([1,2,3]),before)&&isDeepStrictEqual(await readNeighbor(),otherBefore),
+          "native_verified_delete_preview_preservation");
+        await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...request([{recordId:3,expected:{Name:"wrong"}}]),preview:true});
+        assert(isDeepStrictEqual(await read([1,2,3]),before)&&isDeepStrictEqual(await readNeighbor(),otherBefore),
+          "native_verified_delete_preview_conflict");
+        const removed=resultJson(await callTool(bridgeBaseUrl,"grist_change_records",pending),"native_verified_delete");
         assert(removed.changed===true&&removed.persistedAbsenceVerified===true&&
           isDeepStrictEqual(removed.deletedRecordIds,[3]),"native_verified_delete_ack");
         assert((await read([3])).length===0&&isDeepStrictEqual(await read([1,2,3]),
@@ -2034,6 +2062,7 @@ async function run(): Promise<void> {
         try {
           await access("viewers");
           await callToolExpectError(bridgeBaseUrl,"grist_change_records",request([{recordId:1,expected:{Name:"control"}}]));
+          await callToolExpectError(bridgeBaseUrl,"grist_change_records",{...request([{recordId:1,expected:{Name:"control"}}]),preview:true});
           assert((await read([1],viewerKey)).length===1&&(await read([2],viewerKey)).length===0&&
             (await read([2]))[0]?.id===2,"native_delete_probe_masked_not_absent");
           const denied=await gristStatus(gristBaseUrl,viewerKey,path+"/delete",{

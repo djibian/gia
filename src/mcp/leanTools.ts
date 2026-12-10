@@ -1141,6 +1141,7 @@ export function registerLeanTools(
           documentId: documentIdSchema,
           tableId: tableIdSchema,
           ...seedKeyShape,
+          preview:z.literal(true).optional(),
           record: newRecordSchema
         }).strict().refine(oneSeedKey,"Select exactly one keyColumnId or keyColumnIds."),
         z.object({
@@ -1148,6 +1149,7 @@ export function registerLeanTools(
           documentId: documentIdSchema,
           tableId: tableIdSchema,
           ...seedKeyShape,
+          preview:z.literal(true).optional(),
           records: z.array(newRecordSchema).min(2)
             .max(limits.maxWriteRecords > 0 ? Math.min(16, limits.maxWriteRecords) : 16)
         }).strict().refine(oneSeedKey,"Select exactly one keyColumnId or keyColumnIds.")
@@ -1158,11 +1160,13 @@ export function registerLeanTools(
         if ("action" in input) {
           if (input.action === "ensure_records") {
             return textResult(await grist.ensureRecords(
-              input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.records
+              input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.records,
+              {preview:input.preview===true}
             ));
           }
           return textResult(await grist.ensureRecord(
-            input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.record
+            input.documentId, input.tableId, input.keyColumnIds??input.keyColumnId!, input.record,
+            {preview:input.preview===true}
           ));
         }
         return textResult(await grist.createRecords(
@@ -1205,6 +1209,7 @@ export function registerLeanTools(
           "Native conditional matching requires 1–8 selected supported scalar or ordinary Ref fields per row."),
         z.object({
           action:z.literal("delete_verified_records"),documentId:documentIdSchema,tableId:publicStableIdSchema,
+          preview:z.literal(true).optional(),
           records:z.array(z.object({recordId:positiveIdSchema,expected:reconcileFieldsSchema}).strict())
             .min(1).max(limits.maxWriteRecords>0?Math.min(16,limits.maxWriteRecords):16)
             .refine(rows=>new Set(rows.map(row=>row.recordId)).size===rows.length,"Record IDs must be unique.")
@@ -1247,7 +1252,8 @@ export function registerLeanTools(
               requireNativeMatch:input.requireNativeMatch===true,preview:input.preview===true
             }));
           case "delete_verified_records":
-            return textResult(await grist.deleteVerifiedRecords(input.documentId,input.tableId,input.records));
+            return textResult(await grist.deleteVerifiedRecords(input.documentId,input.tableId,input.records,
+              {preview:input.preview===true}));
           case "delete":
             return textResult(
               await grist.deleteRecords(
