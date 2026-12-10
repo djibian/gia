@@ -1309,23 +1309,28 @@ The same `column_formulas` action optionally accepts
 cell pairs, each within the provided columnIds and required recordIds. Expected
 values are exact JSON strings (at most 4096 UTF-16 code units), finite numbers
 (excluding negative zero), booleans or null, or explicit bounded native typed
-values: `["d",epochSeconds]`, `["D",epochSeconds,timezone]`, or
-`["L",...labels]`. These share the record reconciliation bounds and validators:
+values: `["d",epochSeconds]`, `["D",epochSeconds,timezone]`,
+`["L",...labels]`, `["R",tableId,rowId]` or `["r",tableId,[...rowIds]]`.
+These share the record reconciliation bounds and validators:
 finite canonical seconds from -62135596800 inclusive to 253402300800 exclusive,
 exact native timezone string (at most 128 characters, same supported syntax),
-and 0–64 distinct nonempty ordered labels of at most 120 characters each.
+0–64 distinct nonempty ordered labels of at most 120 characters each,
+and public reference destination names with safe positive integer row IDs
+(zero for an empty R) or 0–64 distinct ordered positive safe integer row IDs.
 When calculation.status is
 observed, calculation.expectations gives the request-ordered pairs and
 `result:"match"|"mismatch"|"not_qualified"` using the same single typed native
 read and metadata recheck. Only an eligible calculated or trigger cell with
 an explicit comparable native scalar or null can match or mismatch for a
 scalar expectation. A structured expectation compares only a valid native
-value with the same explicit tag (d, D or L), using exact ordered equality
-including timezone and labels. Different tags, scalars and unsupported
+value with the same explicit tag (d, D, L, R or r), using exact ordered
+equality including timezone, labels, destination name and row IDs. Different tags, scalars and unsupported
 structured values are not qualified for that expectation; scalar requests
 retain their prior behavior. List evidence is only the native ordered text
 list value, not a declaration of column type or choice-domain membership.
-References and other structured values are not accepted or decoded. Absent
+Reference evidence concerns only the observed typed cell encoding, not
+destination existence, stable native destination incarnation, reciprocal
+effects, or traversal. Other structured tags are not accepted or decoded. Absent
 rows/fields, data/protected/incomplete columns, errors, censored or other
 unsupported native values yield not_qualified. No coercion, tolerance,
 expected or observed values in the assertion output, additional native reads,

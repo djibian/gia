@@ -98,7 +98,43 @@ test("structured expectations compare only the explicitly selected native value 
       "not_qualified","not_qualified","match"][i]})));
   assert(!JSON.stringify(observed).includes("private"));
   assert.deepEqual(await observeNativeCalculation(async()=>rows,async()=>({}),before,ids,columns,expectations),{status:"unknown"});
-  for(const expected of [["R","Items",1],["r","Items",[1]],["L","x","x"],["L",1],["d",-0],
+  for(const expected of [["R","Items",-1],["r","Items",[1,1]],["L","x","x"],["L",1],["d",-0],
     ["D",0,""],["D",0,"bad zone"],["d",253402300800],["d",0,"UTC"],["D",0,"UTC","extra"]])
+    assert(!validCalculationExpectations([{recordId:1,columnId:"A",expected}],ids,columns));
+});
+
+test("reference expectations share the exact bounded native domain without traversing destinations",async()=>{
+  const before={columns:[{id:"A"},{id:"B"}]};
+  const rows={records:[
+    {id:1,fields:{A:["R","PrivateTarget",5],B:["r","PrivateTarget",[5,7]]}},
+    {id:2,fields:{A:["R","OtherTarget",5],B:["r","PrivateTarget",[7,5]]}},
+    {id:3,fields:{A:["R","PrivateTarget",0],B:["r","PrivateTarget",[]]}},
+    {id:4,fields:{A:["r","PrivateTarget",[5]],B:["r","PrivateTarget",[5,5]]}},
+    {id:5,fields:{A:["C"],B:["E","private"]}},
+    {id:6,fields:{A:5,B:["L",5,7]}}
+  ]};
+  const ids=[1,2,3,4,5,6,7],columns=["A","B"];
+  const expectations=ids.flatMap(recordId=>[
+    {recordId,columnId:"A",expected:["R","PrivateTarget",recordId===3?0:5]},
+    {recordId,columnId:"B",expected:["r","PrivateTarget",recordId===3?[]:[5,7]]}
+  ]);
+  assert(validCalculationExpectations(expectations,ids,columns));
+  let reads=0;
+  const observed=await observeNativeCalculation(async()=>{reads++;return rows;},async()=>before,before,ids,columns,expectations);
+  assert.equal(reads,1);
+  assert.equal(observed.status,"observed");
+  if(observed.status!=="observed")throw Error("Expected observed calculation");
+  assert.deepEqual(observed.expectations,expectations.map(({recordId,columnId},i)=>({
+    recordId,columnId,result:["match","match","mismatch","mismatch","match","match",
+      "not_qualified","not_qualified","not_qualified","not_qualified","not_qualified","not_qualified",
+      "not_qualified","not_qualified"][i]
+  })));
+  assert(!JSON.stringify(observed).includes("PrivateTarget"));
+  assert(!JSON.stringify(observed).includes("OtherTarget"));
+  assert.deepEqual(await observeNativeCalculation(async()=>rows,async()=>({}),before,ids,columns,expectations),{status:"unknown"});
+  for(const expected of [["R","_grist_Tables",1],["R","Items",-0],["R","Items",-1],
+    ["R","Items",Number.MAX_SAFE_INTEGER+1],["R","Items",1.5],["R","Items",1,"extra"],
+    ["r","Items",[0]],["r","Items",[1,1]],["r","Items",Array.from({length:65},(_,i)=>i+1)],
+    ["r","gristHelper_Private",[]],["r","Items",1],["R","Items",["C"]]])
     assert(!validCalculationExpectations([{recordId:1,columnId:"A",expected}],ids,columns));
 });

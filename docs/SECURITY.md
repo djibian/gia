@@ -405,10 +405,11 @@ native error details, identity override or trigger event execution is added.
 Sparse expectations on the formula-set action use only the already
 authorized eligible visible cells in that same read and recheck. Explicit
 selected cell pairs, at most 64, yield exact scalar or same-tag bounded
-native temporal/text-list match/mismatch or not_qualified without echoing
-either value. Shared record validators bound epoch seconds, timezone syntax
-and ordered distinct text labels. No reference decoding, cross-tag comparison,
-calendar conversion or choice-domain claim. Unavailable, protected, data,
+native temporal/text-list/reference match/mismatch or not_qualified without
+echoing either value. Shared record validators bound epoch seconds, timezone
+syntax, ordered distinct text labels and public typed reference destinations
+and row IDs. No reference traversal, destination existence/incarnation proof,
+cross-tag comparison, calendar conversion or choice-domain claim. Unavailable, protected, data,
 censored, erroneous or unsupported cells cannot produce positive or negative
 comparison evidence; metadata drift discards all assertions. No authority,
 native action or production experimentation is added.
