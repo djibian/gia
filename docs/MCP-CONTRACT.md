@@ -400,8 +400,10 @@ running the same Gia preflight including applicable policy, qualification
 and deployment bounds without dispatch. Both preview shapes are
 `{documentId,tableId,preview:true,recordIds,pendingCreationIndices}`.
 `recordIds` is request-ordered with an observed matching native row ID or
-null for each missing key; `pendingCreationIndices` contains only the
-zero-based indices of missing keys. No created IDs, raw values, reservation,
+null for each key with no matching visible row; `pendingCreationIndices`
+contains the zero-based indices of those keys. This is not proof of global
+absence (especially on the legacy single-key path with restricted policy).
+No created IDs, raw values, reservation,
 native acceptance, verified effect or snapshot across operations is claimed.
 A later execution repeats all preflight checks. The adapter validates schema and prior
 records again, creates only missing keys,

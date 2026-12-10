@@ -1457,7 +1457,7 @@ test("keyed actions accept exactly one explicit bounded key selector",async()=>{
   const batch={action:"ensure_records",documentId:"doc",tableId:"Items",keyColumnIds:["Name","GroupCode"],
     records:[request.record,{fields:{Name:"A",GroupCode:"Y"}}]};
   await tool.callback(schema.parse(batch));
-  assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records]);
+  assert.deepEqual(calls[2],["doc","Items",batch.keyColumnIds,batch.records,{preview:false}]);
 });
 
 test("keyed batch wire schema retains fixed bounds even with no configured write ceiling",()=>{
