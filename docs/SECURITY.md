@@ -401,6 +401,10 @@ native state, checks the visible native schema and complete target options again
 before submission, preserves untargeted options, and verifies visible schema
 identities and complete persisted options on read-back. Detected stale state
 refuses the write; this is not atomic CAS, and uncertain effects must be reconciled.
+Optional literal no-write preview preserves the same schema-write grant,
+public source selector, operand validation, strict option plan and pending
+freshness check. Only target IDs and pending-change status are returned;
+no raw predicate, option values, native acceptance or candidate evidence.
 Dropdown filtering is not an authorization boundary.
 
 The differential conditional-style patch additionally requires fresh native

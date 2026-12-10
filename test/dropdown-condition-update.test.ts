@@ -222,3 +222,37 @@ test("dropdown post-write identity divergence remains uncertain; denial never re
   assert.equal(denied.current().reads, 0);
   assert.equal(denied.current().writes, 0);
 });
+
+test("dropdown previews share bounded native preflight without writes or option disclosure",async()=>{
+  const preview={preview:true};
+  const base={documentId:"doc",tableId:"Placements",columnId:"ActiveMentor",preview:true};
+  const h=mutationHarness(), before=h.current().options;
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,preview),
+    {...base,pendingChange:true});
+  assert.deepEqual(h.current(),{reads:2,writes:0,options:before});
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",null,preview),
+    {...base,pendingChange:false});
+  assert.deepEqual(h.current(),{reads:3,writes:0,options:before});
+  await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired);
+  const configured=h.current();
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,preview),
+    {...base,pendingChange:false});
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",null,preview),
+    {...base,pendingChange:true});
+  assert.deepEqual(h.current(),{...configured,reads:configured.reads+3});
+  for(const stale of ["options","target","operand"] as const){
+    const conflict=mutationHarness({stale});
+    await assert.rejects(conflict.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,preview),/changed before mutation/);
+    assert.equal(conflict.current().reads,2);
+    assert.equal(conflict.current().writes,0);
+  }
+  const denied=mutationHarness({denied:true});
+  await assert.rejects(denied.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,preview),/DENIED/);
+  assert.equal(denied.current().reads,0);
+  const invalid=mutationHarness();
+  await assert.rejects(invalid.service.updateDropdownCondition("doc","Placements","gristHelper_Private",desired,preview),/public column/);
+  assert.equal(invalid.current().reads,0);
+  await assert.rejects(invalid.service.updateDropdownCondition("doc","Placements","ActiveMentor",
+    {kind:"choice_id_in_record_reflist",recordColumnId:"Class"},preview),/RefList/);
+  assert.equal(invalid.current().writes,0);
+});

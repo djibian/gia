@@ -81,6 +81,9 @@ presentation machinery, independently of scalar formats and conditional rules.
 All six shared differential common/local presentation operations can preview
 their actual plan without native writes, returning public target and pending
 change status only; no rendering, acceptance or reservation is inferred.
+Native reference-dropdown predicate replacement and removal also preview
+their actual bounded compiler and option plan without writes, exposing only
+public target and pending-change status, not candidate visibility or access.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.
