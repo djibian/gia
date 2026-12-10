@@ -3387,10 +3387,10 @@ export class AuthorizedGristService {
     });
   }
 
-  async deleteTable(documentIdOrUrl: string, tableId: string): Promise<unknown> {
+  async deleteTable(documentIdOrUrl: string, tableId: string, options:{preview?:boolean}={}): Promise<unknown> {
     return this.execute("delete_table", documentIdOrUrl, 1, (id) => {
       assertPublicTableId(tableId);
-      return this.inner.deleteTable(id, tableId);
+      return this.inner.deleteTable(id, tableId,...(options.preview===true?[options]:[]) as []|[typeof options]);
     });
   }
 
@@ -3835,22 +3835,26 @@ export class AuthorizedGristService {
     documentIdOrUrl: string,
     tableId: string,
     oldColumnId: string,
-    newColumnId: string
+    newColumnId: string,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("rename_column", documentIdOrUrl, 1, (id) => {
       assertPublicTableId(tableId);
-      return this.inner.renameColumn(id, tableId, oldColumnId, newColumnId);
+      return this.inner.renameColumn(id, tableId, oldColumnId, newColumnId,
+        ...(options.preview===true?[options]:[]) as []|[typeof options]);
     });
   }
 
   async deleteColumns(
     documentIdOrUrl: string,
     tableId: string,
-    columnIds: string[]
+    columnIds: string[],
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("delete_columns", documentIdOrUrl, columnIds.length, (id) => {
       assertPublicTableId(tableId);
-      return this.inner.deleteColumns(id, tableId, columnIds);
+      return this.inner.deleteColumns(id, tableId, columnIds,
+        ...(options.preview===true?[options]:[]) as []|[typeof options]);
     });
   }
 
