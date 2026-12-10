@@ -75,7 +75,9 @@ and unrelated options. Persisted configuration is not rendered-output proof.
 Explicit bounded common/local ownership transitions let the client establish
 independent presentation for ordinary fields without local rule or display
 helpers, explicitly exclude inherited common rules when separating, compose
-independent local rules, or deliberately return to common settings.
+independent local rules, or deliberately return to common settings. These
+transitions also expose their same authorized native preflight without writes,
+returning only public target, requested owner and pending change.
 Base cell/header appearance uses the same differential common/local
 presentation machinery, independently of scalar formats and conditional rules.
 All six shared differential common/local presentation operations can preview
