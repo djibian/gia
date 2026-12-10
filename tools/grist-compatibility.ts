@@ -3997,11 +3997,23 @@ async function run(): Promise<void> {
       ]
     };
     const aclRulesPath = `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLRules/records?hidden=true`;
+    const readAclPreviewState=()=>Promise.all([aclRulesPath,
+      `/api/docs/${encodeURIComponent(documentId)}/tables/_grist_ACLResources/records?hidden=true`
+    ].map(path=>gristApi(gristBaseUrl,apiKey,path)));
+    const qualifyAclPreview=async(request:Record<string,unknown>,pendingChange:boolean)=>{
+      const before=await readAclPreviewState();
+      const result=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+        {...request,preview:true}),"native_acl_mutation_preview");
+      assert(isDeepStrictEqual(result,{documentId,preview:true,pendingChange})&&
+        isDeepStrictEqual(await readAclPreviewState(),before),"native_acl_preview_changed_state");
+    };
+    await qualifyAclPreview(compatibilityPolicyRequest,true);
     const compatibilityPolicy = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       compatibilityPolicyRequest), "native_policy_setup");
     assert(compatibilityPolicy.changed === true && compatibilityPolicy.persistedDefinitionVerified === true,
       "expected_policy_not_persisted");
     const persistedCompatibilityPolicy = await gristApi(gristBaseUrl, apiKey, aclRulesPath);
+    await qualifyAclPreview(compatibilityPolicyRequest,false);
     const compatibilityPolicyReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       compatibilityPolicyRequest), "native_policy_replay");
     assert(compatibilityPolicyReplay.changed === false &&
@@ -4203,11 +4215,13 @@ async function run(): Promise<void> {
         definition: { tableId: ACL_TABLE_ID, lookupColId: "ShareToken",
           source: { kind: "user_property", property: "Email" } }
     };
+    await qualifyAclPreview(attrRequest,true);
     const attrCreate = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", attrRequest),
       "native_user_attribute_ensure");
     assert(attrCreate.changed === true && attrCreate.persistedDefinitionVerified === true &&
       attrCreate.effectiveEnforcementVerified === false,
       "native_user_attribute_create_not_verified");
+    await qualifyAclPreview(attrRequest,false);
     const attrReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", attrRequest),
       "native_user_attribute_ensure_replay");
     assert(attrReplay.changed === false && attrReplay.persistedDefinitionVerified === true,
@@ -6726,6 +6740,9 @@ async function run(): Promise<void> {
       expected: {condition: {kind: "user_access", operator: "equals", role: "viewer"},
         permissions: {read: "allow", update: "unspecified"}},
       permissions: {read: "deny", update: "unspecified"}};
+    await qualifyAclPreview(patchRequest,true);
+    assert((await gristApi(gristBaseUrl,allowedFlagKey,patchPath) as MetaRecords).records.length===1,
+      "native_acl_preview_changed_viewer_access");
     const patchResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", patchRequest),
       "native_acl_patch");
     assert(patchResult.changed === true && patchResult.persistedDefinitionVerified === true &&
@@ -6738,6 +6755,7 @@ async function run(): Promise<void> {
     assert((await gristApi(gristBaseUrl, apiKey, patchPath) as MetaRecords).records.length === 1,
       "native_acl_patch_owner_data_changed");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", patchRequest);
+    await qualifyAclPreview({...patchRequest,expected:{...patchRequest.expected,permissions:patchRequest.permissions}},false);
     const patchNoop = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       {...patchRequest, expected: {...patchRequest.expected, permissions: patchRequest.permissions}}),
       "native_acl_patch_noop");
@@ -6752,6 +6770,7 @@ async function run(): Promise<void> {
     const aclSwapRequest = {action: "swap_access_rule_order", documentId, target: patchRequest.target,
       expected: {...patchRequest.expected, permissions: patchRequest.permissions},
       swapWith: {condition: nonOwner, permissions: patchRequest.expected.permissions}};
+    await qualifyAclPreview(aclSwapRequest,true);
     const orderResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", aclSwapRequest),
       "native_acl_order_swap");
     assert(orderResult.changed === true && orderResult.persistedDefinitionVerified === true &&
@@ -6788,6 +6807,7 @@ async function run(): Promise<void> {
       target: patchRequest.target,
       expected: {...patchRequest.expected, permissions: patchRequest.permissions},
       condition: {kind: "user_access", operator: "equals", role: "editor"}};
+    await qualifyAclPreview(aclConditionPatchRequest,true);
     const conditionResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", aclConditionPatchRequest),
       "native_acl_condition_patch");
     assert(conditionResult.changed === true && conditionResult.persistedDefinitionVerified === true,
@@ -6822,6 +6842,7 @@ async function run(): Promise<void> {
     const insertionRequest = {action: "insert_access_rule_before", documentId,
       target: patchRequest.target, expected: aclConditionPatchRequest.expected,
       rule: patchRequest.expected};
+    await qualifyAclPreview(insertionRequest,true);
     const insertionResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       insertionRequest), "native_acl_insert");
     const insertionAfter = await readNativeAcl();
@@ -6838,9 +6859,9 @@ async function run(): Promise<void> {
     assert((await gristApi(gristBaseUrl, allowedFlagKey, patchPath) as MetaRecords).records.length === 1,
       "native_acl_insert_viewer_not_allowed");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", insertionRequest);
-    await callTool(bridgeBaseUrl, "grist_change_structure", {
-      action: "remove_access_rule", documentId, target: patchRequest.target, expected: insertionRequest.rule
-    });
+    const removalRequest={action:"remove_access_rule",documentId,target:patchRequest.target,expected:insertionRequest.rule};
+    await qualifyAclPreview(removalRequest,true);
+    await callTool(bridgeBaseUrl,"grist_change_structure",removalRequest);
     assert(isDeepStrictEqual(byId(await readNativeAcl()), byId(insertionBefore)) &&
       await gristStatus(gristBaseUrl, allowedFlagKey, patchPath, {method: "GET"}) === 403,
       "native_acl_insert_removal_not_restored");
@@ -7036,6 +7057,7 @@ async function run(): Promise<void> {
         {kind: "match_boolean", columnId: "Mask", operator: "equals", value: true}]},
         permissions: {read: "deny", update: "unspecified"}}],
       newColumnIds: ["Payload", "ExposedDerived"]};
+    await qualifyAclPreview(retargetRequest,true);
     const retargetResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", retargetRequest),
       "native_acl_column_retarget");
     const expectedResources = retargetResources.map(r => r.id === retargetResource.id
