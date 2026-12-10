@@ -387,12 +387,14 @@ test("shared keyed reconciliation retains action-specific authorization, read bu
     const run=(h:ReturnType<typeof harness>)=>single
       ? h.service.ensureRecord("doc","Stages","Name",inputs[0]!)
       : h.service.ensureRecords("doc","Stages","Name",inputs);
-    const h=harness({single,maxReadRecords:limit});
-    await run(h);
-    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[1,3,3,1]);
-    await run(h);
-    assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[2,5,4,1]);
-    assert.deepEqual(h.state().operations,Array(2).fill(single?"ensure_record":"ensure_records"));
+    for(const maxReadRecords of [0,limit]){
+      const h=harness({single,maxReadRecords});
+      await run(h);
+      assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[1,3,3,1]);
+      await run(h);
+      assert.deepEqual([h.state().ownerProofs,h.state().schemaReads,h.state().reads,h.state().writes],[2,5,4,1]);
+      assert.deepEqual(h.state().operations,Array(2).fill(single?"ensure_record":"ensure_records"));
+    }
     for(const options of [{ownerDenied:true},{grantDenied:true},{maxReadRecords:limit-1}]){
       const denied=harness({single,...options});
       await assert.rejects(run(denied));
@@ -612,5 +614,20 @@ test("composite Ref keys use exact numeric native filters and verify stable dest
       return true;
     });
     assert.equal(post.state().writes,1);
+  }
+});
+
+test("composite keyed seeding retains exact bounded reads when the deployment read ceiling is disabled",async()=>{
+  for(const single of [true,false]){
+    const rows=[{fields:{Name:"A",GroupCode:"X",Qty:1}},{fields:{Name:"A",GroupCode:"Y",Qty:2}}];
+    const h=harness({single,composite:true,createOnly:"mixed",maxReadRecords:0});
+    const run=()=>single?h.service.ensureRecord("doc","Stages",["Name","GroupCode"],rows[0]!):
+      h.service.ensureRecords("doc","Stages",["Name","GroupCode"],rows);
+    await run();
+    const replay=await run() as {changed:boolean};
+    assert.equal(replay.changed,false);
+    assert.equal(h.state().writes,1);
+    assert.equal(h.state().reads,single?4:8);
+    assert.equal(h.state().rows.length,single?1:2);
   }
 });

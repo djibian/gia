@@ -1148,8 +1148,8 @@ export function registerLeanTools(
           documentId: documentIdSchema,
           tableId: tableIdSchema,
           ...seedKeyShape,
-          records: boundedArray(newRecordSchema, Math.min(16, limits.maxWriteRecords))
-            .min(2)
+          records: z.array(newRecordSchema).min(2)
+            .max(limits.maxWriteRecords > 0 ? Math.min(16, limits.maxWriteRecords) : 16)
         }).strict().refine(oneSeedKey,"Select exactly one keyColumnId or keyColumnIds.")
       ]))
     },
