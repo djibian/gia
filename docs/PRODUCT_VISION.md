@@ -26,7 +26,10 @@ Existing ordinary ACL group, user-attribute, targeted rule and column-resource
 mutations expose their same authorized native preflight without writes,
 returning only document identity and pending change, not effective policy.
 Native authorization and confidentiality require separately scoped evidence;
-structural coverage is not effective enforcement. Explicit bounded row/column
+structural coverage is not effective enforcement. Explicit bounded structural
+ACL checks share one Owner-gated policy acquisition and share context,
+returning only requested schema-impact and persisted coverage projections
+without the full policy inventory or inferred permission. Explicit bounded row/column
 access matrices share the single-target/control native read observation and
 classify selected fields without exposing values or inferring ACL causes.
 Sparse value expectations reuse the formula-set native typed comparison

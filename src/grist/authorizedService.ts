@@ -15,6 +15,8 @@ import {
   projectAccessRules,
   projectAccessPolicyCoverage,
   projectAccessRuleSchemaImpact,
+  validAccessRuleChecks,
+  type AccessRuleCheck,
   resolveAccessRuleMutation,
   resolveAccessRuleColumnRetarget,
   verifyAccessRuleColumnRetarget,
@@ -652,36 +654,52 @@ export class AuthorizedGristService {
     });
   }
 
+  private async readAccessInspection(id:string) {
+    await this.inner.assertDocumentOwner(id);
+    const snapshot=await this.loadAccessRulesSnapshot(id,true);
+    // Native shares can generate rules outside the persisted ACL tables.
+    // Observe only presence, never share identifiers, options or public keys.
+    let shareMetadataObservation: "row_observed" | "empty_result" | "unknown" = "unknown";
+    try {
+      const response = await this.inner.queryRecords(id, "_grist_Shares", { limit: 1, hidden: true });
+      const rows = (response as {records?: unknown} | null)?.records;
+      if (Array.isArray(rows)) {
+        if (rows.length === 0) shareMetadataObservation = "empty_result";
+        else if (rows.length === 1 && Number.isSafeInteger(rows[0]?.id) && rows[0].id > 0) {
+          shareMetadataObservation = "row_observed";
+        }
+      }
+    } catch {
+      // Unavailable share metadata does not erase independently read ACLs.
+    }
+    return {snapshot,sharePolicyContext:{metadataObservation:shareMetadataObservation,effectiveRulesObserved:false as const}};
+  }
+
   async inspectAccessRules(
     documentIdOrUrl: string,
     schemaImpact?: AccessRuleSchemaImpactTarget,
     policyCoverage?: AccessPolicyCoverageRequest
   ): Promise<unknown> {
     return this.execute("inspect_access_rules", documentIdOrUrl, undefined, async (id) => {
-      await this.inner.assertDocumentOwner(id);
-      const snapshot = await this.loadAccessRulesSnapshot(id, true);
-      // Native shares can generate rules outside the persisted ACL tables.
-      // Observe only presence, never share identifiers, options or public keys.
-      let shareMetadataObservation: "row_observed" | "empty_result" | "unknown" = "unknown";
-      try {
-        const response = await this.inner.queryRecords(id, "_grist_Shares", { limit: 1, hidden: true });
-        const rows = (response as {records?: unknown} | null)?.records;
-        if (Array.isArray(rows)) {
-          if (rows.length === 0) shareMetadataObservation = "empty_result";
-          else if (rows.length === 1 && Number.isSafeInteger(rows[0]?.id) && rows[0].id > 0) {
-            shareMetadataObservation = "row_observed";
-          }
-        }
-      } catch {
-        // Unavailable share metadata does not erase independently read ACLs.
-      }
+      const {snapshot,sharePolicyContext}=await this.readAccessInspection(id);
       return {
         documentId: id,
         ...(projectAccessRules(snapshot) as Record<string, unknown>),
-        sharePolicyContext: {metadataObservation: shareMetadataObservation, effectiveRulesObserved: false},
+        sharePolicyContext,
         ...(schemaImpact ? { schemaChangeImpact: projectAccessRuleSchemaImpact(snapshot, schemaImpact) } : {}),
         ...(policyCoverage ? { policyCoverage: projectAccessPolicyCoverage(snapshot, policyCoverage) } : {})
       };
+    });
+  }
+
+  async inspectAccessRuleChecks(documentIdOrUrl:string,checks:readonly AccessRuleCheck[]):Promise<unknown>{
+    return this.execute("inspect_access_rules",documentIdOrUrl,undefined,async id=>{
+      if(!validAccessRuleChecks(checks))throw Error("Provide one to eight distinct public structural ACL checks.");
+      const {snapshot,sharePolicyContext}=await this.readAccessInspection(id);
+      const observations=checks.map(check=>check.kind==="schema_impact"
+        ? {kind:check.kind,observation:projectAccessRuleSchemaImpact(snapshot,check.target)}
+        : {kind:check.kind,observation:projectAccessPolicyCoverage(snapshot,check)});
+      return {documentId:id,sharePolicyContext,observations};
     });
   }
 

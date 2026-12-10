@@ -355,6 +355,12 @@ formula/AST agreement is not established, and these hints cannot authorize
 mutation. The same fresh native Owner proof is required. It neither writes
 nor predicts native schema rewrites, effective access or confidentiality.
 
+Focused structural ACL checks retain the same fresh Owner/read grant,
+bounded normalized policy and share-presence observation. At most eight
+distinct public targets/operations, projected by the existing impact and
+coverage mechanisms; no full policy inventory, raw values, identity override,
+atomic snapshot or effective enforcement claim.
+
 Owner-only inspection has distinct evidence levels. The optional
 `policyCoverage` classifies persisted ordinary components for the requested
 operation, including protected/unknown influence. It accepts no invented
