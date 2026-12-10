@@ -412,6 +412,11 @@ native action or production experimentation is added.
 Trigger seed and replacement policies accept bounded stable dependency IDs,
 resolve native refs privately and retain schema-write authority. Replacement
 refuses detected stale metadata before mutation, without claiming atomic CAS.
+Formula replacement previews retain the same schema-write grant, complete native
+planning and applicable freshness checks; source selectors must be public
+column IDs. Only selected and pending public IDs are returned, never formula
+text, private metadata or cell values. No native mutation, acceptance or
+trigger-event claim; execution repeats preflight.
 Creation does not guess newly assigned native refs for self-dependencies.
 
 Choice inspection requires fresh Owner proof and doc:read on an ordinary
