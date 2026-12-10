@@ -755,7 +755,7 @@ export class AuthorizedGristService {
    * only a validated creation prerequisite, not an assertion of page origin.
    */
   async ensurePage(
-    documentIdOrUrl: string, tableId: string, name: string
+    documentIdOrUrl: string, tableId: string, name: string, {preview=false}:{preview?:boolean}={}
   ): Promise<unknown> {
     assertPublicTableId(tableId);
     const pageName = name.trim();
@@ -776,6 +776,7 @@ export class AuthorizedGristService {
         widgetIds: page.widgets.map(widget => widget.id)
       });
       if (matches.length === 1) {
+        if(preview)return {documentId:id,preview:true,pageId:matches[0]!.id,pendingCreation:false};
         return {documentId:id,page:project(matches[0]!),changed:false,
           persistedPageVerified:true};
       }
@@ -783,6 +784,7 @@ export class AuthorizedGristService {
           sourceRef !== await this.resolveTableRef(id, tableId)) {
         throw new Error("Native page names or creation table changed before write; reconcile first.");
       }
+      if(preview)return {documentId:id,preview:true,pageId:null,pendingCreation:true};
       let createdId: number | undefined;
       try {
         const created = await this.uiActions.createEmptyPage(id, tableId, pageName);
@@ -814,7 +816,7 @@ export class AuthorizedGristService {
    */
   async ensurePageWidget(
     documentIdOrUrl: string, pageId: number, tableId: string, type: NativeWidgetType,
-    groupByColumnIds?: readonly string[]
+    groupByColumnIds?: readonly string[], {preview=false}:{preview?:boolean}={}
   ): Promise<unknown> {
     if (!Number.isSafeInteger(pageId) || pageId < 1) {
       throw new Error("Grist page ID must be a positive integer.");
@@ -847,6 +849,7 @@ export class AuthorizedGristService {
         if (widget.tableId !== (summary?.summaryTableId ?? tableId)) {
           throw new Error("Native widget target identity is incomplete; reconcile by stable widget ID.");
         }
+        if(preview)return {documentId:id,pageId,preview:true,widgetId:widget.id,pendingCreation:false};
         return { documentId: id, pageId, widget: projectPublicWidget(widget),
           ...(summary ? { summary } : {}), changed: false, persistedWidgetVerified: true };
       }
@@ -856,6 +859,7 @@ export class AuthorizedGristService {
             tableRef !== await this.resolveTableRef(id, tableId))) {
         throw new Error("Native widget or source table changed before creation; reconcile first.");
       }
+      if(preview)return {documentId:id,pageId,preview:true,widgetId:null,pendingCreation:true};
       let createdId: number | undefined;
       try {
         const created = await this.uiActions.addPageWidget(
@@ -1058,7 +1062,8 @@ export class AuthorizedGristService {
    */
   async ensurePageWidgets(
     documentIdOrUrl: string, pageId: number,
-    specs: readonly { tableId: string; type: NativeWidgetType }[]
+    specs: readonly { tableId: string; type: NativeWidgetType }[],
+    {preview=false}:{preview?:boolean}={}
   ): Promise<unknown> {
     if (!Number.isSafeInteger(pageId) || pageId < 1 ||
         !Array.isArray(specs) || specs.length < 2 || specs.length > 8) {
@@ -1105,17 +1110,21 @@ export class AuthorizedGristService {
       const previous = find(oldPage);
       const missing = resolved.filter((_item, index) => previous[index] === undefined);
       const base = { documentId: id, pageId };
+      if(missing.length){
+        const fresh = await this.loadDocumentUi(id);
+        assertCompleteUiSnapshot(fresh);
+        if (!sameUiCreationSnapshot(before, fresh, "sections") ||
+            !isDeepStrictEqual(resolved.map(item => item.tableRef),
+              await Promise.all(specs.map(item => this.resolveTableRef(id, item.tableId))))) {
+          throw new Error("Native page or source table changed before reconciliation; inspect first.");
+        }
+      }
+      if(preview)return {...base,preview:true,widgetIds:previous.map(widget=>widget?.id??null),
+        pendingCreationIndices:previous.flatMap((widget,index)=>widget?[]:[index])};
       if (missing.length === 0) {
         return { ...base, widgets: previous.map(widget => ({
           ...projectPublicWidget(widget!), created: false
         })), changed: false, persistedWidgetsVerified: true };
-      }
-      const fresh = await this.loadDocumentUi(id);
-      assertCompleteUiSnapshot(fresh);
-      if (!sameUiCreationSnapshot(before, fresh, "sections") ||
-          !isDeepStrictEqual(resolved.map(item => item.tableRef),
-            await Promise.all(specs.map(item => this.resolveTableRef(id, item.tableId))))) {
-        throw new Error("Native page or source table changed before reconciliation; inspect first.");
       }
       let created: Array<{pageId:number;tableRef:number;widgetId:number}> = [];
       let newIds: number[] | undefined;
@@ -3046,11 +3055,11 @@ export class AuthorizedGristService {
   }
 
 
-  async ensureTables(documentIdOrUrl:string,tables:GristTableSpec[]):Promise<unknown>{
+  async ensureTables(documentIdOrUrl:string,tables:GristTableSpec[],options:{preview?:boolean}={}):Promise<unknown>{
     const count=tables.reduce((n,t)=>n+1+(t.columns?.length??0),0);
     return this.execute("ensure_tables",documentIdOrUrl,count,id=>{
       for(const table of tables)assertPublicTableId(table.id);
-      return this.inner.ensureTables(id,tables);
+      return this.inner.ensureTables(id,tables,options);
     });
   }
 
@@ -3394,11 +3403,11 @@ export class AuthorizedGristService {
   }
 
   async ensureColumns(
-    documentIdOrUrl:string,tableId:string,columns:GristColumnSpec[]
+    documentIdOrUrl:string,tableId:string,columns:GristColumnSpec[],options:{preview?:boolean}={}
   ):Promise<unknown>{
     return this.execute("ensure_columns",documentIdOrUrl,columns.length,id=>{
       assertPublicTableId(tableId);
-      return this.inner.ensureColumns(id,tableId,columns);
+      return this.inner.ensureColumns(id,tableId,columns,options);
     });
   }
 

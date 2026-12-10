@@ -104,11 +104,16 @@ test("ensure_columns creates only missing seeds and preserves later columns",asy
       return {columns:[{id:"StartDate"}]};
     }
   });
+  assert.deepEqual(await grist.ensureColumns("doc","Stage",specs,{preview:true}),{
+    documentId:"doc",tableId:"Stage",preview:true,existingColumnIds:["Name"],pendingColumnIds:["StartDate"]});
+  assert.equal(writes,0);assert.equal(existing.has("StartDate"),false);
   const first=await grist.ensureColumns("doc","Stage",specs) as Record<string,unknown>;
   assert.equal(first.changed,true);assert.equal(first.persistedSchemaVerified,true);
   assert.deepEqual(first.columns,[{id:"Name",created:false},{id:"StartDate",created:true}]);
   const second=await grist.ensureColumns("doc","Stage",specs) as Record<string,unknown>;
   assert.equal(second.changed,false);assert.equal(writes,1);
+  assert.deepEqual(await grist.ensureColumns("doc","Stage",specs,{preview:true}),{
+    documentId:"doc",tableId:"Stage",preview:true,existingColumnIds:["Name","StartDate"],pendingColumnIds:[]});
   await assert.rejects(()=>grist.ensureColumns("doc","Stage",[
     {id:"Name",fields:{type:"Bool"}},
     {id:"MustNotExist",fields:{type:"Text"}}
@@ -600,12 +605,17 @@ test("ensure_tables reconciles typed seeds and ignores later extra columns",asyn
       return {tables:[{id:"Enseignants"}]};
     }
   });
+  assert.deepEqual(await grist.ensureTables("doc",spec,{preview:true}),{
+    documentId:"doc",preview:true,existingTableIds:["Stages"],pendingTableIds:["Enseignants"]});
+  assert.equal(calls,0);assert.equal(data.has("Enseignants"),false);
   const first=await grist.ensureTables("doc",spec) as Record<string,unknown>;
   assert.equal(first.changed,true);
   assert.equal(first.persistedSchemaVerified,true);
   assert.deepEqual(first.tables,[{id:"Stages",created:false},{id:"Enseignants",created:true}]);
   const second=await grist.ensureTables("doc",spec) as Record<string,unknown>;
   assert.equal(second.changed,false);assert.equal(calls,1);
+  assert.deepEqual(await grist.ensureTables("doc",spec,{preview:true}),{
+    documentId:"doc",preview:true,existingTableIds:["Stages","Enseignants"],pendingTableIds:[]});
   await assert.rejects(()=>grist.ensureTables("doc",[
     {id:"Stages",columns:[{id:"Contact",fields:{type:"DateTime:Europe/Paris"}}]},
     {id:"Other",columns:[{id:"Name",fields:{type:"Text"}}]}
@@ -1318,4 +1328,23 @@ test("conditional Ref dispatcher translates both validated typed sides to exact 
   for(const bad of [2,["R","Other",2],["R","Targets",0],["R","Targets",2147483648],["r","Targets",[2]],["R","Targets",1]])
     await assert.rejects(h.grist.updateConditionallyReconciledRecords("doc","Items",[{id:7,expected,fields:{Left:bad}}]));
   assert.equal(calls.length,1);
+});
+
+test("construction schema preview refuses conflicting or stale plans before dispatch",async()=>{
+  for(const kind of ["tables","columns"] as const){
+    const column={id:"Name",fields:{type:"Text"}},existing={id:"Name",fields:{colRef:11,type:"Int"}};
+    for(const mode of ["conflict","drift"] as const){
+      let reads=0,writes=0;
+      const snapshot=()=>{reads++;return mode==="conflict"||reads>1?[existing]:[];};
+      const h=service(1000,100,2,20,{
+        listTables:async()=>({tables:snapshot().length?[{id:"Seed",fields:{tableRef:1},columns:[existing]}]:[]}),
+        listColumns:async()=>({columns:snapshot()}),
+        createTables:async()=>{writes++;return {};},createColumns:async()=>{writes++;return {};}
+      });
+      const run=kind==="tables"?h.grist.ensureTables("doc",[{id:"Seed",columns:[column]}],{preview:true}):
+        h.grist.ensureColumns("doc","Seed",[column],{preview:true});
+      await assert.rejects(run,/conflict|changed before creation/);
+      assert.equal(writes,0);
+    }
+  }
 });

@@ -1307,12 +1307,14 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("ensure_tables"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             tables: boundedArray(tableSeedSchema,limits.maxSchemaItems)
           }).strict(),
         z
           .object({
             action: z.literal("ensure_columns"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columns: boundedArray(z.object({
@@ -1381,10 +1383,10 @@ export function registerLeanTools(
               await grist.createTables(input.documentId, input.tables)
             );
           case "ensure_tables":
-            return textResult(await grist.ensureTables(input.documentId,input.tables));
+            return textResult(await grist.ensureTables(input.documentId,input.tables,{preview:input.preview===true}));
           case "ensure_columns":
             return textResult(await grist.ensureColumns(
-              input.documentId,input.tableId,input.columns
+              input.documentId,input.tableId,input.columns,{preview:input.preview===true}
             ));
           case "create_columns":
             return textResult(
@@ -1996,6 +1998,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("ensure_page"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             name: z.string().trim().min(1).max(128)
@@ -2013,6 +2016,7 @@ export function registerLeanTools(
           .strict(),
         z.object({
           action: z.literal("ensure_widget"),
+          preview:z.literal(true).optional(),
           documentId: documentIdSchema,
           pageId: positiveIdSchema,
           tableId: tableIdSchema,
@@ -2030,6 +2034,7 @@ export function registerLeanTools(
         }).strict(),
         z.object({
           action: z.literal("ensure_widgets"),
+          preview:z.literal(true).optional(),
           documentId: documentIdSchema,
           pageId: positiveIdSchema,
           widgets: z.array(z.object({
@@ -2052,7 +2057,7 @@ export function registerLeanTools(
             );
           case "ensure_page":
             return textResult(await grist.ensurePage(
-              input.documentId, input.tableId, input.name
+              input.documentId, input.tableId, input.name,{preview:input.preview===true}
             ));
           case "add_widget":
             return textResult(
@@ -2066,7 +2071,7 @@ export function registerLeanTools(
             );
           case "ensure_widget":
             return textResult(await grist.ensurePageWidget(
-              input.documentId, input.pageId, input.tableId, input.type, input.groupByColumnIds
+              input.documentId, input.pageId, input.tableId, input.type, input.groupByColumnIds,{preview:input.preview===true}
             ));
           case "add_widgets":
             return textResult(await grist.addPageWidgets(
@@ -2074,7 +2079,7 @@ export function registerLeanTools(
             ));
           case "ensure_widgets":
             return textResult(await grist.ensurePageWidgets(
-              input.documentId, input.pageId, input.widgets
+              input.documentId, input.pageId, input.widgets,{preview:input.preview===true}
             ));
         }
       } catch (error) {

@@ -106,7 +106,13 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    likewise retain execution authorization, applicable native policy, stable
    identity and bounds; only observed row IDs, pending creation indices or
    pending deletion IDs leave Gia. No reservation, simulated native acceptance
-   or persisted effect is claimed. Execution repeats preflight. ChoiceList
+   or persisted effect is claimed. Execution repeats preflight. Bounded
+   reconciled table/column/page/widget creation previews retain the same
+   schema-write grant, native prerequisites, metadata completeness, conflict
+   and freshness checks as execution; disclose only requested or observed
+   public IDs and pending creation status. Summary widget previews retain
+   the existing native Owner and grouping checks. No creation, reservation,
+   shared snapshot or native acceptance is inferred. ChoiceList
    reconciliation accepts only bounded native
    ordered label lists, including typed REST ["L"] for empty. Unpaired reference
    reconciliation accepts only bounded exact R/r typed values tied to a visible

@@ -140,6 +140,14 @@ a repeat with the same seeds is a no-op. Incomplete metadata fails closed.
 Native creation errors and unverified postconditions must be reconciled
 before retry; no concurrency CAS is claimed. More advanced column properties
 remain available via existing separate actions. This does not add an MCP tool.
+Both `ensure_tables` and `ensure_columns` accept optional `preview:true`.
+It runs the same Gia authorization, schema, conflict and applicable freshness
+preflight, without native mutation. Returns `{documentId,preview:true,existingTableIds,pendingTableIds}`
+or `{documentId,tableId,preview:true,existingColumnIds,pendingColumnIds}`,
+respectively, preserving request order within each group. Pending IDs are
+requested names, not created identities. No native acceptance, reservation,
+persisted effect or cross-operation snapshot is claimed. Execution repeats
+preflight.
 
 `grist_change_records(action="reconcile_record")` reconciles one existing
 row by positive safe `recordId` and two maps `expected` and `fields` (desired
@@ -1838,6 +1846,17 @@ Grist does not persist the input table association on an empty `AddView`, so
 Gia does **not** claim that a pre-existing same-named page was created from the
 same table. This is a small reconciliation primitive, not an application
 planner, transaction, or general uniqueness enforcement under concurrent writers.
+Optional `preview:true` on `ensure_page` returns
+`{documentId,preview:true,pageId,pendingCreation}`; on `ensure_widget`
+it returns `{documentId,pageId,preview:true,widgetId,pendingCreation}`.
+The single observed target ID is null if missing. The batch `ensure_widgets`
+preview returns `{documentId,pageId,preview:true,widgetIds,pendingCreationIndices}`,
+with observed IDs or null in request order and zero-based missing indices.
+All three use the same Gia preflight (including summary identity and Owner
+checks where applicable), without dispatch. They do not create or reserve
+a page, widget or summary, simulate native acceptance, or verify a persisted
+effect. Execution repeats preflight. Previews are independent observations,
+not a document-wide construction plan or shared snapshot.
 
 ## Bounded homogeneous native widget creation
 

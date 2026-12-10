@@ -187,3 +187,16 @@ test("native summary reconciliation refuses multiple matching sections without w
     /identity is ambiguous/);
   assert.equal(writes.length, 1);
 });
+
+test("native summary preview shares grouping validation and does not create sections",async()=>{
+  const {service,writes}=harness();
+  assert.deepEqual(await service.ensurePageWidget("doc-1",7,"Orders","record",["Region"],{preview:true}),
+    {documentId:"doc-1",pageId:7,preview:true,widgetId:null,pendingCreation:true});
+  assert.deepEqual(writes,[]);
+  await assert.rejects(service.ensurePageWidget("doc-1",7,"Orders","record",["Missing"],{preview:true}),/does not exist/);
+  assert.deepEqual(writes,[]);
+  await service.ensurePageWidget("doc-1",7,"Orders","record",["Region"]);
+  assert.deepEqual(await service.ensurePageWidget("doc-1",7,"Orders","record",["Region"],{preview:true}),
+    {documentId:"doc-1",pageId:7,preview:true,widgetId:11,pendingCreation:false});
+  assert.equal(writes.length,1);
+});
