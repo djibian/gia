@@ -70,6 +70,8 @@ test("formula replacement detects stale metadata before any mutation",async()=>{
   const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
   await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","Total","2"),/changed before replacement/);
+  reads=0;
+  await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","Total","2",undefined,undefined,{preview:true}),/changed before replacement/);
   assert.equal(writes,0);
 });
 
@@ -130,6 +132,15 @@ test("formula-set replacement makes one sparse schema write and verifies all sel
   const audit={nextRequestId:()=>"req",record:()=>undefined} as unknown as AuditLogger;
   const service=new AuthorizedGristService(inner,auth,audit,principal,{} as GristUiActionsAdapter);
   const replacements=[{columnId:"Other",formula:"'a'"},{columnId:"Total",formula:"2"}];
+  const preview={preview:true};
+  const planned={documentId:"doc-1",tableId:"Items",preview:true,columnIds:["Other","Total"],pendingColumnIds:["Total"]};
+  assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements,preview),planned);
+  assert.deepEqual(await service.replaceColumnFormula("doc-1","Items","Total","2",undefined,undefined,preview),
+    {...planned,columnIds:["Total"]});
+  assert.equal(reads,4);
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(current,source);
+  reads=0;
   assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements),
     {documentId:"doc-1",tableId:"Items",columnIds:["Other","Total"],updatedColumnIds:["Total"],
       changed:true,persistedFormulaVerified:true});
@@ -138,11 +149,15 @@ test("formula-set replacement makes one sparse schema write and verifies all sel
   assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements),
     {documentId:"doc-1",tableId:"Items",columnIds:["Other","Total"],updatedColumnIds:[],
       changed:false,persistedFormulaVerified:true});
+  assert.deepEqual(await service.replaceColumnFormulas("doc-1","Items",replacements,preview),
+    {...planned,pendingColumnIds:[]});
+  await assert.rejects(()=>service.replaceColumnFormula("doc-1","Items","gristHelper_X","1",undefined,undefined,preview));
   await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",
     [{columnId:"Total",formula:"3"},{columnId:"Untouched",formula:"1"}]));
   await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",
     [{columnId:"Total",formula:"3"},{columnId:"gristHelper_X",formula:"1"}]));
   allow=false;
+  await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",replacements,preview),/grant denied/);
   await assert.rejects(()=>service.replaceColumnFormulas("doc-1","Items",replacements),/grant denied/);
   assert.equal(writes.length,1);
 });

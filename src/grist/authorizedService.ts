@@ -3428,25 +3428,31 @@ export class AuthorizedGristService {
   /** Idempotent, exact native schema replacement for one existing Grist formula. */
   async replaceColumnFormula(
     documentIdOrUrl: string, tableId: string, columnId: string, formula: string,
-    formulaKind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation
+    formulaKind: ColumnFormulaKind = "calculated", recalculation?: TriggerRecalculation,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
-    const {documentId,changed,persistedFormulaVerified} = await this.replaceFormulaSet(
-      documentIdOrUrl,tableId,[{columnId,formula,formulaKind,recalculation}]);
+    const result = await this.replaceFormulaSet(
+      documentIdOrUrl,tableId,[{columnId,formula,formulaKind,recalculation}],options.preview===true);
+    if ("preview" in result) return result;
+    const {documentId,changed,persistedFormulaVerified} = result;
     return {documentId,tableId,columnId,changed,persistedFormulaVerified};
   }
 
-  async replaceColumnFormulas(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[]) {
+  async replaceColumnFormulas(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[],
+    options:{preview?:boolean}={}) {
     if (!Array.isArray(replacements) || replacements.length < 2 || replacements.length > 8 ||
         replacements.some(entry=>!entry || typeof entry.columnId !== "string" ||
           !PUBLIC_FORMULA_COLUMN_ID.test(entry.columnId))) {
       throw new Error("Provide two to eight distinct public formula targets.");
     }
-    return this.replaceFormulaSet(documentIdOrUrl,tableId,replacements);
+    return this.replaceFormulaSet(documentIdOrUrl,tableId,replacements,options.preview===true);
   }
 
-  private async replaceFormulaSet(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[]) {
+  private async replaceFormulaSet(documentIdOrUrl:string,tableId:string,replacements:readonly FormulaReplacement[],preview:boolean) {
     return this.execute("replace_column_formula", documentIdOrUrl, replacements.length, async id => {
       assertPublicTableId(tableId);
+      if(preview&&replacements.some(entry=>!PUBLIC_FORMULA_COLUMN_ID.test(entry.columnId)))
+        throw new Error("Formula preview requires public source column IDs.");
       if(this.inner.maxSchemaItems > 0 && replacements.length > this.inner.maxSchemaItems)
         throw new Error("Formula replacement exceeds the configured schema limit.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
@@ -3456,11 +3462,13 @@ export class AuthorizedGristService {
         .filter(({fields})=>Object.keys(fields).length>0);
       const result = {documentId:id,tableId,columnIds:replacements.map(entry=>entry.columnId),
         updatedColumnIds:patches.map(entry=>entry.id),changed:patches.length>0,persistedFormulaVerified:true};
-      if (!result.changed) return result;
-      // Detect stale planning state before the write; this is not atomic CAS.
-      if (!isDeepStrictEqual(before, await read())) {
+      // Detect stale planning state before a pending write; this is not atomic CAS.
+      if (result.changed && !isDeepStrictEqual(before, await read())) {
         throw new Error("Native formula metadata changed before replacement; reconcile first.");
       }
+      if (preview) return {documentId:id,tableId,preview:true,
+        columnIds:result.columnIds,pendingColumnIds:result.updatedColumnIds};
+      if (!result.changed) return result;
       let acknowledged = false;
       try {
         await this.inner.updateColumns(id, tableId, patches);

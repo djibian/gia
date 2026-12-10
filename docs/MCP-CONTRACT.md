@@ -1524,6 +1524,15 @@ all other native metadata and stable identities are verified after an
 acknowledged change. The legacy action is a projection of this mechanism.
 No atomic CAS, row-value preservation guarantee for calculated cells or
 trigger-event qualification is implied; inspect uncertain effects before retry.
+Both replacement actions accept optional literal `preview:true` for public
+ordinary source column IDs. The same schema-write authorization, complete native
+plan, configured bounds and fresh comparison when changes are pending apply.
+Both return `{documentId,tableId,preview:true,columnIds,pendingColumnIds}` in
+request order (one selected ID for the single action); no pending IDs means
+all requested metadata already matches the observed native plan. No formula,
+private refs, cell values, native writes, acceptance, reservation, calculated
+result or trigger-event evidence is returned or claimed. Execution repeats
+preflight; omitted preview retains the existing mutation and result contract.
 
 For Ref/RefList columns, `grist_change_structure(action="update_columns")` additionally accepts `visibleColumnId`, always as the stable ID of a column on the referenced table. Numeric `visibleCol`/`displayCol` refs remain bridge-private. Gia resolves the target privately and applies Grist's paired native semantics—updating `visibleCol` and setting the display formula—in one fixed internal action bundle, then verifies the target relation, visible column and generated display formula after re-read. `label` and `visibleColumnId` are intentionally separate mutations because a native label change may also canonicalize the source stable column ID.
 
