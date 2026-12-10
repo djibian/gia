@@ -692,8 +692,14 @@ the field starts with no local rules. Compose existing local style patches
 to create independent rules, never alias helper refs. Remove local rules
 through the existing exclusive style operation before returning to common.
 Returning to common explicitly discards local options and restores current
-common presentation, including its rules. Already matching supported source
-is a verified no-op. Exact preflight and native readback verify the field,
+common presentation, including its rules. Optional literal `preview:true`
+runs the same Owner-gated ownership plan, confirmation and applicable freshness
+checks without writing. Returns only
+`{documentId,tableId,columnId,widgetId,source,preview:true,pendingChange:boolean}`
+where source is the requested owner. No option values, helper references,
+native acceptance, persisted effect, rendering or reservation are claimed.
+Execution repeats preflight. Already matching supported source is a verified
+no-op on execution. Exact preflight and native readback verify the field,
 common metadata, verified common rule sequence and stable identity; no atomic
 CAS or rendering claim. Native `SetDisplayFormula` can reuse existing display
 helpers with matching formulas and auto-remove unused helpers; Gia does not
