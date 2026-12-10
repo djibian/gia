@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Shared native presentation inspection: expose the existing independent
-choice, scalar-format and appearance projections for one explicit common or
-widget-field owner through one authorized native acquisition. Preserve their
-independent support/protection flags, common/local source and legacy actions.
-No raw options, rendering or atomic snapshot claim. Qualify against individual
-native projections and prove the reduction in reads; absorb at convergence.
+No selected unfinished work.
 
 ## Deferred work
 
