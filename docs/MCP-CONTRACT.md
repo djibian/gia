@@ -611,6 +611,16 @@ section field using the same ownership checks as conditional styles, returning
 `source:"column"|"field"|"unknown"`. Empty native field options inherit common
 choices; existing separate field options are observed independently.
 
+`grist_inspect(action="presentation_options",documentId,tableId,columnId,widgetId?)`
+shares one authorized native acquisition and owner resolution across the
+choice, scalar-format and base appearance inspections. Returns the same
+public target IDs and optional widget source with independent nested
+`choiceOptions`, `formatOptions` and `appearanceOptions` projections, each
+retaining its existing domain status and bounded values (without repeated
+target IDs or source). Unknown widget source returns only the target,
+`source:"unknown",status:"incomplete"`. No raw options, inferred defaults,
+native rendering or atomic snapshot claim. Legacy actions are unchanged.
+
 `grist_change_structure(action="remove_choice_option")` with
 `{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
 configured label from an ordinary Choice/ChoiceList column. It edits
