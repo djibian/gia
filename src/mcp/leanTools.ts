@@ -1594,9 +1594,11 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
-            condition: dropdownConditionSchema.nullable()
+            condition: dropdownConditionSchema.nullable(),
+            preview:z.literal(true).optional()
           })
-          .strict(),
+          .strict().refine(input=>input.preview!==true||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId),
+            "Dropdown preview requires a public column ID."),
         z.object({
           action:z.literal("patch_style_rules"),documentId:documentIdSchema,tableId:tableIdSchema,
           columnId:columnIdSchema.optional(),widgetId:positiveIdSchema.optional(),patch:stylePatchSchema,
@@ -1908,7 +1910,8 @@ export function registerLeanTools(
             ));
           case "update_dropdown_condition":
             return textResult(await grist.updateDropdownCondition(
-              input.documentId, input.tableId, input.columnId, input.condition
+              input.documentId, input.tableId, input.columnId, input.condition,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "patch_style_rules":
             return textResult(await grist.patchStyleRules(input.documentId,{
