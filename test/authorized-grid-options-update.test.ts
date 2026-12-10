@@ -11,7 +11,7 @@ import { GristApiError, GristTransportError } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
 
 function harness(applyWrite = true, changeFieldsOnWrite = false,
-  fault: {writeError?: Error; failReadAt?: number} = {}) {
+  fault: {writeError?: Error; failReadAt?: number; denyGrant?: boolean} = {}) {
   let reads=0;
   let reordered=false;
   let options: Record<string, unknown> = {
@@ -68,7 +68,13 @@ function harness(applyWrite = true, changeFieldsOnWrite = false,
   } as unknown as GristService;
 
   const authorization = {
-    assertDocumentAllowed: async (_principal: Principal, documentId: string) => documentId
+    assertDocumentAllowed: async (_principal: Principal, documentId: string, capability: string) => {
+      if (fault.denyGrant) {
+        assert.equal(capability,"doc.schema:write");
+        throw new Error("Missing schema-write grant.");
+      }
+      return documentId;
+    }
   } as unknown as AuthorizationService;
   const audit = {
     nextRequestId: () => "request-grid-options",
@@ -274,4 +280,12 @@ test("verified grid preview retains freshness and replay without dispatch or rea
   fault.failReadAt=h.getReads()+2;
   await assert.rejects(h.service.updatePageWidget("doc-1",7,21,update,{preview:true}));
   assert.equal(h.writes.length,1);
+});
+
+test("widget preview requires the execution grant before any native metadata read",async()=>{
+  const h=harness(true,false,{denyGrant:true});
+  await assert.rejects(h.service.updatePageWidget("doc-1",7,21,
+    {gridOptions:{frozenColumnIds:["A"]}},{preview:true}),/Missing schema-write grant/);
+  assert.equal(h.getReads(),0);
+  assert.deepEqual(h.writes,[]);
 });
