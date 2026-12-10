@@ -474,6 +474,9 @@ native Owner and schema-write, stable field identity and verified absence of
 display and local-rule dependencies. Excluding verified inherited rules
 requires explicit confirmation and preserves the common helper sequence;
 returning to common requires confirmation of discarded local options.
+Ownership previews retain those checks and the applicable freshness check,
+exposing only public target IDs, requested source and pending change, never
+option values or native helper references. No dispatch or rendering claim.
 Local rule removal retains exclusive helper checks. No raw helper aliases,
 implicit common promotion or helper-dependent reference transition. Native formatting tests operate on disposable synthetic
 documents; no full-table export or local formatter is exposed as qualification.
