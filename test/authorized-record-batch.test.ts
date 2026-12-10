@@ -9,12 +9,14 @@ import { GristApiError, GristTransportError } from "../src/grist/client.js";
 import { errorResult } from "../src/mcp/results.js";
 import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
-type Row = { id: number; fields: { Name: string; Qty: number; GroupCode?:string } };
-type RowSeed = { fields: { Name: string; Qty: number; GroupCode?:string } };
+type Row = { id: number; fields: { Name: string; Qty: number; GroupCode?:string|["R",string,number] } };
+type RowSeed = { fields: { Name: string; Qty: number; GroupCode?:string|["R",string,number] } };
 
 function harness(options: {
   initial?: Row[];
   composite?:boolean;
+  refKey?:boolean;
+  targetDrift?:"pre"|"post";
   nativeLookupQualified?:boolean;
   createOnly?: "mixed"|"skipped"|"conflict"|"malformed"|"uncertain"|"mixedDrift"|"hiddenSkip";
   policy?: "restricted"|"drift"|"recoveryDrift";
@@ -42,7 +44,7 @@ function harness(options: {
   const columns = [
     { id: "Name", fields: { colRef:11,type: "Text", isFormula: false, formula:"" } },
     { id: "Qty", fields: { colRef:12,type: "Int", isFormula: false, formula:"" } },
-    ...(options.composite?[{id:"GroupCode",fields:{colRef:14,type:"Text",isFormula:false,formula:""}}]:[])
+    ...(options.composite?[{id:"GroupCode",fields:{colRef:14,type:options.refKey?"Ref:Targets":"Text",isFormula:false,formula:"",...(options.refKey?{reverseCol:0}:{})}}]:[])
   ];
   const service = {
     nativeLookupQualified:options.nativeLookupQualified??true,
@@ -68,10 +70,12 @@ function harness(options: {
         : drift&&options.preflightChange==="colRef"
           ? [{...columns[0]!,fields:{...columns[0]!.fields,colRef:13}},columns[1]!]
           : columns;
-      return {tables:[{id:"Stages",fields:{tableRef,...(options.createOnly?{summarySourceTable:0,onDemand:false}:{})},columns:currentColumns}]};
+      return {tables:[{id:"Stages",fields:{tableRef,...(options.createOnly?{summarySourceTable:0,onDemand:false}:{})},columns:currentColumns},
+        ...(options.refKey?[{id:"Targets",fields:{tableRef:options.targetDrift==="pre"&&schemaReads>=2||
+          options.targetDrift==="post"&&schemaReads>=3?10:9,summarySourceTable:0,onDemand:false},columns:[]}]:[])]};
     },
     queryRecords: async (_id: string, _table: string, query: {
-      filter: { Name: string[];GroupCode?:string[] }; limit: number;cellFormat?:string
+      filter: { Name: string[];GroupCode?:(string|number)[] }; limit: number;cellFormat?:string
     }) => {
       reads++;
       if(options.preflightChange==="rows"&&reads===2)
@@ -81,10 +85,11 @@ function harness(options: {
         assert.equal(query.filter.Name.length,1);
         assert.equal(query.filter.GroupCode?.length,1);
         assert.equal(query.cellFormat,"typed");
+        if(options.refKey)assert.equal(typeof query.filter.GroupCode?.[0],"number");
       }
       return { records: rows.filter(row =>
         query.filter.Name.includes(row.fields.Name)&&(!query.filter.GroupCode||
-          query.filter.GroupCode.includes(row.fields.GroupCode??""))).map(row => ({
+          query.filter.GroupCode.includes(Array.isArray(row.fields.GroupCode)?row.fields.GroupCode[2]:row.fields.GroupCode??""))).map(row => ({
         id: row.id, fields: { ...row.fields }
       })) };
     },
@@ -576,4 +581,36 @@ test("unqualified native lookup retains documented legacy single-key creation an
     documentId:"doc",tableId:"Stages",recordIds:[1,2],createdIndices:[],
     persistedRecordsVerified:true,changed:false});
   assert.equal(h.state().writes,1);
+});
+
+test("composite Ref keys use exact numeric native filters and verify stable destination through recovery",async()=>{
+  const key=["Name","GroupCode"],records:RowSeed[]=[
+    {fields:{Name:"A",GroupCode:["R","Targets",1],Qty:1}},
+    {fields:{Name:"A",GroupCode:["R","Targets",2],Qty:2}}
+  ];
+  const h=harness({composite:true,refKey:true,createOnly:"mixed"});
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages",key,records),{
+    documentId:"doc",tableId:"Stages",recordIds:[100,101],createdIndices:[1],
+    persistedRecordsVerified:true,changed:true});
+  assert.equal(h.state().reads,6);
+  assert.deepEqual(await h.service.ensureRecords("doc","Stages",key,records),{
+    documentId:"doc",tableId:"Stages",recordIds:[100,101],createdIndices:[],
+    persistedRecordsVerified:true,changed:false});
+  assert.equal(h.state().writes,1);
+  const pre=harness({composite:true,refKey:true,createOnly:"mixed",targetDrift:"pre"});
+  await assert.rejects(pre.service.ensureRecords("doc","Stages",key,records),/changed before creation/);
+  assert.equal(pre.state().writes,0);
+  for(const createOnly of ["mixed","uncertain"] as const){
+    const post=harness({composite:true,refKey:true,createOnly,targetDrift:"post"});
+    await assert.rejects(post.service.ensureRecords("doc","Stages",key,records),error=>{
+      const body=JSON.parse(errorResult(error).content[0]!.text);
+      assert.equal(body.code,"uncertain_write");
+      assert.equal(body.completedItems,0);
+      assert.deepEqual(body.recoveryObservations??[],[]);
+      assert.deepEqual(body.confirmedEffects??[],[]);
+      assert.equal(body.uncertainItems,2);
+      return true;
+    });
+    assert.equal(post.state().writes,1);
+  }
 });

@@ -79,7 +79,7 @@ export function readKeyedRecordSchema(
 }
 
 /** Read exactly zero or one owner-visible native row; never guess between duplicates. */
-export function readUniqueTextKeyRecord(
+export function readUniqueKeyRecord(
   response: unknown, fields: Record<string, unknown>
 ): number | undefined {
   const records = object(response)?.records;
@@ -130,7 +130,7 @@ export function readUniqueTextKeyRecords(
     bucket.push(row);
     byKey.set(key, bucket);
   }
-  return requested.map(row => readUniqueTextKeyRecord(
+  return requested.map(row => readUniqueKeyRecord(
     { records: byKey.get(row.fields[keyColumnId] as string) ?? [] }, row.fields
   ));
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueTextKeyRecord, readUniqueTextKeyRecords
+  acknowledgedRecordIds, acknowledgedCreateOnlyIds, useNativeCreateOnly, readKeyedRecordSchema, readUniqueKeyRecord, readUniqueTextKeyRecords
 } from "../src/grist/recordEnsure.js";
 
 const columns = [
@@ -27,15 +27,15 @@ test("native Text key schema binds the complete visible table, writable columns 
 });
 
 test("unique native row replay is a no-op only when every submitted field matches", () => {
-  assert.equal(readUniqueTextKeyRecord({records:[]},fields),undefined);
-  assert.equal(readUniqueTextKeyRecord({records:[{id:42,fields}]},fields),42);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:42,fields:{Name:fields.Name,Qty:8}}]},fields),/conflicts/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[
+  assert.equal(readUniqueKeyRecord({records:[]},fields),undefined);
+  assert.equal(readUniqueKeyRecord({records:[{id:42,fields}]},fields),42);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:42,fields:{Name:fields.Name,Qty:8}}]},fields),/conflicts/);
+  assert.throws(() => readUniqueKeyRecord({records:[
     {id:42,fields},{id:43,fields}
   ]},fields),/duplicate/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:0,fields}]},fields),/identity/);
-  assert.throws(() => readUniqueTextKeyRecord({records:[{id:42,fields:{Name:fields.Name}}]},fields),/conflicts/);
-  assert.throws(() => readUniqueTextKeyRecord({records:null},fields),/missing/);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:0,fields}]},fields),/identity/);
+  assert.throws(() => readUniqueKeyRecord({records:[{id:42,fields:{Name:fields.Name}}]},fields),/conflicts/);
+  assert.throws(() => readUniqueKeyRecord({records:null},fields),/missing/);
 });
 
 test("bounded native batch maps distinct Text keys and rejects conflicts and truncation", () => {
