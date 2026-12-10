@@ -4,7 +4,14 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Generalize the existing differential formula replacement and preview with
+optional explicit expected formula text and, when changing trigger policy,
+its expected complete native policy. Resolve public IDs with the existing
+planner; accept only expected or already-desired formula and policy state
+independently, treating mode and ordered dependencies as one policy. Refuse
+conflicts before any write, preserve no-op replay and legacy requests, and
+qualify against native Grist. No additional read, authority, formula execution,
+atomic CAS, or historical identity/reservation claim.
 
 ## Deferred work
 
