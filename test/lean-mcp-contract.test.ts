@@ -1166,6 +1166,13 @@ test("field presentation source is explicit and discarding local settings requir
   assert.deepEqual(calls,[["doc-1","Items","Value",7],["doc-1","Items","Value",7,{source:"field"}]]);
   await write.callback(write.options.inputSchema!.parse({...request,change:{source:"field",confirmExcludeInheritedRules:true}}));
   assert.deepEqual(calls.at(-1),["doc-1","Items","Value",7,{source:"field",confirmExcludeInheritedRules:true}]);
+  await write.callback(write.options.inputSchema!.parse({...request,preview:true}));
+  assert.deepEqual(calls.at(-1),["doc-1","Items","Value",7,{source:"field"},{preview:true}]);
+  await write.callback(write.options.inputSchema!.parse({...request,change:{source:"column",confirmDiscardLocal:true},preview:true}));
+  assert.deepEqual(calls.at(-1),["doc-1","Items","Value",7,{source:"column",confirmDiscardLocal:true},{preview:true}]);
+  for(const preview of [false,"true",1])assert.throws(()=>write.options.inputSchema!.parse({...request,preview}));
+  assert.throws(()=>write.options.inputSchema!.parse({...request,preview:true,change:{source:"column"}}));
+  assert.throws(()=>write.options.inputSchema!.parse({...request,preview:true,columnId:"gristHelper_Private"}));
   assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"field",confirmExcludeInheritedRules:false}}));
   assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"column"}}));
   assert.throws(()=>write.options.inputSchema!.parse({...request,change:{source:"field",widgetOptions:"{}"}}));
