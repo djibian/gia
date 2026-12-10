@@ -65,3 +65,40 @@ test("sparse scalar expectations use one native read, distinguish exact mismatch
   }
   assert(!validCalculationExpectations(expectations,undefined,selected));
 });
+
+test("structured expectations compare only the explicitly selected native value domain",async()=>{
+  const before={columns:[{id:"A"},{id:"B"},{id:"C"}]};
+  const rows={records:[{id:1,fields:{A:["d",1735689600],B:["D",1735686000,"Europe/Paris"],C:["L","private","label"]}},
+    {id:2,fields:{A:["D",1735689600,"UTC"],B:["E","private"],C:["L",1,2]}},
+    {id:3,fields:{A:["d",1735689601],B:["D",1735686000,"UTC"],C:["L","label","private"]}},
+    {id:4,fields:{A:1735689600,B:["C"],C:["L"]}}]};
+  const ids=[1,2,3,4],columns=["A","B","C"];
+  const expectations=[
+    {recordId:1,columnId:"A",expected:["d",1735689600]},
+    {recordId:1,columnId:"B",expected:["D",1735686000,"Europe/Paris"]},
+    {recordId:1,columnId:"C",expected:["L","private","label"]},
+    {recordId:2,columnId:"A",expected:["d",1735689600]},
+    {recordId:2,columnId:"B",expected:["D",1735686000,"UTC"]},
+    {recordId:2,columnId:"C",expected:["L","private"]},
+    {recordId:3,columnId:"A",expected:["d",1735689600]},
+    {recordId:3,columnId:"B",expected:["D",1735686000,"Europe/Paris"]},
+    {recordId:3,columnId:"C",expected:["L","private","label"]},
+    {recordId:4,columnId:"A",expected:["d",1735689600]},
+    {recordId:4,columnId:"B",expected:["D",1735686000,"UTC"]},
+    {recordId:4,columnId:"C",expected:["L"]}
+  ];
+  assert(validCalculationExpectations(expectations,ids,columns));
+  let reads=0;
+  const observed=await observeNativeCalculation(async()=>{reads++;return rows;},async()=>before,before,ids,columns,expectations);
+  assert.equal(reads,1);
+  assert.equal(observed.status,"observed");
+  if(observed.status!=="observed")throw Error("Expected observed calculation");
+  assert.deepEqual(observed.expectations,expectations.map(({recordId,columnId},i)=>({recordId,columnId,
+    result:["match","match","match","not_qualified","not_qualified","not_qualified","mismatch","mismatch","mismatch",
+      "not_qualified","not_qualified","match"][i]})));
+  assert(!JSON.stringify(observed).includes("private"));
+  assert.deepEqual(await observeNativeCalculation(async()=>rows,async()=>({}),before,ids,columns,expectations),{status:"unknown"});
+  for(const expected of [["R","Items",1],["r","Items",[1]],["L","x","x"],["L",1],["d",-0],
+    ["D",0,""],["D",0,"bad zone"],["d",253402300800],["d",0,"UTC"],["D",0,"UTC","extra"]])
+    assert(!validCalculationExpectations([{recordId:1,columnId:"A",expected}],ids,columns));
+});
