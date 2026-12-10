@@ -1,5 +1,6 @@
 import { MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_COLUMNS, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH, nativeMatchSupported } from "../grist/recordReconcile.js";
 import { compositeSeedKeySupported } from "../grist/recordEnsure.js";
+import { validCalculationExpectations } from "../grist/nativeCalculation.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
@@ -989,8 +990,14 @@ export function registerLeanTools(
             .refine(ids=>new Set(ids).size===ids.length,"Column IDs must be distinct."),
           includeDependencies: z.boolean().optional(),
           recordIds: z.array(positiveIdSchema).min(1).max(8)
-            .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional()
-        }).strict(),
+            .refine(ids=>new Set(ids).size===ids.length,"Record IDs must be distinct.").optional(),
+          expectations:z.array(z.object({
+            recordId:positiveIdSchema,columnId:publicStableIdSchema,
+            expected:z.union([z.string().max(4096),z.number().refine(value=>!Object.is(value,-0)),z.boolean(),z.null()])
+          }).strict()).min(1).max(64).optional()
+        }).strict().refine(input=>input.expectations===undefined||
+          validCalculationExpectations(input.expectations,input.recordIds,input.columnIds),
+          "Provide distinct scalar expectations for explicitly selected record and column IDs."),
         z
           .object({
             action: z.literal("style_rules"),
@@ -1044,7 +1051,7 @@ export function registerLeanTools(
             ));
           case "column_formulas":
             return textResult(await grist.inspectColumnFormulas(
-              input.documentId, input.tableId, input.columnIds, input.includeDependencies, input.recordIds
+              input.documentId, input.tableId, input.columnIds, input.includeDependencies, input.recordIds, input.expectations
             ));
           case "style_rules":
             return textResult(await grist.inspectStyleRules(

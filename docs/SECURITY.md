@@ -396,6 +396,13 @@ The optional calculation read uses the same bounded typed REST classification
 as styles without requesting hidden cells. Unknown metadata, drift and
 unreadable results never become positive qualification. No raw cells,
 native error details, identity override or trigger event execution is added.
+Sparse scalar expectations on the formula-set action use only the already
+authorized eligible visible cells in that same read and recheck. Explicit
+selected cell pairs, at most 64, yield exact scalar match/mismatch or
+not_qualified without echoing either value. Unavailable, protected, data,
+censored, erroneous or unsupported cells cannot produce positive or negative
+comparison evidence; metadata drift discards all assertions. No authority,
+native action or production experimentation is added.
 Trigger seed and replacement policies accept bounded stable dependency IDs,
 resolve native refs privately and retain schema-write authority. Replacement
 refuses detected stale metadata before mutation, without claiming atomic CAS.

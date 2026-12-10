@@ -37,7 +37,9 @@ references and bounded native result classifications through the same
 observation mechanism as conditional styles. Explicit bounded formula sets share
 one Owner-gated schema snapshot, native typed row read and metadata recheck,
 with ordered eligible-column classifications and independent structural
-observations for unqualified columns. Differential formula replacement
+observations for unqualified columns. Sparse explicit scalar expectations
+qualify exact native calculated or trigger results within that same observation,
+without exposing values, evaluating formulas or inferring trigger events. Differential formula replacement
 can also change the recognized native trigger policy on supported
 ordinary columns, resolving explicit stable dependencies including self-dependency.
 Bounded formula-set replacement shares the same changed-only planning,

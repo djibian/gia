@@ -1287,6 +1287,21 @@ same semantics as the single-column observation, which retains its exact
 legacy result shape. No raw cell values, trigger-event proof or transaction
 snapshot is implied.
 
+The same `column_formulas` action optionally accepts
+`expectations:[{recordId,columnId,expected}]`: 1–64 distinct explicitly selected
+cell pairs, each within the provided columnIds and required recordIds. Expected
+values are exact JSON strings (at most 4096 UTF-16 code units), finite numbers
+(excluding negative zero), booleans or null. When calculation.status is
+observed, calculation.expectations gives the request-ordered pairs and
+`result:"match"|"mismatch"|"not_qualified"` using the same single typed native
+read and metadata recheck. Only an eligible calculated or trigger cell with
+an explicit comparable native scalar or null can match or mismatch; absent
+rows/fields, data/protected/incomplete columns, errors, censored or other
+unsupported native values yield not_qualified. No coercion, tolerance,
+expected or observed values in the assertion output, additional native reads,
+writes, or event proof. Unknown/unsupported/refused overall observations do
+not emit assertions; omitted expectations preserve the prior result shape.
+
 For reconstructing conditional formatting, use
 `grist_inspect(action="style_rules", documentId, tableId, columnId?, widgetId?, includeDependencies?, recordIds?)`.
 A stable column ID selects its native column styles; omitting both selectors

@@ -15,10 +15,45 @@ export function selectNativeRows(response:unknown,ids:readonly number[]) {
     rows.map(row=>[object(row)!.id as number,object(object(row)?.fields)]));
 }
 
-export function classifyNativeCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
+export type CalculationExpectation = {
+  recordId:number;
+  columnId:string;
+  expected:string|number|boolean|null;
+};
+
+/** The shared exact scalar comparison domain; no coercion or tolerance. */
+export function isNativeComparableScalar(value:unknown):value is string|number|boolean {
+  return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
+    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
+}
+
+export function validCalculationExpectations(
+  raw:unknown, recordIds:readonly number[]|undefined, columnIds:readonly string[]
+): raw is CalculationExpectation[] {
+  if (!recordIds || !Array.isArray(raw) || raw.length<1 ||
+      raw.length>64 || raw.length>recordIds.length*columnIds.length) return false;
+  const seen=new Set<string>();
+  return Array.from(raw).every(value=>{
+    const item=object(value);
+    if (!item || Object.keys(item).length!==3 ||
+        !["recordId","columnId","expected"].every(key=>Object.hasOwn(item,key)) ||
+        typeof item.recordId!=="number" || !recordIds.includes(item.recordId) ||
+        typeof item.columnId!=="string" || !columnIds.includes(item.columnId) ||
+        !(item.expected===null || isNativeComparableScalar(item.expected))) return false;
+    const key=JSON.stringify([item.recordId,item.columnId]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function projectNativeCalculation(
+  response:unknown, ids:readonly number[], helperIds:readonly (string|undefined)[],
+  expectations?:readonly CalculationExpectation[]
+) {
   const rows=selectNativeRows(response,ids);
   if (!rows) return undefined;
-  return ids.map(recordId=>{
+  const classifications=ids.map(recordId=>{
     if (!rows.has(recordId)) return {recordId,observation:"not_returned" as const};
     const fields=rows.get(recordId);
     return {recordId,observation:"returned" as const,results:helperIds.map(id=>{
@@ -32,6 +67,19 @@ export function classifyNativeCalculation(response:unknown,ids:readonly number[]
       return value===undefined?"unknown":"non_boolean";
     })};
   });
+  return {rows:classifications,...(expectations===undefined?{}:{
+    expectations:expectations.map(({recordId,columnId,expected})=>{
+      const fields=helperIds.includes(columnId)?rows.get(recordId):undefined;
+      const actual=fields&&Object.hasOwn(fields,columnId)?fields[columnId]:undefined;
+      return {recordId,columnId,result:actual===null||isNativeComparableScalar(actual)
+        ? Object.is(actual,expected)?"match" as const:"mismatch" as const
+        : "not_qualified" as const};
+    })
+  })};
+}
+
+export function classifyNativeCalculation(response:unknown,ids:readonly number[],helperIds:readonly (string|undefined)[]) {
+  return projectNativeCalculation(response,ids,helperIds)?.rows;
 }
 
 /** Bind a bounded native projection to unchanged metadata, never evaluate it. */
@@ -52,12 +100,11 @@ export async function observeNativeResult<T extends object>(
 
 export async function observeNativeCalculation(
   readRows: () => Promise<unknown>, readMetadata: () => Promise<unknown>,
-  before: unknown, ids: readonly number[], columnIds: readonly (string | undefined)[]
+  before: unknown, ids: readonly number[], columnIds: readonly (string | undefined)[],
+  expectations?:readonly CalculationExpectation[]
 ) {
-  return observeNativeResult(async()=>{
-    const rows=classifyNativeCalculation(await readRows(),ids,columnIds);
-    return rows ? {rows} : undefined;
-  },readMetadata,before);
+  return observeNativeResult(async()=>projectNativeCalculation(
+    await readRows(),ids,columnIds,expectations),readMetadata,before);
 }
 
 export function assertCalculationRecordIds(ids: readonly number[], limit: number): void {

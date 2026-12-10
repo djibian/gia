@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { readVisibleSchema, ordinaryUnpairedReferenceTarget } from "./visibleSchema.js";
-import { selectNativeRows } from "./nativeCalculation.js";
+import { selectNativeRows, isNativeComparableScalar as nativeMatchScalar } from "./nativeCalculation.js";
 import { nativeLookupKeySupported, positiveNativeReference } from "./recordEnsure.js";
 
 export type RecordExpectation={recordId:number;expected:Record<string,unknown>};
@@ -42,10 +42,6 @@ export class RecordReconciliationVerificationError extends Error {
 
 /** Qualified native lookup domain; exact column types and reference destinations
  * are checked against the visible schema, not inferred from submitted values. */
-function nativeMatchScalar(value:unknown):boolean {
-  return typeof value==="string"&&value.length<=4096||typeof value==="boolean"||
-    typeof value==="number"&&Number.isFinite(value)&&!Object.is(value,-0);
-}
 function nativeMatchPair(expected:unknown,desired:unknown):boolean {
   return typeof expected===typeof desired&&nativeMatchScalar(expected)&&nativeMatchScalar(desired)||
     positiveNativeReference(expected)&&positiveNativeReference(desired)&&expected[1]===desired[1];
