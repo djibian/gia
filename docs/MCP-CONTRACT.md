@@ -643,9 +643,9 @@ operations is used, under existing schema-write authority. Native regression
 tests distinguish configured choices from persisted values, including values
 outside the configured domain. Compose bounded `grist_query` observations
 to verify actual readable rows. This is not a data-validation or ACL feature.
-The six differential common/local presentation mutations (`append_choice_options`,
+The seven differential common/local presentation mutations (`append_choice_options`,
 `reorder_choice_options`, `set_choice_colors`, `remove_choice_option`,
-`patch_format_options`, `patch_appearance_options`) accept optional literal
+`patch_format_options`, `patch_appearance_options`, `patch_presentation_options`) accept optional literal
 `preview:true` for public column IDs. The same authorization, ownership,
 target, option plan and freshness check (when a change is pending) apply
 without native dispatch. Returns only
