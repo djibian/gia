@@ -3692,13 +3692,16 @@ export class AuthorizedGristService {
     operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options" | "patch_appearance_options" | "patch_presentation_options",
     documentIdOrUrl: string, tableId: string, columnId: string,
     readColumn:(response:unknown,columnId:string,limit:number)=>S,
-    makePlan:(before:S)=>P,resultDetail:(plan:P)=>object,widgetId?:number,options:{preview?:boolean}={}
+    makePlan:(before:S)=>P,resultDetail:(plan:P)=>object,widgetId?:number,options:{preview?:boolean;expected?:unknown}={}
   ): Promise<unknown> {
     return this.execute(operation, documentIdOrUrl, 1, async id => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Choice update requires a stable column ID.");
       if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
         throw new Error("Presentation preview requires a public column ID.");
+      if(options.expected!==undefined&&(operation==="reorder_choice_options"||operation==="set_choice_colors")&&
+        (!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId)))
+        throw new Error("Choice expectation requires public table and column IDs.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
       if(widgetId!==undefined||operation==="patch_format_options"||operation==="patch_appearance_options"||operation==="patch_presentation_options") {
         if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public presentation column ID.");
@@ -3744,17 +3747,20 @@ export class AuthorizedGristService {
   }
 
   async reorderChoiceOptions(
-    documentIdOrUrl: string, tableId: string, columnId: string, orderedLabels: readonly string[],widgetId?:number,options:{preview?:boolean}={}
+    documentIdOrUrl: string, tableId: string, columnId: string, orderedLabels: readonly string[],widgetId?:number,options:{preview?:boolean;expected?:readonly string[]|undefined}={}
   ): Promise<unknown> {
     return this.mutatePresentation("reorder_choice_options",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
-      before=>planReorderChoiceOptions(before,orderedLabels),plan=>({choices:plan.choices}),widgetId,options);
+      before=>planGuardedPresentation(before,{orderedLabels},
+        options.expected===undefined?undefined:{orderedLabels:options.expected},
+        (state,patch)=>planReorderChoiceOptions(state,patch.orderedLabels)),plan=>({choices:plan.choices}),widgetId,options);
   }
 
   async setChoiceColors(
-    documentIdOrUrl: string, tableId: string, columnId: string, label: string, colors: ChoiceColors,widgetId?:number,options:{preview?:boolean}={}
+    documentIdOrUrl: string, tableId: string, columnId: string, label: string, colors: ChoiceColors,widgetId?:number,options:{preview?:boolean;expected?:ChoiceColors|undefined}={}
   ): Promise<unknown> {
     return this.mutatePresentation("set_choice_colors",documentIdOrUrl,tableId,columnId,readChoiceColumnState,
-      before=>planSetChoiceColors(before,label,colors),()=>({label}),widgetId,options);
+      before=>planGuardedPresentation(before,colors,options.expected,
+        (state,patch)=>planSetChoiceColors(state,label,patch)),()=>({label}),widgetId,options);
   }
 
   async removeChoiceOption(
