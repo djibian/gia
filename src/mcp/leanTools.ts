@@ -2235,6 +2235,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("rename_page"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             pageId: positiveIdSchema,
             name: z.string().trim().min(1)
@@ -2250,6 +2251,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("reorder_pages"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             pageIds: z
               .array(positiveIdSchema)
@@ -2263,12 +2265,14 @@ export function registerLeanTools(
           .strict(),
         z.object({
           action: z.literal("nest_page"),
+          preview:z.literal(true).optional(),
           documentId: documentIdSchema,
           pageId: positiveIdSchema,
           parentPageId: positiveIdSchema
         }).strict(),
         z.object({
           action: z.literal("unnest_page"),
+          preview:z.literal(true).optional(),
           documentId: documentIdSchema,
           pageId: positiveIdSchema
         }).strict(),
@@ -2283,6 +2287,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("update_layout"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             pageId: positiveIdSchema,
             layout: pageLayoutUpdateSchema
@@ -2378,7 +2383,8 @@ export function registerLeanTools(
               await grist.renamePage(
                 input.documentId,
                 input.pageId,
-                input.name
+                input.name,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
           case "delete_page":
@@ -2387,15 +2393,15 @@ export function registerLeanTools(
             );
           case "reorder_pages":
             return textResult(
-              await grist.reorderPages(input.documentId, input.pageIds)
+              await grist.reorderPages(input.documentId, input.pageIds,...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}])
             );
           case "nest_page":
             return textResult(await grist.nestPage(
-              input.documentId, input.pageId, input.parentPageId
+              input.documentId, input.pageId, input.parentPageId, ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "unnest_page":
             return textResult(await grist.unnestPage(
-              input.documentId, input.pageId
+              input.documentId, input.pageId, ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "delete_widget":
             return textResult(
@@ -2410,7 +2416,8 @@ export function registerLeanTools(
               await grist.updatePageLayout(
                 input.documentId,
                 input.pageId,
-                input.layout
+                input.layout,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
           case "update_form_layout":
