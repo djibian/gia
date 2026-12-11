@@ -122,6 +122,8 @@ test("ordinary user-table operations still reach the authorized upstream service
 test("schema identity previews retain the write grant and metadata table boundary",async()=>{
   const denied=harness(false);
   const attempts=(service:AuthorizedGristService,tableId:string)=>[
+    ()=>service.updateTables("doc-1",[{id:tableId,fields:{onDemand:false}}],{preview:true}),
+    ()=>service.updateColumns("doc-1",tableId,[{id:"A",fields:{label:"B"}}],{preview:true}),
     ()=>service.deleteTable("doc-1",tableId,{preview:true}),
     ()=>service.renameColumn("doc-1",tableId,"A","B",{preview:true}),
     ()=>service.deleteColumns("doc-1",tableId,["A"],{preview:true})
