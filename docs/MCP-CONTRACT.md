@@ -1771,7 +1771,7 @@ unprojected collapsed sizes); otherwise the native write is verified by
 re-read and returns `changed:true`. Unknown or uncertain effects require
 reconciliation before replay.
 
-Gia keeps the ten-tool MCP v3 surface unchanged. `grist_change_ui(action="reorder_pages")` accepts one complete ordered list of the stable page IDs currently eligible for normal navigation.
+Gia keeps the ten-tool MCP v3 surface unchanged. `grist_change_ui(action="reorder_pages")` accepts one complete ordered list of the stable page IDs currently eligible for normal navigation. Optional `expected` is the complete prior ordered page-ID list. Both lists must be valid hierarchy- and visibility-preserving permutations of the same current eligible pages, even on replay. The current order must equal expected or desired, otherwise refuse before preview or dispatch. This compares public navigation order, not historical hierarchy or private positions; no additional native read or CAS. Omission retains legacy behavior.
 
 The bridge resolves private `_grist_Pages` row IDs and native `pagePos` values internally. It requests the current visible-page position slots and accepts Grist's native position canonicalization only for targetable visible pages. It preserves complete persisted order, identities, hierarchy and untargeted/special page positions; it does not mutate `indentation` and rejects permutations that change the existing page-parent relation or visible page set. The normalized navigation state is verified after write. Page ordering adds no folder/navigation framework and no raw metadata/UserAction input.
 
