@@ -104,6 +104,9 @@ bounded option parser and differential planner, preserving distinct native
 owner identity checks and verified persistence. Both expose the same
 authorized initial plan without writes, returning public target and pending
 change only, not rendering, submission or access.
+Both Form option owners also share the existing exact expected-or-desired
+option-patch comparison, refusing conflicting selected persisted state
+without assuming inherited defaults or adding native reads.
 Native Form layout reconciliation likewise previews the same bounded native
 field resolution and applicable confirmed published-link checks without
 writing layout or disclosing private share paths or keys.
