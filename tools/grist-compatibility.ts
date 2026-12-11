@@ -5048,14 +5048,14 @@ async function run(): Promise<void> {
       tableId: "CompatChoices", columnId: "Status",
       orderedLabels: ["refusé", "en attente", "validé"],expected:choicesRequest.values
     };
-    const orderBefore=await guardChoiceMeta();
+    const choiceOrderGuardBefore=await guardChoiceMeta();
     for(const preview of [false,true]){
       await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...reorderedChoices,
         expected:["validé","en attente","refusé"],...(preview?{preview:true}:{})});
-      assert(isDeepStrictEqual(await guardChoiceMeta(),orderBefore),"native_choice_order_conflict_changed_state");
+      assert(isDeepStrictEqual(await guardChoiceMeta(),choiceOrderGuardBefore),"native_choice_order_conflict_changed_state");
     }
     const orderPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...reorderedChoices,preview:true}),"native_choice_order_guard_preview");
-    assert(orderPreview.pendingChange===true&&isDeepStrictEqual(await guardChoiceMeta(),orderBefore),"native_choice_order_preview_changed_state");
+    assert(orderPreview.pendingChange===true&&isDeepStrictEqual(await guardChoiceMeta(),choiceOrderGuardBefore),"native_choice_order_preview_changed_state");
     const movedChoice = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       reorderedChoices), "native_choice_reorder") as {changed:boolean;persistedOptionsVerified:boolean};
     assert(movedChoice.changed && movedChoice.persistedOptionsVerified,
