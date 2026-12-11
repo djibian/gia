@@ -109,6 +109,10 @@ const formatUpdateSchema=z.object({
               currency:z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
               dateFormat:z.enum(DATE_PATTERNS).optional(),timeFormat:z.enum(TIME_PATTERNS).optional()
             }).strict().refine(value=>Object.keys(value).length>0,"Provide format fields.").meta({id:"GiaFormatUpdate"});
+const formOptionsUpdateSchema=z.object({
+  question:z.string().trim().min(1).max(300).nullable().optional(),
+  required:z.boolean().optional(),acceptFromUrl:z.boolean().optional()
+}).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"At least one Form option is required.");
 const styleFormula=z.string().min(1).max(4096);
 const stylePatchSchema=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("append"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
@@ -1771,12 +1775,8 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columnId: columnIdSchema,
-            update: z.object({
-              question: z.string().trim().min(1).max(300).nullable().optional(),
-              required: z.boolean().optional(),
-              acceptFromUrl: z.boolean().optional()
-            }).strict().refine(value => Object.values(value).some(item => item !== undefined),
-              "At least one Form option is required.")
+            preview:z.literal(true).optional(),
+            update:formOptionsUpdateSchema
           })
           .strict(),
         z
@@ -2022,7 +2022,8 @@ export function registerLeanTools(
             ));
           case "update_form_column_options":
             return textResult(await grist.updateFormColumnOptions(
-              input.documentId, input.tableId, input.columnId, input.update
+              input.documentId, input.tableId, input.columnId, input.update,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "rename_column":
             return textResult(
@@ -2308,12 +2309,8 @@ export function registerLeanTools(
             pageId: positiveIdSchema,
             widgetId: positiveIdSchema,
             columnId: columnIdSchema,
-            update: z.object({
-              question: z.string().trim().min(1).max(300).nullable().optional(),
-              required: z.boolean().optional(),
-              acceptFromUrl: z.boolean().optional()
-            }).strict().refine(value => Object.values(value).some(item => item !== undefined),
-              "At least one Form field option is required.")
+            preview:z.literal(true).optional(),
+            update:formOptionsUpdateSchema
           })
           .strict(),
         z
@@ -2417,7 +2414,8 @@ export function registerLeanTools(
           case "update_form_field_options":
             return textResult(await grist.updateFormFieldOptions(
               input.documentId, input.pageId, input.widgetId,
-              input.columnId, input.update
+              input.columnId, input.update,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "install_trusted_widget":
             return textResult(await grist.installTrustedWidget(
