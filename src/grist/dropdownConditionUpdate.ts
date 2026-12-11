@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { nativeDropdownConditionState } from "./formInspection.js";
 import { resolveExistingDropdownCondition, type DropdownConditionInput } from "./configuredColumns.js";
-import { readFormColumnOptions } from "./formColumnOptions.js";
+import { readFormColumnOptions } from "./formOptions.js";
 
 type JsonRecord = Record<string, unknown>;
 export type NativeDropdownCondition = { text: string; parsed: string };
