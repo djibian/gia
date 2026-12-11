@@ -2504,19 +2504,26 @@ async function run(): Promise<void> {
       }>;
     const originalColumnRef = (await identityColumns("Compat_Identity")).columns.find(c=>c.id==="Before")?.fields.colRef;
     assert(typeof originalColumnRef==="number","native_patch_column_identity_missing");
-    const renamedTable = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
-      action: "update_tables", documentId,
-      tables: [{ id: "Compat_Identity", fields: { tableId: "Compat Identity Probe" } }]
-    }), "canonical_table_id");
+    const tableUpdateIntent={action:"update_tables",documentId,
+      tables:[{id:"Compat_Identity",fields:{tableId:"Compat Identity Probe"}}]};
+    const tablePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+      {...tableUpdateIntent,preview:true}),"native_table_update_preview");
+    assert(isDeepStrictEqual(tablePreview,{documentId,preview:true,targetTableIds:["Compat_Identity"],pendingNativeDispatch:true})&&
+      isDeepStrictEqual(await nativeIdentityTables(),identityBefore),"native_table_update_preview_changed_state");
+    const renamedTable = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",tableUpdateIntent), "canonical_table_id");
     assert(JSON.stringify(renamedTable.updatedTables) === JSON.stringify([
       { targetTableId: "Compat_Identity", tableId: "Compat_Identity_Probe" }
     ]), "canonical_table_id_not_reported");
     assert((await nativeIdentityTables()).tables.find(t=>t.id==="Compat_Identity_Probe")?.fields.tableRef===originalTableRef,
       "native_patch_table_identity_changed");
-    const renamedColumn = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
-      action: "update_columns", documentId, tableId: "Compat_Identity_Probe",
-      columns: [{ id: "Before", fields: { label: "Native label" } }]
-    }), "label_column_id");
+    const columnUpdateIntent={action:"update_columns",documentId,tableId:"Compat_Identity_Probe",
+      columns:[{id:"Before",fields:{label:"Native label"}}]};
+    const columnPreviewBefore=await identityColumns("Compat_Identity_Probe");
+    const columnPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+      {...columnUpdateIntent,preview:true}),"native_column_update_preview");
+    assert(isDeepStrictEqual(columnPreview,{documentId,tableId:"Compat_Identity_Probe",preview:true,targetColumnIds:["Before"],pendingNativeDispatch:true})&&
+      isDeepStrictEqual(await identityColumns("Compat_Identity_Probe"),columnPreviewBefore),"native_column_update_preview_changed_state");
+    const renamedColumn = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",columnUpdateIntent), "label_column_id");
     assert(JSON.stringify(renamedColumn.updatedColumns) === JSON.stringify([
       { targetColumnId: "Before", columnId: "Native_label" }
     ]), "label_rename_id_not_reported");
@@ -5347,10 +5354,16 @@ async function run(): Promise<void> {
 
       // Extend the same compact witness with real native common/local display
       // definitions. Observe direct pointers, not the rendering or formula result.
-      await callTool(bridgeBaseUrl,"grist_change_structure",{
-        action:"update_columns",documentId:doc,tableId:"Placements",
-        columns:[{id:"ActiveMentor",fields:{visibleColumnId:"Status"}}]
-      });
+      const displayIntent={action:"update_columns",documentId:doc,tableId:"Placements",
+        columns:[{id:"ActiveMentor",fields:{visibleColumnId:"Status"}}]};
+      const readDisplayMetadata=()=>Promise.all(["Placements","Mentors"].map(table=>
+        gristApi(gristBaseUrl,apiKey,docPath+"/tables/"+table+"/columns?hidden=true")));
+      const displayBefore=await readDisplayMetadata();
+      const displayPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...displayIntent,preview:true}),
+        "native_reference_display_preview");
+      assert(isDeepStrictEqual(displayPreview,{documentId:doc,tableId:"Placements",preview:true,targetColumnIds:["ActiveMentor"],pendingNativeDispatch:true})&&
+        isDeepStrictEqual(await readDisplayMetadata(),displayBefore),"native_reference_display_preview_changed_state");
+      await callTool(bridgeBaseUrl,"grist_change_structure",displayIntent);
       const mentors=await gristApi(gristBaseUrl,apiKey,`${docPath}/tables/Mentors/columns`) as typeof nativeColumns;
       const nameRef=positiveResultId(mentors.columns.find(c=>c.id==="DisplayName")?.fields.colRef,
         "native_local_display_name_ref");
