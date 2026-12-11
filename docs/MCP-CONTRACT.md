@@ -600,6 +600,9 @@ checks a complete current native schema snapshot, repeats the check before
 writing, verifies post-read persistence and returns a no-op when the order
 already matches. Transport/partial effects require inspection, never blind
 replay. It cannot edit record values, authorizations or individual choice names.
+Optional `expected` is the complete prior ordered label permutation, validated
+against the same native label set as `orderedLabels`, even on replay.
+The observed order must equal expected or desired, otherwise refuse.
 
 `grist_change_structure(action="set_choice_colors")` changes one or both
 closed `#RRGGBB` colors of a *previously configured* Choice or ChoiceList label.
@@ -611,6 +614,13 @@ and complete native readback, never updates row values or grants. Choice
 presentation operations verify unchanged formula ownership, expression and other
 native column metadata as well as the requested options.
 Uncertain effects must be reconciled without blind retries.
+Optional `expected` on color edits uses the same closed color schema and
+exact selected keys as `colors`. Selected persisted colors must as a whole
+equal expected or desired; no inferred defaults, absent-color assertion or
+color deletion. Both choice guards require public table/column selectors
+and retain the same grant, applicable Owner/local ownership, freshness and
+readback, including preview. Conflict refuses before dispatch without
+additional native reads or atomic CAS. Omission retains legacy behavior.
 
 `grist_inspect(action="choice_options",documentId,tableId,columnId,widgetId?)` observes
 one ordinary visible Choice/ChoiceList column's **common** configured domain
