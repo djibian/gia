@@ -14,8 +14,9 @@ type ExpandedTable = { id: string; fields: JsonRecord; columns: ExpandedColumn[]
  * internal for stale-state detection and preservation checks. */
 export function readDropdownConditionSnapshot(
   metadata: unknown, tableId: string, columnId: string,
-  condition: DropdownConditionInput | null, limit: number
-): { options: JsonRecord; condition: NativeDropdownCondition | null; schema: ExpandedTable[] } {
+  condition: DropdownConditionInput | null, limit: number, expected?:DropdownConditionInput|null
+): { options: JsonRecord; condition: NativeDropdownCondition | null; schema: ExpandedTable[];
+  expected?:NativeDropdownCondition|null } {
   // The compiler verifies the bounded expanded table/column identities,
   // the source and target reference type, and all requested operands.
   const resolved = resolveExistingDropdownCondition(metadata, tableId, columnId, condition);
@@ -30,7 +31,8 @@ export function readDropdownConditionSnapshot(
       return { ...column, fields };
     })
   });
-  return { options, condition: resolved, schema };
+  return { options, condition: resolved, schema,
+    ...(expected===undefined?{}:{expected:resolveExistingDropdownCondition(metadata,tableId,columnId,expected)}) };
 }
 
 /** One-column read-modify-write plan; unknown option keys remain untouched. */
@@ -49,4 +51,16 @@ export function planDropdownConditionUpdate(
     throw new Error("Updated dropdown options exceed the native read bound.");
   }
   return { options, widgetOptions, changed: !isDeepStrictEqual(before, options) };
+}
+
+/** Exact expected-or-desired comparison using the existing native option plan. */
+export function planGuardedDropdownCondition(before:JsonRecord,condition:NativeDropdownCondition|null,
+  expected?:NativeDropdownCondition|null){
+  const desired=planDropdownConditionUpdate(before,condition);
+  if(expected!==undefined){
+    const observed=planDropdownConditionUpdate(before,expected);
+    if(desired.changed&&observed.changed)
+      throw new Error("Native dropdown differs from expected and desired conditions; reconcile first.");
+  }
+  return desired;
 }
