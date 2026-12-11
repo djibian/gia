@@ -2506,9 +2506,9 @@ async function run(): Promise<void> {
     assert(typeof originalColumnRef==="number","native_patch_column_identity_missing");
     const tableUpdateIntent={action:"update_tables",documentId,
       tables:[{id:"Compat_Identity",fields:{tableId:"Compat Identity Probe"}}]};
-    const tablePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+    const tableUpdatePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
       {...tableUpdateIntent,preview:true}),"native_table_update_preview");
-    assert(isDeepStrictEqual(tablePreview,{documentId,preview:true,targetTableIds:["Compat_Identity"],pendingNativeDispatch:true})&&
+    assert(isDeepStrictEqual(tableUpdatePreview,{documentId,preview:true,targetTableIds:["Compat_Identity"],pendingNativeDispatch:true})&&
       isDeepStrictEqual(await nativeIdentityTables(),identityBefore),"native_table_update_preview_changed_state");
     const renamedTable = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",tableUpdateIntent), "canonical_table_id");
     assert(JSON.stringify(renamedTable.updatedTables) === JSON.stringify([
@@ -2519,9 +2519,9 @@ async function run(): Promise<void> {
     const columnUpdateIntent={action:"update_columns",documentId,tableId:"Compat_Identity_Probe",
       columns:[{id:"Before",fields:{label:"Native label"}}]};
     const columnPreviewBefore=await identityColumns("Compat_Identity_Probe");
-    const columnPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
+    const columnUpdatePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",
       {...columnUpdateIntent,preview:true}),"native_column_update_preview");
-    assert(isDeepStrictEqual(columnPreview,{documentId,tableId:"Compat_Identity_Probe",preview:true,targetColumnIds:["Before"],pendingNativeDispatch:true})&&
+    assert(isDeepStrictEqual(columnUpdatePreview,{documentId,tableId:"Compat_Identity_Probe",preview:true,targetColumnIds:["Before"],pendingNativeDispatch:true})&&
       isDeepStrictEqual(await identityColumns("Compat_Identity_Probe"),columnPreviewBefore),"native_column_update_preview_changed_state");
     const renamedColumn = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",columnUpdateIntent), "label_column_id");
     assert(JSON.stringify(renamedColumn.updatedColumns) === JSON.stringify([
