@@ -778,15 +778,18 @@ export class GristService {
 
   async updateTables(
     documentIdOrUrl: string,
-    tables: GristTableUpdate[]
+    tables: GristTableUpdate[], options:{preview?:boolean}={}
   ): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertSchemaCount(tables.length);
     this.assertUniqueStrings(tables.map((table) => table.id), "Table IDs");
     for (const table of tables) this.assertIdentifier(table.id, "Table ID");
     const targetTableIds = tables.map((table) => table.id);
+    if(options.preview===true&&targetTableIds.some(id=>!PUBLIC_FORMULA_COLUMN_ID.test(id)))
+      throw new Error("Schema preview requires public table IDs.");
     const read = () => this.client.listTables(documentId);
     const { refs } = await freshSchemaTargets("tables", targetTableIds, read);
+    if(options.preview===true)return {documentId,preview:true,targetTableIds,pendingNativeDispatch:true};
     await this.client.updateTables(documentId, tables);
     const tableIds = await resultingSchemaIds("update_tables", "tables", refs, read);
     return {
@@ -1062,7 +1065,7 @@ export class GristService {
   async updateColumns(
     documentIdOrUrl: string,
     tableId: string,
-    columns: GristColumnUpdate[]
+    columns: GristColumnUpdate[], options:{preview?:boolean}={}
   ): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
     this.assertIdentifier(tableId, "Table ID");
@@ -1070,6 +1073,8 @@ export class GristService {
     this.assertUniqueStrings(columns.map((column) => column.id), "Column IDs");
     for (const column of columns) this.assertIdentifier(column.id, "Column ID");
     const targetColumnIds = columns.map((column) => column.id);
+    if(options.preview===true&&[tableId,...targetColumnIds].some(id=>!PUBLIC_FORMULA_COLUMN_ID.test(id)))
+      throw new Error("Schema preview requires public table and column IDs.");
     const read = () => this.client.listColumns(documentId, tableId, { hidden: true });
 
     if (hasReferenceDisplayUpdates(columns)) {
@@ -1079,6 +1084,7 @@ export class GristService {
       const plan = await readPlan();
       if (!isDeepStrictEqual(plan, await readPlan()))
         throw new Error("Native relation display identities changed before mutation; reconcile first.");
+      if(options.preview===true)return {documentId,tableId,preview:true,targetColumnIds,pendingNativeDispatch:true};
       await this.client.applyUserActions(documentId, plan.actions);
       try {
         const [afterTables, afterColumns] = await Promise.all([
@@ -1120,6 +1126,7 @@ export class GristService {
     }
 
     const { refs } = await freshSchemaTargets("columns", targetColumnIds, read);
+    if(options.preview===true)return {documentId,tableId,preview:true,targetColumnIds,pendingNativeDispatch:true};
     await this.client.updateColumns(documentId, tableId, columns);
     const columnIds = await resultingSchemaIds("update_columns", "columns", refs, read);
     return {
