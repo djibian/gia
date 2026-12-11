@@ -119,7 +119,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    checks; preview source columns are public IDs. Censored/missing targets
    cannot qualify, private refs and unrelated metadata stay internal. No
    native writes, cascade prediction, canonicalization, later batch readiness
-   or reservation; execution repeats checks. The six common/local differential
+   or reservation; execution repeats checks. Ordinary table and column update
+   previews retain the same schema-write grant, public target boundary,
+   initial identity and reference-display plan freshness checks. Only public
+   selected IDs and pending dispatch are disclosed, not private refs, option
+   values, native acceptance or resulting state. The seven common/local differential
    presentation previews retain the existing schema-write grant, public
    column selectors, applicable Owner proof, existing local ownership,
    exact option planning and freshness check when a change is pending.
