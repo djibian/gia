@@ -166,7 +166,7 @@ const accessRuleLinkKeyNameSchema = z
   .trim()
   .min(1)
   .max(MAX_ACCESS_RULE_LINK_KEY_NAME_LENGTH)
-  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "LinkKey names must be safe identifiers.");
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "LinkKey names must be safe identifiers.").meta({id:"GiaLinkKeyName"});
 const accessRuleTargetColumnIdsSchema = z.array(columnIdSchema)
   .min(1).max(MAX_ACCESS_RULE_COLUMNS)
   .refine(ids=>new Set(ids).size===ids.length,"Access-rule target column IDs must be unique.")
