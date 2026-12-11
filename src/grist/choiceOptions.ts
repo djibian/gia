@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { readFormColumnOptions } from "./formColumnOptions.js";
+import { readFormColumnOptions } from "./formOptions.js";
 import { readColumnPresentation } from "./presentationOptions.js";
 
 type JsonRecord = Record<string, unknown>;
