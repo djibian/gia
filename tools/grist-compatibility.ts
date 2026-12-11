@@ -5894,6 +5894,16 @@ async function run(): Promise<void> {
       ],
       submitText: "Envoyer"
     };
+    const layoutPreviewTarget={documentId,pageId,widgetId:formSection.id};
+    const layoutPreview=async(pendingChange:boolean)=>{
+      const before=await formOptionMetadata();
+      const result=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
+        action:"update_form_layout",...layoutPreviewTarget,layout:semanticFormLayout,preview:true
+      }),"native_form_layout_preview");
+      assert(isDeepStrictEqual(result,{...layoutPreviewTarget,preview:true,pendingChange})&&
+        isDeepStrictEqual(await formOptionMetadata(),before),"native_form_layout_preview_changed_state");
+    };
+    await layoutPreview(true);
     const createdFormLayout = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_form_layout", documentId, pageId, widgetId: formSection.id,
       layout: semanticFormLayout
@@ -5923,6 +5933,7 @@ async function run(): Promise<void> {
       layout: semanticFormLayout
     }), "native_form_layout_noop") as { changed: boolean };
     assert(repeatedLayout.changed === false, "native_form_layout_repeat_wrote");
+    await layoutPreview(false);
     const formPreviewAfterWrite = await gristApi(gristBaseUrl, apiKey,
       `${docPath}/forms/${formSection.id}`) as { formFieldsById: Record<number, { colId: string }> };
     assert(formPreviewAfterWrite.formFieldsById[formField.id]?.colId === "Name",
@@ -8357,6 +8368,18 @@ async function run(): Promise<void> {
       await callToolExpectError(bridgeBaseUrl, "grist_change_ui", {
         ...linkRequest, layout: { children: linkedLayout.children, successRedirect: linkedLayout.successRedirect }
       });
+      const linkPreviewMetadata=()=>Promise.all(["_grist_Pages","_grist_Shares","_grist_Views_section","_grist_Views_section_field"]
+        .map(table=>gristApi(gristBaseUrl,apiKey,"/api/docs/"+encodeURIComponent(publicDoc)+"/tables/"+table+"/records?hidden=true")));
+      const linkPreview=async(pendingChange:boolean)=>{
+        const before=await linkPreviewMetadata();
+        const result=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...linkRequest,preview:true}),
+          "native_public_form_link_preview");
+        assert(isDeepStrictEqual(result,{documentId:publicDoc,...source,preview:true,pendingChange})&&
+          isDeepStrictEqual(await linkPreviewMetadata(),before),"native_public_form_link_preview_changed_state");
+      };
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...linkRequest,preview:true,
+        layout:{children:linkedLayout.children,successRedirect:linkedLayout.successRedirect}});
+      await linkPreview(true);
       const linked = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", linkRequest),
         "native_public_form_link_write");
       const linkedReplay = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", linkRequest),
@@ -8364,6 +8387,7 @@ async function run(): Promise<void> {
       assert(linked.changed === true && linked.persistedLayoutVerified === true &&
         linkedReplay.changed === false && linkedReplay.persistedLayoutVerified === true,
         "native_public_form_link_not_reconciled");
+      await linkPreview(false);
 
       const publicDocPath = "/api/docs/" + encodeURIComponent(publicDoc);
       const publicSections = await gristApi(gristBaseUrl, apiKey,
