@@ -74,7 +74,10 @@ It does not infer a trigger event or simulate calculations.
 Common and existing field-local Choice/ChoiceList domains expose bounded
 ordered label and supported color inspection, with shared differential
 presentation edits preserving independent ownership, historical values and
-filters. Native data migration remains separately bounded by record operations.
+filters. Complete choice reordering and selected explicit label colors also
+reuse the expected-or-desired comparison and existing native plans, refusing
+stale permutations or conflicting persisted colors without inferring defaults.
+Native data migration remains separately bounded by record operations.
 Native scalar number and date/time formats use the same common/local
 presentation inspection and differential reconciliation, preserving values
 and unrelated options. Persisted configuration is not rendered-output proof.
