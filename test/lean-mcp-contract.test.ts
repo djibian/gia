@@ -1848,3 +1848,25 @@ test("combined presentation patches reuse both closed schemas and explicit previ
     {...input,format:{decimals:21}},{...input,columnId:"gristHelper_Private"},
     {...input,widgetId:0},{...input,preview:false}])assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("Form common and field option previews share the closed wire input and preserve legacy dispatch",async()=>{
+  const calls:unknown[][]=[];
+  const registrations=capture({
+    updateFormColumnOptions:async(...args:unknown[])=>{calls.push(args);return {};},
+    updateFormFieldOptions:async(...args:unknown[])=>{calls.push(args);return {};}
+  });
+  const update={question:null,required:true,acceptFromUrl:false};
+  for(const [tool,input,expected] of [
+    ["grist_change_structure",{action:"update_form_column_options",documentId:"doc",tableId:"People",columnId:"Name",update},["doc","People","Name",update]],
+    ["grist_change_ui",{action:"update_form_field_options",documentId:"doc",pageId:7,widgetId:31,columnId:"Name",update},["doc",7,31,"Name",update]]
+  ] as const){
+    const registration=registrations.find(entry=>entry.name===tool)!;
+    const schema=registration.options.inputSchema! as z.ZodType;
+    await registration.callback(schema.parse(input));
+    await registration.callback(schema.parse({...input,preview:true}));
+    for(const invalid of [{...input,preview:false},{...input,update:{}},
+      {...input,update:{required:"yes"}},{...input,update:{question:" "}},
+      {...input,update:{acceptFromUrl:true,raw:"private"}}])assert.equal(schema.safeParse(invalid).success,false);
+    assert.deepEqual(calls.splice(0),[expected,[...expected,{preview:true}]]);
+  }
+});
