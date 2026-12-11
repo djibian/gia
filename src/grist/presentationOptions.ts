@@ -65,6 +65,26 @@ export function finishPresentationPlan(before:PresentationState,options:JsonReco
   return {changed:!isDeepStrictEqual(options,before.options),options,widgetOptions};
 }
 
+/** Compare the same requested domain through its existing closed native planner. */
+export function samePresentationPatchKeys(update:unknown,expected:unknown):boolean {
+  const a=record(update),b=record(expected);
+  return !!a&&!!b&&isDeepStrictEqual(Object.keys(a).sort(),Object.keys(b).sort());
+}
+export function planGuardedPresentation<T extends object>(
+  before:PresentationState,update:T,expected:T|undefined,plan:(before:PresentationState,update:T)=>PresentationPlan
+):PresentationPlan {
+  const desired=plan(before,update);
+  if(expected===undefined)return desired;
+  if(!samePresentationPatchKeys(update,expected))
+    throw new Error("Expected presentation fields must exactly match the desired patch keys.");
+  // Validate the expected domain even on replay. The existing planner also
+  // compares implicit native format flags, option deletion and coupled bounds.
+  const observed=plan(before,expected);
+  if(desired.changed&&observed.changed)
+    throw new Error("Native presentation differs from expected and desired options; reconcile first.");
+  return desired;
+}
+
 export function inspectFieldPresentation<T extends object>(metadata:StyleMetadata,tableId:string,columnId:string,
   widgetId:number,limit:number,inspect:(response:unknown,columnId:string,limit:number)=>T) {
   const {owner,column,source}=resolveFieldPresentation(metadata,tableId,columnId,widgetId,limit);
