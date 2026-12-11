@@ -110,6 +110,9 @@ writing layout or disclosing private share paths or keys.
 Native reference-dropdown predicate replacement and removal also preview
 their actual bounded compiler and option plan without writes, exposing only
 public target and pending-change status, not candidate visibility or access.
+Optional expected predicates reuse that same native compiler and differential
+plan to require exact expected or desired persisted text/parsed state,
+including absence, without extra native reads or inferred logical equivalence.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.
