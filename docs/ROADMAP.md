@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Add optional expected patches to the existing scalar format, base appearance
+and composed presentation transformations. Require exactly the desired keys
+per domain and reuse the same closed planners to qualify the observed owner
+as expected or already desired (whole domain, not per-key mixtures).
+Reject conflicts before any dispatch, including preview; preserve implicit
+native format flags, unrelated options, authorization and readback.
+No historical identity, native CAS or additional native reads.
 
 ## Deferred work
 
