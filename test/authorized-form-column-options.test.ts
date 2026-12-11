@@ -101,3 +101,25 @@ test("Form column preview shares the initial plan without dispatch or option dis
   assert.equal(denied.counters().writes,0);
   assert.equal(h.counters().writes,0);
 });
+
+test("Form column expected patch protects persisted selected options, without inferring defaults",async()=>{
+  const h=harness(),before=h.counters().options;
+  const desired={question:"New"};
+  const target={documentId:"doc",tableId:"People",columnId:"Name",preview:true};
+  for(const preview of [true,false]){
+    await assert.rejects(h.service.updateFormColumnOptions("doc","People","Name",desired,{expected:{question:null},preview}),/differs from expected and desired/);
+  }
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","Name",{required:true},{expected:{required:false}}),/differs from expected and desired/);
+  assert.deepEqual(h.counters(),{reads:3,writes:0,options:before});
+  const expected={question:"Old"};
+  assert.deepEqual(await h.service.updateFormColumnOptions("doc","People","Name",desired,{expected,preview:true}),{...target,pendingChange:true});
+  await h.service.updateFormColumnOptions("doc","People","Name",desired,{expected});
+  assert.deepEqual(await h.service.updateFormColumnOptions("doc","People","Name",desired,{expected,preview:true}),{...target,pendingChange:false});
+  assert.deepEqual(h.counters(),{reads:7,writes:1,options:{...before,question:"New"}});
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","Name",desired,{expected:{required:true}}),/exactly match/);
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","Name",desired,{expected:{question:"https://example.test"}}),/non-link-bearing/);
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","gristHelper_Private",desired,{expected}),/public/);
+  const denied=harness({denied:true});
+  await assert.rejects(denied.service.updateFormColumnOptions("doc","People","Name",desired,{expected}),/DENIED/);
+  assert.equal(denied.counters().reads,0);assert.equal(h.counters().writes,1);
+});
