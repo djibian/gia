@@ -1784,15 +1784,15 @@ export class AuthorizedGristService {
 
   async updateFormFieldOptions(
     documentIdOrUrl: string, pageId: number, widgetId: number,
-    columnId: string, update: FormOptionsUpdate, options:{preview?:boolean}={}
+    columnId: string, update: FormOptionsUpdate, options:{preview?:boolean;expected?:FormOptionsUpdate|undefined}={}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1 ||
         !Number.isInteger(widgetId) || widgetId < 1 || !columnId.trim()) {
       throw new Error("Form field update needs positive page/widget IDs and a stable column ID.");
     }
     return this.execute("update_form_field_options", documentIdOrUrl, 1, async (id) => {
-      if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
-        throw new Error("Form option preview requires a public column ID.");
+      if((options.preview===true||options.expected!==undefined)&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
+        throw new Error("Form option preview or expectation requires a public column ID.");
       const tables = await this.inner.listTables(id, { expandColumns: true });
       const before = await this.loadDocumentUi(id, tables, true);
       assertCompleteUiSnapshot(before);
@@ -1811,7 +1811,7 @@ export class AuthorizedGristService {
       const read = (response: unknown) => readFormFieldOptions(
         response, widgetId, target.fieldId, target.columnRef, limit
       );
-      const plan = planFormOptions(read(sectionFields), update);
+      const plan = planGuardedPresentation(read(sectionFields),update,options.expected,planFormOptions,"Form");
       const base = { documentId: id, pageId, widgetId, columnId };
       if(options.preview===true)return {...base,preview:true,pendingChange:plan.changed};
       if (!plan.changed) return { ...base, changed: false,
@@ -3600,19 +3600,19 @@ export class AuthorizedGristService {
 
   async updateFormColumnOptions(
     documentIdOrUrl: string, tableId: string, columnId: string,
-    update: FormOptionsUpdate, options:{preview?:boolean}={}
+    update: FormOptionsUpdate, options:{preview?:boolean;expected?:FormOptionsUpdate|undefined}={}
   ): Promise<unknown> {
     return this.execute("update_form_column_options", documentIdOrUrl, 1, async (id) => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Form option update requires a stable column ID.");
-      if(options.preview===true&&(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId)))
-        throw new Error("Form option preview requires public table and column IDs.");
+      if((options.preview===true||options.expected!==undefined)&&(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId)))
+        throw new Error("Form option preview or expectation requires public table and column IDs.");
       const read = async () => readFormColumnOptions(
         await this.inner.listColumns(id, tableId, { hidden: true }), columnId,
         this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000
       );
       const before = await read();
-      const plan = planFormOptions(before, update);
+      const plan = planGuardedPresentation(before,update,options.expected,planFormOptions,"Form");
       const base = { documentId: id, tableId, columnId };
       if(options.preview===true)return {...base,preview:true,pendingChange:plan.changed};
       if (!plan.changed) return { ...base, changed: false,
