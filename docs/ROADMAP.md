@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Inspect and qualify 2–8 explicit reciprocal-reference columns between the same selected source and destination tables. Share the existing Owner-gated visible schema observation, optional typed native reads of both endpoints for 1–8 selected row pairs and metadata recheck, preserving per-column structural and membership classifications. Refuse known conflicting destination identity, preserve independent unsupported/unbound states, legacy scalar response, and no raw cells, propagation or atomic snapshot claim.
 
 ## Deferred work
 
