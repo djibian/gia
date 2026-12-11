@@ -859,7 +859,18 @@ test("Form field preview resolves the existing native field and returns only pen
     {...base,changed:true,persistedOptionsVerified:true,nativeFormRenderingQualified:false});
   assert.deepEqual(JSON.parse(raw),{question:"Old",opaque:"private",formRequired:true});
   assert.equal(writes,1);
+  const update={question:null,required:false};
+  const expected={question:"Old",required:true};
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Name",update,
+    {expected:{question:"Different",required:true}}),/differs from expected and desired/);
+  assert.deepEqual(await service.updateFormFieldOptions("doc-1",7,31,"Name",update,{expected,preview:true}),
+    {...base,preview:true,pendingChange:true});
+  assert.equal(writes,1);
+  await service.updateFormFieldOptions("doc-1",7,31,"Name",update,{expected});
+  assert.deepEqual(JSON.parse(raw),{opaque:"private",formRequired:false});
+  assert.deepEqual(await service.updateFormFieldOptions("doc-1",7,31,"Name",update,{expected,preview:true}),
+    {...base,preview:true,pendingChange:false});
   denied=true;const prior=reads;
-  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Name",{required:true},preview),/DENIED/);
-  assert.equal(reads,prior);assert.equal(writes,1);
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Name",update,{expected}),/DENIED/);
+  assert.equal(reads,prior);assert.equal(writes,2);
 });
