@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Expose no-write preview of existing native Form layout reconciliation, including
+verified same-document published Form links and redirects under unchanged
+Owner and explicit confirmation requirements. Use the actual layout resolver,
+existing link freshness check and no-op comparison; return only public target
+and pending change, never layout, share keys or paths. No publication or
+submission; retain legacy execution. Qualify against native metadata and
+existing linked/unlinked Form witnesses; absorb at convergence.
 
 ## Deferred work
 
