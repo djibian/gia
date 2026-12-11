@@ -94,6 +94,11 @@ changed-only options write, shared preview and exact preservation readback.
 All seven shared differential common/local presentation operations can preview
 their actual plan without native writes, returning public target and pending
 change status only; no rendering, acceptance or reservation is inferred.
+Common column and existing native Form field option mutations share one
+bounded option parser and differential planner, preserving distinct native
+owner identity checks and verified persistence. Both expose the same
+authorized initial plan without writes, returning public target and pending
+change only, not rendering, submission or access.
 Native reference-dropdown predicate replacement and removal also preview
 their actual bounded compiler and option plan without writes, exposing only
 public target and pending-change status, not candidate visibility or access.
