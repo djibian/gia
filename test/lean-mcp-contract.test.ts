@@ -1831,3 +1831,20 @@ test("style owner set wire selects distinct public owners and bounded rows",asyn
     {...input,tableId:"_grist_Tables"},{...input,hidden:true}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("combined presentation patches reuse both closed schemas and explicit preview",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({patchPresentationOptions:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"patch_presentation_options",documentId:"doc",tableId:"Items",columnId:"Rate",
+    format:{numMode:"percent",decimals:1},appearance:{fontBold:true}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,widgetId:7,preview:true}));
+  assert.deepEqual(calls,[["doc","Items","Rate",input.format,input.appearance,undefined],
+    ["doc","Items","Rate",input.format,input.appearance,7,{preview:true}]]);
+  for(const invalid of [{...input,format:{}},{...input,appearance:{}},{...input,format:undefined},
+    {...input,appearance:undefined},{...input,appearance:{fontBold:true,raw:"private"}},
+    {...input,format:{decimals:21}},{...input,columnId:"gristHelper_Private"},
+    {...input,widgetId:0},{...input,preview:false}])assert.equal(schema.safeParse(invalid).success,false);
+});

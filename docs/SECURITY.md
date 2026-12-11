@@ -482,6 +482,10 @@ accepted; full widget options, native IDs and stored cells are not exposed
 by these projections. Combined presentation inspection retains the same
 fresh Owner and read grant and only combines these three redacted domains
 from one native acquisition; no raw metadata or rendering/snapshot claim.
+Combined scalar-format and appearance updates retain the same native Owner,
+schema-write, supported owner/type and preservation checks. Both closed
+plans must succeed before the single options dispatch; preview never writes.
+No raw options or weaker mutation authority.
 Explicit presentation ownership transitions require
 native Owner and schema-write, stable field identity and verified absence of
 display and local-rule dependencies. Excluding verified inherited rules

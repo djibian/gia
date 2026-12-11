@@ -10,6 +10,7 @@ import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 
 function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; choices?: string[]; formula?: boolean; corruptFormula?: boolean; editor?: boolean; writeError?: Error; drift?: boolean; fieldOptions?:unknown } = {}) {
   let reads = 0, writes = 0;
+  let fieldOptions=opts.fieldOptions;
   let raw = JSON.stringify({ choices: opts.choices ?? ["validé"], custom: { keep: true },
     choiceOptions: { "validé": { fillColor: "#12AB34" } }, formRequired: true });
   const inner = {
@@ -30,7 +31,7 @@ function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; cho
         _grist_Tables_column:[{id:2,fields:{parentId:1,colId:"Status",type:opts.type??"Choice",
           isFormula:false,formula:"",widgetOptions:raw}}],
         _grist_Views_section:[{id:7,fields:{tableRef:1,parentId:3}}],
-        _grist_Views_section_field:[{id:8,fields:{parentId:7,colRef:2,widgetOptions:opts.fieldOptions}}]
+        _grist_Views_section_field:[{id:8,fields:{parentId:7,colRef:2,widgetOptions:fieldOptions}}]
       };
       return {records:records[table]??[]};
     },
@@ -54,7 +55,12 @@ function harness(opts: { denied?: boolean; corrupt?: boolean; type?: string; cho
   } as Principal;
   const audit = { nextRequestId: () => "req", record: () => undefined } as unknown as AuditLogger;
   return {
-    service: new AuthorizedGristService(inner, auth, audit, principal, {} as GristUiActionsAdapter),
+    service: new AuthorizedGristService(inner, auth, audit, principal, {
+      updateFormFieldOptions:async(_id:string,ref:number,value:string)=>{
+        assert.equal(ref,8);writes++;fieldOptions=value;
+      }
+    } as unknown as GristUiActionsAdapter),
+    fieldOptions:()=>fieldOptions,
     current: () => ({ reads, writes, options: JSON.parse(raw) as Record<string, unknown> })
   };
 }
@@ -416,4 +422,44 @@ test("combined presentation inspection shares one authorized acquisition and ind
   const invalid=harness();
   await assert.rejects(invalid.service.inspectPresentationOptions("doc","Stages","gristHelper_Private"),/public/);
   assert.equal(invalid.current().reads,0);
+});
+
+test("combined format and appearance use one verified write and the same preview",async()=>{
+  const format={numMode:"percent",decimals:1,maxDecimals:2} as const;
+  const appearance={alignment:"right",fontBold:true} as const;
+  for(const local of [false,true]){
+    const initial='{"opaque":{"keep":true},"rulesOptions":[{"fontItalic":true}]}';
+    const h=harness({type:"Numeric",...(local?{fieldOptions:initial}:{})});
+    const widgetId=local?7:undefined;
+    const run=(preview=false)=>h.service.patchPresentationOptions("doc","Stages","Status",format,appearance,widgetId,{preview});
+    const before=h.current().options;
+    const reads=local?4:1;
+    assert.deepEqual(await run(true),{documentId:"doc",tableId:"Stages",columnId:"Status",
+      ...(local?{widgetId:7}:{}),source:local?"field":"column",preview:true,pendingChange:true});
+    assert.equal(h.current().reads,2*reads);assert.equal(h.current().writes,0);
+    assert.deepEqual(h.current().options,before);
+    if(local)assert.equal(h.fieldOptions(),initial);
+    const result=await run() as {changed:boolean;persistedOptionsVerified:boolean};
+    assert.equal(result.changed,true);assert.equal(result.persistedOptionsVerified,true);
+    assert.equal(h.current().reads,5*reads);assert.equal(h.current().writes,1);
+    const options=local?JSON.parse(String(h.fieldOptions())):h.current().options;
+    assert.deepEqual(options,{...(local?JSON.parse(initial):before),...format,...appearance});
+    if(local)assert.deepEqual(h.current().options,before);
+    assert.equal((await run() as {changed:boolean}).changed,false);
+    assert.equal(h.current().reads,6*reads);assert.equal(h.current().writes,1);
+  }
+  for(const opts of [{type:"Choice"},{type:"Numeric",denied:true},{type:"Numeric",editor:true},{type:"Numeric",drift:true}]){
+    const h=harness(opts);
+    await assert.rejects(h.service.patchPresentationOptions("doc","Stages","Status",format,appearance));
+    assert.equal(h.current().writes,0);
+  }
+  const invalid=harness({type:"Numeric"});
+  await assert.rejects(invalid.service.patchPresentationOptions("doc","Stages","Status",format,{alignment:"bad"} as never));
+  assert.equal(invalid.current().writes,0);
+  const inherited=harness({type:"Numeric",fieldOptions:""});
+  await assert.rejects(inherited.service.patchPresentationOptions("doc","Stages","Status",format,appearance,7),/separate field settings/);
+  assert.equal(inherited.current().writes,0);
+  const corrupt=harness({type:"Numeric",corrupt:true});
+  await assert.rejects(corrupt.service.patchPresentationOptions("doc","Stages","Status",format,appearance));
+  assert.equal(corrupt.current().writes,1);
 });

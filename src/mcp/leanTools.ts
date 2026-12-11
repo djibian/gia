@@ -82,14 +82,33 @@ const conditionalStyleSchema = z.object({
   fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   textColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   fontBold: z.boolean().optional()
-}).strict().refine(value => Object.keys(value).length > 0, "Supply a color or fontBold.");
+}).strict().refine(value => Object.keys(value).length > 0, "Supply a color or fontBold.").meta({id:"GiaColumnStyle"});
 
 const nativeStylePatchAttributes = z.object({
   fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
   fontBold:z.boolean().optional(),fontItalic:z.boolean().optional(),
   fontUnderline:z.boolean().optional(),fontStrikethrough:z.boolean().optional()
-}).strict().refine(value=>Object.keys(value).length>0,"Provide a native style attribute.");
+}).strict().refine(value=>Object.keys(value).length>0,"Provide a native style attribute.").meta({id:"GiaStyleAttributes"});
+const appearanceUpdateSchema=z.object({
+              textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              headerTextColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              headerFillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
+              fontBold:z.boolean().nullable().optional(),fontItalic:z.boolean().nullable().optional(),
+              fontUnderline:z.boolean().nullable().optional(),fontStrikethrough:z.boolean().nullable().optional(),
+              headerFontBold:z.boolean().nullable().optional(),headerFontItalic:z.boolean().nullable().optional(),
+              headerFontUnderline:z.boolean().nullable().optional(),headerFontStrikethrough:z.boolean().nullable().optional(),
+              wrap:z.boolean().nullable().optional(),alignment:z.enum(APPEARANCE_ALIGNMENTS).nullable().optional()
+            }).strict().refine(value=>Object.keys(value).length>0,"Provide appearance fields.").meta({id:"GiaAppearanceUpdate"});
+const formatUpdateSchema=z.object({
+              numMode:z.enum(NUMBER_MODES).nullable().optional(),
+              decimals:z.number().int().min(0).max(20).nullable().optional(),
+              maxDecimals:z.number().int().min(0).max(20).nullable().optional(),
+              numSign:z.literal("parens").nullable().optional(),
+              currency:z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+              dateFormat:z.enum(DATE_PATTERNS).optional(),timeFormat:z.enum(TIME_PATTERNS).optional()
+            }).strict().refine(value=>Object.keys(value).length>0,"Provide format fields.").meta({id:"GiaFormatUpdate"});
 const styleFormula=z.string().min(1).max(4096);
 const stylePatchSchema=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("append"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
@@ -1549,32 +1568,21 @@ export function registerLeanTools(
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
-            update:z.object({
-              textColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
-              fillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
-              headerTextColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
-              headerFillColor:z.string().regex(/^#[0-9A-Fa-f]{6}$/).nullable().optional(),
-              fontBold:z.boolean().nullable().optional(),fontItalic:z.boolean().nullable().optional(),
-              fontUnderline:z.boolean().nullable().optional(),fontStrikethrough:z.boolean().nullable().optional(),
-              headerFontBold:z.boolean().nullable().optional(),headerFontItalic:z.boolean().nullable().optional(),
-              headerFontUnderline:z.boolean().nullable().optional(),headerFontStrikethrough:z.boolean().nullable().optional(),
-              wrap:z.boolean().nullable().optional(),alignment:z.enum(APPEARANCE_ALIGNMENTS).nullable().optional()
-            }).strict().refine(value=>Object.keys(value).length>0,"Provide appearance fields.")
+            update:appearanceUpdateSchema
           }).strict(),
         z.object({
             action:z.literal("patch_format_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
-            update:z.object({
-              numMode:z.enum(NUMBER_MODES).nullable().optional(),
-              decimals:z.number().int().min(0).max(20).nullable().optional(),
-              maxDecimals:z.number().int().min(0).max(20).nullable().optional(),
-              numSign:z.literal("parens").nullable().optional(),
-              currency:z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
-              dateFormat:z.enum(DATE_PATTERNS).optional(),timeFormat:z.enum(TIME_PATTERNS).optional()
-            }).strict().refine(value=>Object.keys(value).length>0,"Provide format fields.")
+            update:formatUpdateSchema
           }).strict(),
+        z.object({
+          action:z.literal("patch_presentation_options"),
+          documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
+          widgetId:positiveIdSchema.optional(),preview:z.literal(true).optional(),
+          format:formatUpdateSchema,appearance:appearanceUpdateSchema
+        }).strict(),
         z.object({
             action: z.literal("remove_choice_option"),
             documentId: documentIdSchema,
@@ -1929,6 +1937,9 @@ export function registerLeanTools(
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "patch_appearance_options":
             return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
+          case "patch_presentation_options":
+            return textResult(await grist.patchPresentationOptions(input.documentId,input.tableId,input.columnId,input.format,input.appearance,input.widgetId,
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "patch_format_options":
             return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,

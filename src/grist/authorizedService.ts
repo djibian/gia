@@ -91,7 +91,7 @@ import {
 import { applyFormColumnOptions, readFormColumnOptions, type FormColumnOptionsUpdateInput } from "./formColumnOptions.js";
 import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors } from "./choiceOptions.js";
 import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership,
-  planFieldOwnership, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
+  planFieldOwnership, finishPresentationPlan, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
 import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
@@ -3649,7 +3649,7 @@ export class AuthorizedGristService {
 
   /** Shared exact pre/post-read boundary for common and local presentation intentions. */
   private async mutatePresentation<S extends PresentationState,P extends PresentationPlan>(
-    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options" | "patch_appearance_options",
+    operation: "append_choice_options" | "reorder_choice_options" | "set_choice_colors" | "remove_choice_option" | "patch_format_options" | "patch_appearance_options" | "patch_presentation_options",
     documentIdOrUrl: string, tableId: string, columnId: string,
     readColumn:(response:unknown,columnId:string,limit:number)=>S,
     makePlan:(before:S)=>P,resultDetail:(plan:P)=>object,widgetId?:number,options:{preview?:boolean}={}
@@ -3660,7 +3660,7 @@ export class AuthorizedGristService {
       if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
         throw new Error("Presentation preview requires a public column ID.");
       const limit = this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000;
-      if(widgetId!==undefined||operation==="patch_format_options"||operation==="patch_appearance_options") {
+      if(widgetId!==undefined||operation==="patch_format_options"||operation==="patch_appearance_options"||operation==="patch_presentation_options") {
         if(!PUBLIC_FORMULA_COLUMN_ID.test(columnId)) throw new Error("Provide a public presentation column ID.");
         await this.inner.assertDocumentOwner(id);
       }
@@ -3779,6 +3779,17 @@ export class AuthorizedGristService {
   async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number,options:{preview?:boolean}={}):Promise<unknown> {
     return this.mutatePresentation("patch_format_options",documentIdOrUrl,tableId,columnId,readFormatColumnState,
       before=>planFormatUpdate(before,update),()=>({nativeRenderingQualified:false}),widgetId,options);
+  }
+
+  /** Compose two existing closed planners before the single native options write. */
+  async patchPresentationOptions(documentIdOrUrl:string,tableId:string,columnId:string,
+    format:FormatUpdate,appearance:AppearanceUpdate,widgetId?:number,options:{preview?:boolean}={}):Promise<unknown>{
+    return this.mutatePresentation("patch_presentation_options",documentIdOrUrl,tableId,columnId,readFormatColumnState,
+      before=>{
+        const formatPlan=planFormatUpdate(before,format);
+        const appearancePlan=planAppearanceUpdate({...before,options:formatPlan.options},appearance);
+        return finishPresentationPlan(before,appearancePlan.options);
+      },()=>({nativeRenderingQualified:false}),widgetId,options);
   }
 
   async updateDropdownCondition(
