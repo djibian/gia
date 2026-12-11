@@ -1705,6 +1705,19 @@ Calendars remain one public widget concept, `calendar`. `grist_change_ui(action=
 
 ## Page order and layout
 
+Optional literal `preview:true` on `rename_page`, `reorder_pages`,
+`nest_page`, `unnest_page` and `update_layout` runs the existing authorized
+initial preflight and applicable freshness checks without native writes.
+Returns `{documentId,preview:true,pageId,pendingChange}` for layout and
+unnesting, additionally `parentPageId` for nesting; reorder returns
+`{documentId,preview:true,pageIds,pendingChange}` in requested order.
+Rename returns `{documentId,pageId,preview:true,pendingNativeDispatch:true}`
+because its existing execution dispatches even on an equal name.
+The differential flags come from the existing normalized plan, not an
+independent predictor. No private navigation row IDs, positions, names,
+layout metadata, native acceptance, rendering, changed-state verification
+or reservation. Execution repeats preflight; omitted preview is unchanged.
+
 `grist_change_ui(action="update_layout")` updates a page's complete bounded
 widget layout using stable widget IDs, nested groups, optional finite
 nonnegative sizes and explicit collapsed widget IDs. Every existing widget

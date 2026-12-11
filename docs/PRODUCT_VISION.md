@@ -208,6 +208,9 @@ Existing widget updates also expose the shared authorized native bundle plan
 without dispatch, returning only target IDs and whether the current execution
 path would dispatch. The native adapter's pure bundle construction is shared
 with execution; this does not attest native acceptance or changed state.
+Native page rename, navigation reorder, leaf nesting/unnesting and layout
+updates likewise expose their existing authorized initial plans without
+writes, returning public target IDs and pending change or native dispatch.
 Reconciled table, column, page and widget construction exposes the same
 bounded pre-dispatch planning principle, returning only observed/requested
 identities and pending creations. Clients can check incremental application

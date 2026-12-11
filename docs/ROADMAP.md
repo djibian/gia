@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Expose optional no-write previews for native page rename, complete
-navigation reorder, leaf nesting/unnesting and page layout updates.
-Reuse current write authorization, complete snapshot checks, native plans
-and applicable freshness checks; return only public target selectors and
-pending change or dispatch. Preserve legacy writes, no-op behavior,
-protected hierarchy and opaque layout. Qualify against native snapshots;
-no reservation, acceptance or rendering claim.
+No selected unfinished work.
 
 ## Deferred work
 
