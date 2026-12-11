@@ -1389,3 +1389,34 @@ test("schema identity previews share fresh preflight and never dispatch",async()
     }
   }
 });
+
+test("schema update previews reuse fresh identities and reference display planning without dispatch",async()=>{
+  for(const kind of ["table","column","display"] as const){
+    for(const scenario of ["success","missing","stale","private"] as const){
+      let reads=0;
+      const source=scenario==="private"?"gristHelper_Private":"Items";
+      const column=scenario==="private"?"gristHelper_Private":"Customer";
+      const schema=()=>{reads++;return {tables:[
+        {id:scenario==="missing"&&kind==="table"?"Other":source,fields:{tableRef:reads===2&&scenario==="stale"?9:1},
+          columns:[{id:column,fields:{colRef:3,type:"Ref:People"}}]},
+        {id:"People",fields:{tableRef:2},columns:[{id:scenario==="missing"?"Other":"Name",fields:{colRef:4,type:"Text"}}]}
+      ]};};
+      const {grist,observed}=service(1000,100,2,20,{
+        listTables:async()=>schema(),
+        listColumns:async()=>({columns:[{id:scenario==="missing"?"Other":column,fields:{colRef:++reads===2&&scenario==="stale"?9:3}}]})
+      });
+      const preview={preview:true};
+      const operation=kind==="table"?grist.updateTables("doc",[{id:source,fields:{tableId:"Requested name"}}],preview):
+        grist.updateColumns("doc","Items",[{id:column,fields:kind==="display"?{visibleColumnId:"Name"}:{label:"Requested label"}}],preview);
+      if(scenario==="success"){
+        assert.deepEqual(await operation,{documentId:"doc",preview:true,pendingNativeDispatch:true,
+          ...(kind==="table"?{targetTableIds:["Items"]}:{tableId:"Items",targetColumnIds:["Customer"]})});
+        assert.equal(reads,2);
+      }else{
+        await assert.rejects(operation);
+        if(scenario==="private")assert.equal(reads,0);
+      }
+      assert.deepEqual(observed,[]);
+    }
+  }
+});
