@@ -82,3 +82,22 @@ test("failed postcondition is uncertain and does not claim no-effect", async () 
   );
   assert.equal(h.counters().writes, 1);
 });
+
+test("Form column preview shares the initial plan without dispatch or option disclosure",async()=>{
+  const h=harness();
+  const before=h.counters().options;
+  const preview={preview:true};
+  assert.deepEqual(await h.service.updateFormColumnOptions("doc","People","Name",{required:true},preview),
+    {documentId:"doc",tableId:"People",columnId:"Name",preview:true,pendingChange:true});
+  assert.deepEqual(await h.service.updateFormColumnOptions("doc","People","Name",{question:"Old"},preview),
+    {documentId:"doc",tableId:"People",columnId:"Name",preview:true,pendingChange:false});
+  assert.deepEqual(h.counters(),{reads:2,writes:0,options:before});
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","Name",{question:"https://example.test"},preview),/non-link-bearing/);
+  await assert.rejects(h.service.updateFormColumnOptions("doc","People","gristHelper_Private",{required:true},preview),/public/);
+  await assert.rejects(h.service.updateFormColumnOptions("doc","_grist_Tables","Name",{required:true},preview),/metadata tables/);
+  const denied=harness({denied:true});
+  await assert.rejects(denied.service.updateFormColumnOptions("doc","People","Name",{required:true},preview),/DENIED/);
+  assert.equal(denied.counters().reads,0);
+  assert.equal(denied.counters().writes,0);
+  assert.equal(h.counters().writes,0);
+});
