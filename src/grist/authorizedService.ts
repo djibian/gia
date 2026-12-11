@@ -3461,11 +3461,11 @@ export class AuthorizedGristService {
 
   async updateTables(
     documentIdOrUrl: string,
-    tables: GristTableUpdate[]
+    tables: GristTableUpdate[], options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("update_tables", documentIdOrUrl, tables.length, (id) => {
       assertPublicTableUpdates(tables);
-      return this.inner.updateTables(id, tables);
+      return this.inner.updateTables(id, tables,...(options.preview===true?[options]:[]) as []|[typeof options]);
     });
   }
 
@@ -3499,11 +3499,11 @@ export class AuthorizedGristService {
   async updateColumns(
     documentIdOrUrl: string,
     tableId: string,
-    columns: GristColumnUpdate[]
+    columns: GristColumnUpdate[], options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("update_columns", documentIdOrUrl, columns.length, (id) => {
       assertPublicTableId(tableId);
-      return this.inner.updateColumns(id, tableId, columns);
+      return this.inner.updateColumns(id, tableId, columns,...(options.preview===true?[options]:[]) as []|[typeof options]);
     });
   }
 

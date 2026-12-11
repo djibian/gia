@@ -1509,6 +1509,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("update_tables"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             tables: boundedArray(tableUpdateSchema, limits.maxSchemaItems)
           })
@@ -1524,6 +1525,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("update_columns"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             tableId: tableIdSchema,
             columns: boundedArray(columnUpdateSchema, limits.maxSchemaItems)
@@ -1903,7 +1905,8 @@ export function registerLeanTools(
             );
           case "update_tables":
             return textResult(
-              await grist.updateTables(input.documentId, input.tables)
+              await grist.updateTables(input.documentId, input.tables,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}])
             );
           case "delete_table":
             return textResult(
@@ -1915,7 +1918,8 @@ export function registerLeanTools(
               await grist.updateColumns(
                 input.documentId,
                 input.tableId,
-                input.columns
+                input.columns,
+                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
               )
             );
           case "ensure_reverse_reference":
