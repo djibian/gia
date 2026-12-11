@@ -562,6 +562,16 @@ configuration. It refuses malformed or truncated native state, verifies the
 complete persisted options, and returns an idempotent no-op on re-execution.
 `question:null` clears the question. This does **not** create, render, submit or
 publish forms, accept link-bearing question text, or change native sharing.
+Both common and native Form field option patches accept optional `expected`
+with the same closed schema and exactly the desired keys. The selected
+persisted option state must match the entire expected or entire desired
+patch, using the existing planner; partial mixtures conflict. Null question
+means absence; flags require explicit persisted booleans, not inferred
+inherited/default values. Both inputs are validated even on replay.
+Guarded requests require public selectors, retain the existing grant and
+initial owner snapshot, and refuse conflicts before preview or dispatch.
+No additional freshness or atomic CAS guarantee, raw observed options or
+rendering/access claim. Omission retains legacy behavior.
 Optional literal `preview:true` requires public stable table and column IDs,
 uses the same schema-write grant and initial differential plan, and returns
 only `{documentId,tableId,columnId,preview:true,pendingChange}`. No native

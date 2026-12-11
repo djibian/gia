@@ -1867,7 +1867,12 @@ test("Form common and field option previews share the closed wire input and pres
     for(const invalid of [{...input,preview:false},{...input,update:{}},
       {...input,update:{required:"yes"}},{...input,update:{question:" "}},
       {...input,update:{acceptFromUrl:true,raw:"private"}}])assert.equal(schema.safeParse(invalid).success,false);
-    assert.deepEqual(calls.splice(0),[expected,[...expected,{preview:true}]]);
+    const prior={question:"Old",required:false,acceptFromUrl:true};
+    await registration.callback(schema.parse({...input,expected:prior,preview:true}));
+    for(const invalid of [{...input,expected:{}},{...input,expected:{required:false}},
+      {...input,expected:{...prior,required:null}},{...input,expected:{...prior,raw:true}}])
+      assert.equal(schema.safeParse(invalid).success,false);
+    assert.deepEqual(calls.splice(0),[expected,[...expected,{preview:true}],[...expected,{preview:true,expected:prior}]]);
   }
 });
 

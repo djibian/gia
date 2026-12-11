@@ -113,7 +113,7 @@ const formatUpdateSchema=z.object({
 const formOptionsUpdateSchema=z.object({
   question:z.string().trim().min(1).max(300).nullable().optional(),
   required:z.boolean().optional(),acceptFromUrl:z.boolean().optional()
-}).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"At least one Form option is required.");
+}).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"At least one Form option is required.").meta({id:"GiaFormOptionsUpdate"});
 const styleFormula=z.string().min(1).max(4096);
 const stylePatchSchema=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("append"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
@@ -1794,9 +1794,10 @@ export function registerLeanTools(
             tableId: tableIdSchema,
             columnId: columnIdSchema,
             preview:z.literal(true).optional(),
-            update:formOptionsUpdateSchema
+            update:formOptionsUpdateSchema,expected:formOptionsUpdateSchema.optional()
           })
-          .strict(),
+          .strict().refine(input=>input.expected===undefined||samePresentationPatchKeys(input.update,input.expected),
+            "Expected Form patch must select the same fields."),
         z
           .object({
             action: z.literal("rename_column"),
@@ -2047,7 +2048,8 @@ export function registerLeanTools(
           case "update_form_column_options":
             return textResult(await grist.updateFormColumnOptions(
               input.documentId, input.tableId, input.columnId, input.update,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
+              ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])
             ));
           case "rename_column":
             return textResult(
@@ -2340,9 +2342,10 @@ export function registerLeanTools(
             widgetId: positiveIdSchema,
             columnId: columnIdSchema,
             preview:z.literal(true).optional(),
-            update:formOptionsUpdateSchema
+            update:formOptionsUpdateSchema,expected:formOptionsUpdateSchema.optional()
           })
-          .strict(),
+          .strict().refine(input=>input.expected===undefined||samePresentationPatchKeys(input.update,input.expected),
+            "Expected Form patch must select the same fields."),
         z
           .object({
             action: z.literal("install_trusted_widget"),
@@ -2448,7 +2451,8 @@ export function registerLeanTools(
             return textResult(await grist.updateFormFieldOptions(
               input.documentId, input.pageId, input.widgetId,
               input.columnId, input.update,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
+              ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])
             ));
           case "install_trusted_widget":
             return textResult(await grist.installTrustedWidget(
