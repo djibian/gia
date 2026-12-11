@@ -38,7 +38,7 @@ const audit = {
   record: () => undefined
 } as unknown as AuditLogger;
 
-function harness(options: { applyWrite?: boolean; nativePositions?: boolean; writeError?: Error } = {}) {
+function harness(options: { applyWrite?: boolean; nativePositions?: boolean; writeError?: Error; denyGrant?:boolean; drift?:boolean } = {}) {
   const applyWrite = options.applyWrite ?? true;
   const pages = [
     { id: 101, viewRef: 1, indentation: 0, pagePos: 1 },
@@ -47,6 +47,8 @@ function harness(options: { applyWrite?: boolean; nativePositions?: boolean; wri
     { id: 104, viewRef: 4, indentation: 0, pagePos: 4 }
   ];
   const writes: PageOrderWrite[][] = [];
+  const indentationWrites:unknown[]=[];
+  let pageReads=0;
 
   const inner = {
     maxReadRecords: 5000,
@@ -55,13 +57,14 @@ function harness(options: { applyWrite?: boolean; nativePositions?: boolean; wri
     maxSchemaItems: 100,
     queryRecords: async (_documentId: string, tableId: string) => {
       if (tableId === "_grist_Pages") {
+        pageReads++;
         return {
           records: pages.map((page) => ({
             id: page.id,
             fields: {
               viewRef: page.viewRef,
               indentation: page.indentation,
-              pagePos: page.pagePos
+              pagePos: page.pagePos+(options.drift&&pageReads>1?0.25:0)
             }
           }))
         };
@@ -82,6 +85,7 @@ function harness(options: { applyWrite?: boolean; nativePositions?: boolean; wri
   } as unknown as GristService;
 
   const uiActions = {
+    updatePageIndentation:async(_id:string,pageRecordId:number,indentation:number)=>{indentationWrites.push({pageRecordId,indentation});pages.find(p=>p.id===pageRecordId)!.indentation=indentation;},
     reorderPages: async (_documentId: string, updates: readonly PageOrderWrite[]) => {
       writes.push([...updates]);
       if(options.writeError) throw options.writeError;
@@ -97,12 +101,12 @@ function harness(options: { applyWrite?: boolean; nativePositions?: boolean; wri
   return {
     service: new AuthorizedGristService(
       inner,
-      authorization,
+      options.denyGrant?{assertDocumentAllowed:async()=>{throw Error("DENIED");}} as unknown as AuthorizationService:authorization,
       audit,
       principal,
       uiActions
     ),
-    writes
+    writes,indentationWrites,pageReads:()=>pageReads
   };
 }
 
@@ -168,4 +172,25 @@ test("no-op page reorder makes no native write and an unacknowledged write retai
     return true;
   });
   assert.equal(h.writes.length,1);
+});
+
+test("page navigation previews share differential plans and protect hierarchy",async()=>{
+  const h=harness(),p={preview:true};
+  const reordered=[4,1,2,3],original=[1,2,3,4];
+  assert.deepEqual(await h.service.reorderPages("doc-1",reordered,p),{documentId:"doc-1",pageIds:reordered,preview:true,pendingChange:true});
+  assert.deepEqual(await h.service.reorderPages("doc-1",original,p),{documentId:"doc-1",pageIds:original,preview:true,pendingChange:false});
+  assert.deepEqual(await h.service.nestPage("doc-1",4,1,p),{documentId:"doc-1",pageId:4,parentPageId:1,preview:true,pendingChange:true});
+  assert.deepEqual(await h.service.nestPage("doc-1",3,1,p),{documentId:"doc-1",pageId:3,parentPageId:1,preview:true,pendingChange:false});
+  assert.deepEqual(await h.service.unnestPage("doc-1",3,p),{documentId:"doc-1",pageId:3,preview:true,pendingChange:true});
+  assert.deepEqual(await h.service.unnestPage("doc-1",4,p),{documentId:"doc-1",pageId:4,preview:true,pendingChange:false});
+  for(const invalid of [()=>h.service.reorderPages("doc-1",[1,4,2,3],p),()=>h.service.reorderPages("doc-1",[1,2],p),()=>h.service.nestPage("doc-1",4,4,p),()=>h.service.unnestPage("doc-1",2,p),()=>h.service.unnestPage("doc-1",99,p)])await assert.rejects(invalid);
+  assert.deepEqual(h.writes,[]);assert.deepEqual(h.indentationWrites,[]);
+  for(const invoke of [(s:AuthorizedGristService)=>s.nestPage("doc-1",4,1,p),(s:AuthorizedGristService)=>s.unnestPage("doc-1",3,p)]){
+    const stale=harness({drift:true});
+    await assert.rejects(invoke(stale.service),/changed before/);
+    assert.equal(stale.pageReads(),2);assert.deepEqual(stale.indentationWrites,[]);
+  }
+  const denied=harness({denyGrant:true});
+  for(const invoke of [()=>denied.service.reorderPages("doc-1",reordered,p),()=>denied.service.nestPage("doc-1",4,1,p),()=>denied.service.unnestPage("doc-1",3,p)])await assert.rejects(invoke,/DENIED/);
+  assert.equal(denied.pageReads(),0);
 });
