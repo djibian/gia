@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Consolidate the duplicate Form common-column and existing native Form field option parsers and differential planners into one module while preserving their distinct native identity checks, authority and verified write paths. Share the closed wire input and expose optional literal no-write previews of the same initial plans on public targets, returning only target IDs and pending change. No new Form rendering, access, publication, native acceptance or reservation claim.
 
 ## Deferred work
 
