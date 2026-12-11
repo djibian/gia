@@ -116,6 +116,9 @@ and other section options, with disposable native plot qualification.
 Native reciprocal references expose stable mutual identity, explicit native
 counterpart creation during empty-table bootstrap and bounded current-credential
 native paired-row membership observations, without a Gia relation engine.
+Explicit same-endpoint reciprocal column sets share one authorized schema
+acquisition and optional typed reads of both endpoints with metadata recheck,
+retaining independent structural and membership classifications.
 Native summary groups expose stable source/grouping identity and bounded native
 membership observations, including list-valued grouping, using existing native
 summary creation and source record operations rather than a local group engine.
