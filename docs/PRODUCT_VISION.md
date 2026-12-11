@@ -99,6 +99,9 @@ bounded option parser and differential planner, preserving distinct native
 owner identity checks and verified persistence. Both expose the same
 authorized initial plan without writes, returning public target and pending
 change only, not rendering, submission or access.
+Native Form layout reconciliation likewise previews the same bounded native
+field resolution and applicable confirmed published-link checks without
+writing layout or disclosing private share paths or keys.
 Native reference-dropdown predicate replacement and removal also preview
 their actual bounded compiler and option plan without writes, exposing only
 public target and pending-change status, not candidate visibility or access.
