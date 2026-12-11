@@ -7966,13 +7966,23 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(appearancePreview,{...target,source:"field",preview:true,pendingChange:true})&&
         isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
         isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_local_appearance_preview_changed_state");
-      const combinedLocal={...target,action:"patch_presentation_options",format:{decimals:2,maxDecimals:2},appearance:localAppearance.update};
+      const combinedLocal={...target,action:"patch_presentation_options",format:{decimals:2,maxDecimals:2},appearance:localAppearance.update,
+        expected:{format:{decimals:1,maxDecimals:1},appearance:{fontBold:true,headerFillColor:"#112233",wrap:true}}};
+      const conflictingLocal={...combinedLocal,expected:{...combinedLocal.expected,appearance:{fontBold:true,headerFillColor:"#FFFFFF",wrap:true}}};
+      for(const preview of [false,true]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...conflictingLocal,...(preview?{preview:true}:{})});
+        assert(isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
+          isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_expected_local_conflict_changed_state");
+      }
       const combinedLocalPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedLocal,preview:true}),"native_combined_local_preview");
       assert(isDeepStrictEqual(combinedLocalPreview,{...target,source:"field",preview:true,pendingChange:true})&&
         isDeepStrictEqual(await readFormatFields(),beforeAppearancePreview)&&
         isDeepStrictEqual(await readFormatColumns(),beforeAppearanceColumns),"native_combined_local_preview_changed_state");
       const localAppearanceFirst=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedLocal),"native_local_base_appearance");
       const combinedLocalAfter=await readFormatFields();
+      const combinedLocalNoopPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedLocal,preview:true}),"native_expected_local_noop_preview");
+      assert(isDeepStrictEqual(combinedLocalNoopPreview,{...target,source:"field",preview:true,pendingChange:false})&&
+        isDeepStrictEqual(await readFormatFields(),combinedLocalAfter),"native_expected_local_noop_preview_changed_state");
       const combinedLocalReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedLocal),"native_combined_local_replay");
       assert(localAppearanceFirst.persistedOptionsVerified===true&&combinedLocalReplay.changed===false&&
         combinedLocalReplay.persistedOptionsVerified===true&&isDeepStrictEqual(await readFormatFields(),combinedLocalAfter),
