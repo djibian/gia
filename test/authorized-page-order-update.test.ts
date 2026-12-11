@@ -194,3 +194,28 @@ test("page navigation previews share differential plans and protect hierarchy",a
   for(const invoke of [()=>denied.service.reorderPages("doc-1",reordered,p),()=>denied.service.nestPage("doc-1",4,1,p),()=>denied.service.unnestPage("doc-1",3,p)])await assert.rejects(invoke,/DENIED/);
   assert.equal(denied.pageReads(),0);
 });
+
+test("expected navigation order refuses stale intent and validates both permutations on replay",async()=>{
+  const h=harness(),original=[1,2,3,4],desired=[4,1,2,3],other=[1,3,2,4];
+  assert.deepEqual(await h.service.reorderPages("doc-1",other,{preview:true}),
+    {documentId:"doc-1",pageIds:other,preview:true,pendingChange:true});
+  for(const preview of [true,false]){
+    await assert.rejects(h.service.reorderPages("doc-1",desired,{expected:other,preview}),/differs from expected and desired/);
+  }
+  assert.equal(h.writes.length,0);
+  assert.deepEqual(await h.service.reorderPages("doc-1",desired,{expected:original,preview:true}),
+    {documentId:"doc-1",pageIds:desired,preview:true,pendingChange:true});
+  assert.equal(h.writes.length,0);
+  assert.deepEqual(await h.service.reorderPages("doc-1",desired,{expected:original}),
+    {documentId:"doc-1",pageIds:desired});
+  assert.deepEqual(await h.service.reorderPages("doc-1",desired,{expected:original,preview:true}),
+    {documentId:"doc-1",pageIds:desired,preview:true,pendingChange:false});
+  assert.deepEqual(await h.service.reorderPages("doc-1",desired,{expected:original}),
+    {documentId:"doc-1",pageIds:desired});
+  for(const expected of [[1,2],[4,1,2,2],[4,1,2,99],[1,4,2,3]])
+    await assert.rejects(h.service.reorderPages("doc-1",desired,{expected}));
+  assert.equal(h.writes.length,1);
+  const denied=harness({denyGrant:true});
+  await assert.rejects(denied.service.reorderPages("doc-1",desired,{expected:original}),/DENIED/);
+  assert.equal(denied.pageReads(),0);
+});
