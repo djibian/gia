@@ -95,7 +95,7 @@ import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, in
 import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
-import { planDropdownConditionUpdate, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
+import { planGuardedDropdownCondition, readDropdownConditionSnapshot } from "./dropdownConditionUpdate.js";
 import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaReplacements, verifyColumnFormulaReplacements, type FormulaReplacement, type ColumnFormulaKind, type TriggerRecalculation, type FormulaExpectation } from "./columnFormulaReplacement.js";
 import { assertCalculationRecordIds, classifyNativeCalculation, observeNativeCalculation, observeNativeResult, selectNativeRows, projectNativeExpectations, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
@@ -3837,19 +3837,19 @@ export class AuthorizedGristService {
 
   async updateDropdownCondition(
     documentIdOrUrl: string, tableId: string, columnId: string,
-    condition: DropdownConditionInput | null, options:{preview?:boolean}={}
+    condition: DropdownConditionInput | null, options:{preview?:boolean;expected?:DropdownConditionInput|null|undefined}={}
   ): Promise<unknown> {
     return this.execute("update_dropdown_condition", documentIdOrUrl, 1, async (id) => {
       assertPublicTableId(tableId);
       if (!columnId.trim()) throw new Error("Dropdown update requires a stable column ID.");
-      if(options.preview===true&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
-        throw new Error("Dropdown preview requires a public column ID.");
+      if((options.preview===true||options.expected!==undefined)&&!PUBLIC_FORMULA_COLUMN_ID.test(columnId))
+        throw new Error("Dropdown preview or expectation requires a public column ID.");
       const read = async () => readDropdownConditionSnapshot(
         await this.inner.listTables(id, { expandColumns: true }), tableId, columnId, condition,
-        this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000
+        this.inner.maxReadRecords > 0 ? this.inner.maxReadRecords : 5000,options.expected
       );
       const before = await read();
-      const plan = planDropdownConditionUpdate(before.options, before.condition);
+      const plan = planGuardedDropdownCondition(before.options,before.condition,before.expected);
       const base = { documentId: id, tableId, columnId };
       // Detect stale planning state before submission; not an atomic CAS.
       if (plan.changed&&!isDeepStrictEqual(before, await read())) {
@@ -3865,6 +3865,7 @@ export class AuthorizedGristService {
         const after = await read();
         if (!isDeepStrictEqual(after.options, plan.options) ||
             !isDeepStrictEqual(after.condition, before.condition) ||
+            !isDeepStrictEqual(after.expected,before.expected) ||
             !isDeepStrictEqual(after.schema, before.schema)) {
           throw new Error("Native dropdown options or reference schema differ from requested state.");
         }
