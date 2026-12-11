@@ -545,6 +545,11 @@ is required before mutation, and the native post-state must preserve all
 untargeted widget options. Input questions exclude URLs and link-like text.
 An uncertain post-state is not a no-effect guarantee; native publication and
 access privileges remain unchanged.
+Common column and existing Form field option previews require the existing
+schema-write grant, public stable targets and the same bounded initial
+identity/options plan as execution. They return only public target IDs and
+pending change; no native write, private field references, raw option
+values, publication, native acceptance or reservation.
 
 Hidden fields and saved filters are presentation state. A generated summary
 table has its own native policy. Native roles, sharing and credential

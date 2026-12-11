@@ -562,6 +562,10 @@ configuration. It refuses malformed or truncated native state, verifies the
 complete persisted options, and returns an idempotent no-op on re-execution.
 `question:null` clears the question. This does **not** create, render, submit or
 publish forms, accept link-bearing question text, or change native sharing.
+Optional literal `preview:true` requires public stable table and column IDs,
+uses the same schema-write grant and initial differential plan, and returns
+only `{documentId,tableId,columnId,preview:true,pendingChange}`. No native
+dispatch, acceptance, reservation, rendering or submission is inferred.
 
 `grist_change_structure(action="append_choice_options")` appends up to 64
 unique, nonempty plain-text labels to one existing native
@@ -1084,6 +1088,12 @@ widget options and column defaults. It requires a complete UI/field snapshot,
 validates the exact section-field reference and verifies all persisted
 field options after the write. An identical request returns no change. This
 does not create fields, render/publish forms or grant access.
+Optional literal `preview:true` requires a public stable column ID, uses the
+same schema-write grant, verified Form field identity and shared initial
+Form options plan as execution, and returns only
+`{documentId,pageId,widgetId,columnId,preview:true,pendingChange}`.
+It never dispatches, exposes private field refs or option values, or
+qualifies rendering, submission, access, reservation or native acceptance.
 
 `grist_change_ui(action="update_widget", update:{customWidgetSettings:{optionsPatch}})`
 can patch 1–24 inert literal options of an **already identified** native custom

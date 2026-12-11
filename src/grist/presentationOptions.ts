@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { readFormColumnOptions } from "./formColumnOptions.js";
+import { readFormColumnOptions } from "./formOptions.js";
 import { resolveFieldPresentation, readStyleMutationState, type NativeStyleSequence, type StyleMetadata } from "./styleRules.js";
 
 type JsonRecord = Record<string,unknown>;

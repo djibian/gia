@@ -797,3 +797,52 @@ test("construction UI preview exposes only matched IDs and pending slots without
   await assert.rejects(duplicate.service.ensurePageWidget("doc-1",7,"Personnes","record",undefined,{preview:true}),/ambiguous/);
   assert.deepEqual(duplicate.uiCalls,[]);
 });
+
+test("Form field preview resolves the existing native field and returns only pending change",async()=>{
+  let reads=0,writes=0;
+  let raw='{"question":"Old","opaque":"private"}';
+  const inner={
+    maxReadRecords:100,
+    listTables:async()=>({tables:[{id:"Responses",fields:{tableRef:10},
+      columns:[{id:"Name",fields:{colRef:11,type:"Text",isFormula:false}}]}]}),
+    queryRecords:async(_id:string,table:string)=>{
+      reads++;
+      switch(table){
+        case "_grist_Pages":return {records:[{id:21,fields:{viewRef:7,indentation:0,pagePos:1,shareRef:0}}]};
+        case "_grist_Views":return {records:[{id:7,fields:{name:"Form",type:"empty",layoutSpec:""}}]};
+        case "_grist_Views_section":return {records:[{id:31,fields:{parentId:7,parentKey:"form",tableRef:10,options:"{}",layoutSpec:"",shareOptions:""}}]};
+        case "_grist_Views_section_field":return {records:[{id:41,fields:{parentId:31,colRef:11,parentPos:1,width:0,widgetOptions:raw}}]};
+        default:return {records:[]};
+      }
+    }
+  } as unknown as GristService;
+  let denied=false;
+  const auth={assertDocumentAllowed:async(_p:Principal,id:string,capability:string)=>{
+    assert.equal(capability,"doc.schema:write");if(denied)throw Error("DENIED");return id;
+  }} as unknown as AuthorizationService;
+  const principal:Principal={id:"form-preview",transport:"mcp",
+    grants:[{documentIds:["doc-1"],workspaceIds:[],capabilities:["doc.schema:write"]}]};
+  const audit={nextRequestId:()=>"form-preview",record:()=>undefined} as unknown as AuditLogger;
+  const adapter={updateFormFieldOptions:async(_id:string,ref:number,options:string)=>{
+    assert.equal(ref,41);writes++;raw=options;
+  }} as unknown as GristUiActionsAdapter;
+  const service=new AuthorizedGristService(inner,auth,audit,principal,adapter);
+  const preview={preview:true},base={documentId:"doc-1",pageId:7,widgetId:31,columnId:"Name"};
+  assert.deepEqual(await service.updateFormFieldOptions("doc-1",7,31,"Name",{required:true},preview),
+    {...base,preview:true,pendingChange:true});
+  assert.deepEqual(await service.updateFormFieldOptions("doc-1",7,31,"Name",{question:"Old"},preview),
+    {...base,preview:true,pendingChange:false});
+  assert.equal(writes,0);assert.equal(raw,'{"question":"Old","opaque":"private"}');
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Name",{question:"https://example.test"},preview),/non-link-bearing/);
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,99,"Name",{required:true},preview),/verified native Form/);
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Missing",{required:true},preview),/uniquely resolved/);
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"gristHelper_Private",{required:true},preview),/public/);
+  assert.equal(writes,0);
+  assert.deepEqual(await service.updateFormFieldOptions("doc-1",7,31,"Name",{required:true}),
+    {...base,changed:true,persistedOptionsVerified:true,nativeFormRenderingQualified:false});
+  assert.deepEqual(JSON.parse(raw),{question:"Old",opaque:"private",formRequired:true});
+  assert.equal(writes,1);
+  denied=true;const prior=reads;
+  await assert.rejects(service.updateFormFieldOptions("doc-1",7,31,"Name",{required:true},preview),/DENIED/);
+  assert.equal(reads,prior);assert.equal(writes,1);
+});

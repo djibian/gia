@@ -5840,6 +5840,19 @@ async function run(): Promise<void> {
       "form_inspection_modified_native_layout");
 
     // #295: write Form column options and preserve an existing opaque dropdown condition.
+    const formOptionMetadata=()=>Promise.all(["_grist_Tables_column","_grist_Views_section","_grist_Views_section_field"]
+      .map(table=>gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${table}/records?hidden=true`)));
+    const formColumnPreviewTarget={documentId,tableId:TABLE_ID,columnId:"Name"};
+    const formColumnPreview=async(pendingChange:boolean)=>{
+      const before=await formOptionMetadata();
+      const observed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+        action:"update_form_column_options",...formColumnPreviewTarget,preview:true,
+        update:{question:"Contact name",required:false,acceptFromUrl:false}
+      }),"native_form_column_options_preview");
+      assert(isDeepStrictEqual(observed,{...formColumnPreviewTarget,preview:true,pendingChange})&&
+        isDeepStrictEqual(await formOptionMetadata(),before),"native_form_column_preview_changed_state");
+    };
+    await formColumnPreview(true);
     const configuredForm = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "update_form_column_options", documentId, tableId: TABLE_ID, columnId: "Name",
       update: { question: "Contact name", required: false, acceptFromUrl: false }
@@ -5860,6 +5873,7 @@ async function run(): Promise<void> {
       update: { question: "Contact name", required: false, acceptFromUrl: false }
     }), "native_form_column_options_noop") as { changed: boolean };
     assert(repeatedForm.changed === false, "native_form_column_options_repeat_wrote");
+    await formColumnPreview(false);
 
     // #295: native form layout creation from stable column IDs, after an
     // explicit fixture-only removal of the protected legacy redirect URL.
@@ -5915,6 +5929,17 @@ async function run(): Promise<void> {
       "native_form_layout_broke_form_field");
     
     // #295: change the Form's own field overrides without changing column defaults.
+    const formFieldPreviewTarget={documentId,pageId,widgetId:formSection.id,columnId:"Name"};
+    const formFieldPreview=async(pendingChange:boolean)=>{
+      const before=await formOptionMetadata();
+      const observed=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
+        action:"update_form_field_options",...formFieldPreviewTarget,preview:true,
+        update:{question:"Participant name",required:true,acceptFromUrl:false}
+      }),"native_form_field_options_preview");
+      assert(isDeepStrictEqual(observed,{...formFieldPreviewTarget,preview:true,pendingChange})&&
+        isDeepStrictEqual(await formOptionMetadata(),before),"native_form_field_preview_changed_state");
+    };
+    await formFieldPreview(true);
     const formFieldChange = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "update_form_field_options", documentId, pageId,
       widgetId: formSection.id, columnId: "Name",
@@ -5938,6 +5963,7 @@ async function run(): Promise<void> {
       update: { question: "Participant name", required: true, acceptFromUrl: false }
     }), "native_form_field_options_noop") as { changed: boolean };
     assert(repeatFieldChange.changed === false, "native_form_field_options_repeat_wrote");
+    await formFieldPreview(false);
     const nativeFormPreviewAfterFieldUpdate = await gristApi(gristBaseUrl, apiKey,
       `${docPath}/forms/${formSection.id}`) as {
       formFieldsById: Record<number, { colId: string; question: string }>

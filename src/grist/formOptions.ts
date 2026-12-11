@@ -2,15 +2,28 @@ import { isDeepStrictEqual } from "node:util";
 import { safeNativeFormText } from "./formInspection.js";
 
 type JsonRecord = Record<string, unknown>;
-export interface FormColumnOptionsUpdateInput {
+export interface FormOptionsUpdate {
   question?: string | null | undefined;
   required?: boolean | undefined;
   acceptFromUrl?: boolean | undefined;
 }
-const MAX_OPTIONS_LENGTH = 16_384;
+const MAX_OPTIONS = 16_384;
 function record(value: unknown): JsonRecord | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as JsonRecord : undefined;
+}
+
+/** Parse only the bounded native option object; both owners share this domain. */
+function parseFormOptions(raw:unknown):JsonRecord {
+  if(raw===undefined||raw==="")return {};
+  if(typeof raw!=="string"||raw.length>MAX_OPTIONS)
+    throw new Error("Native Form widget options are incomplete or over budget.");
+  let parsed:unknown;
+  try {parsed=JSON.parse(raw) as unknown;}
+  catch {throw new Error("Native Form widget options are malformed.");}
+  const options=record(parsed);
+  if(!options)throw new Error("Native Form widget options are not an object.");
+  return options;
 }
 
 /** Demand a complete, unambiguous native snapshot before any read-modify-write. */
@@ -31,25 +44,46 @@ export function readFormColumnOptions(response: unknown, columnId: string, limit
     if (item.id === columnId) { raw = record(item.fields)!.widgetOptions; found = true; }
   }
   if (!found) throw new Error("Requested column is absent from the complete native snapshot.");
-  if (raw === undefined || raw === "") return {};
-  if (typeof raw !== "string" || raw.length > MAX_OPTIONS_LENGTH) {
-    throw new Error("Native column widget options are incomplete or unsupported.");
+  return parseFormOptions(raw);
+}
+
+/** Validate a whole bounded metadata snapshot and the exact private section-field identity. */
+export function readFormFieldOptions(
+  snapshot: unknown, sectionId: number, fieldId: number,
+  columnRef: number, limit: number
+): JsonRecord {
+  const records = record(snapshot)?.records;
+  if (!Array.isArray(records) || records.length >= limit || limit < 1) {
+    throw new Error("Native Form field metadata is missing or truncated.");
   }
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw) as unknown; }
-  catch { throw new Error("Native column widget options are malformed."); }
-  const result = record(parsed);
-  if (!result) throw new Error("Native column widget options are not an object.");
-  return result;
+  const seen = new Set<number>();
+  let raw: unknown;
+  let found = false;
+  for (const entry of records) {
+    const row = record(entry), fields = record(row?.fields), id = row?.id;
+    if (!Number.isInteger(id) || (id as number) < 1 || seen.has(id as number) || !fields) {
+      throw new Error("Native Form field metadata is malformed or ambiguous.");
+    }
+    seen.add(id as number);
+    if (id === fieldId) {
+      if (fields.parentId !== sectionId || fields.colRef !== columnRef) {
+        throw new Error("Native Form field identity no longer matches its target column.");
+      }
+      raw = fields.widgetOptions;
+      found = true;
+    }
+  }
+  if (!found) throw new Error("Native Form field no longer exists.");
+  return parseFormOptions(raw);
 }
 
 /** Only Form-owned keys change; opaque Grist display/style/dropdown keys survive. */
-export function applyFormColumnOptions(
-  before: JsonRecord, update: FormColumnOptionsUpdateInput
+export function planFormOptions(
+  before: JsonRecord, update: FormOptionsUpdate
 ): { options: JsonRecord; changed: boolean; widgetOptions: string } {
   const keys = Object.keys(update);
   if (!keys.length || keys.some(key => !["question", "required", "acceptFromUrl"].includes(key))) {
-    throw new Error("Provide only supported Form column option changes.");
+    throw new Error("Provide only supported Form option changes.");
   }
   const options = { ...before };
   if (update.question !== undefined) {
@@ -71,7 +105,7 @@ export function applyFormColumnOptions(
     options.formAcceptFromUrl = update.acceptFromUrl;
   }
   const widgetOptions = JSON.stringify(options);
-  if (widgetOptions.length > MAX_OPTIONS_LENGTH) {
+  if (widgetOptions.length > MAX_OPTIONS) {
     throw new Error("Updated Form widget options exceed the native read bound.");
   }
   return { options, changed: !isDeepStrictEqual(before, options), widgetOptions };
