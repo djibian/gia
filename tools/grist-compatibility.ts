@@ -5887,19 +5887,28 @@ async function run(): Promise<void> {
     const formOptionMetadata=()=>Promise.all(["_grist_Tables_column","_grist_Views_section","_grist_Views_section_field"]
       .map(table=>gristApi(gristBaseUrl,apiKey,`${docPath}/tables/${table}/records?hidden=true`)));
     const formColumnPreviewTarget={documentId,tableId:TABLE_ID,columnId:"Name"};
+    const formColumnExpected={question:"Your name",required:true,acceptFromUrl:true};
     const formColumnPreview=async(pendingChange:boolean)=>{
       const before=await formOptionMetadata();
       const observed=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
         action:"update_form_column_options",...formColumnPreviewTarget,preview:true,
-        update:{question:"Contact name",required:false,acceptFromUrl:false}
+        update:{question:"Contact name",required:false,acceptFromUrl:false},expected:formColumnExpected
       }),"native_form_column_options_preview");
       assert(isDeepStrictEqual(observed,{...formColumnPreviewTarget,preview:true,pendingChange})&&
         isDeepStrictEqual(await formOptionMetadata(),before),"native_form_column_preview_changed_state");
     };
+    const formGuardBefore=await formOptionMetadata();
+    for(const preview of [false,true]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{
+        action:"update_form_column_options",...formColumnPreviewTarget,
+        update:{question:"Contact name"},expected:{question:null},...(preview?{preview:true}:{})
+      });
+      assert(isDeepStrictEqual(await formOptionMetadata(),formGuardBefore),"native_form_column_guard_changed_state");
+    }
     await formColumnPreview(true);
     const configuredForm = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "update_form_column_options", documentId, tableId: TABLE_ID, columnId: "Name",
-      update: { question: "Contact name", required: false, acceptFromUrl: false }
+      update: { question: "Contact name", required: false, acceptFromUrl: false },expected:formColumnExpected
     }), "native_form_column_options_write") as { changed: boolean; persistedOptionsVerified: boolean };
     assert(configuredForm.changed && configuredForm.persistedOptionsVerified,
       "native_form_column_options_not_verified");
@@ -5914,7 +5923,7 @@ async function run(): Promise<void> {
       "native_form_column_options_preservation_failed");
     const repeatedForm = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "update_form_column_options", documentId, tableId: TABLE_ID, columnId: "Name",
-      update: { question: "Contact name", required: false, acceptFromUrl: false }
+      update: { question: "Contact name", required: false, acceptFromUrl: false },expected:formColumnExpected
     }), "native_form_column_options_noop") as { changed: boolean };
     assert(repeatedForm.changed === false, "native_form_column_options_repeat_wrote");
     await formColumnPreview(false);
@@ -5985,6 +5994,20 @@ async function run(): Promise<void> {
     
     // #295: change the Form's own field overrides without changing column defaults.
     const formFieldPreviewTarget={documentId,pageId,widgetId:formSection.id,columnId:"Name"};
+    const fieldGuardIntent={action:"update_form_field_options",...formFieldPreviewTarget,
+      update:{question:"Participant name"},expected:{question:"Preferred name"}};
+    const formFieldGuardBefore=await formOptionMetadata();
+    await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...fieldGuardIntent,expected:{question:null}});
+    await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...fieldGuardIntent,expected:{question:null},preview:true});
+    const fieldGuardPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuardIntent,preview:true}),"native_form_field_guard_preview");
+    assert(isDeepStrictEqual(fieldGuardPreview,{...formFieldPreviewTarget,preview:true,pendingChange:true})&&
+      isDeepStrictEqual(await formOptionMetadata(),formFieldGuardBefore),"native_form_field_guard_changed_state");
+    const fieldGuardApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",fieldGuardIntent),"native_form_field_guard_applied");
+    assert(fieldGuardApplied.changed===true&&fieldGuardApplied.persistedOptionsVerified===true,"native_form_field_guard_not_verified");
+    const fieldGuardAfter=await formOptionMetadata();
+    const fieldGuardReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuardIntent,preview:true}),"native_form_field_guard_replay");
+    assert(isDeepStrictEqual(fieldGuardReplay,{...formFieldPreviewTarget,preview:true,pendingChange:false})&&
+      isDeepStrictEqual(await formOptionMetadata(),fieldGuardAfter),"native_form_field_guard_replayed");
     const formFieldPreview=async(pendingChange:boolean)=>{
       const before=await formOptionMetadata();
       const observed=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
