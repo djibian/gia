@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+- Extend expected-or-desired reconciliation to existing common native reference-dropdown predicate replacement/removal. Optional expected condition uses the same bounded compiler (null means absent), exact native persisted predicate text/parsed pair, current authorized schema acquisition and existing freshness/readback. Refuse conflicting or unrepresentable expectations without native writes; preserve omission, preview and replay. No candidate visibility, logical equivalence or atomic CAS claim.
 
 ## Deferred work
 
