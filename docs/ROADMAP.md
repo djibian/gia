@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Guard complete native navigation reordering with an optional expected prior
+ordered page-ID permutation. Reuse the current hierarchy-preserving planner
+for both inputs, including replay; refuse a third valid order before preview
+or dispatch. Preserve authorization, protected pages, native readback and
+uncertainty. Add closed wire, service and disposable native witnesses. No CAS,
+new tool, native read or page-hierarchy mutation.
 
 ## Deferred work
 
