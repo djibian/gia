@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Expose no-write previews of ordinary native table/column updates, including
+common reference display changes. Reuse existing fresh identity and native
+reference-display plan checks; return public selected IDs and pending dispatch,
+not native acceptance or changed state. Qualify native preservation and absorb
+on convergence.
 
 ## Deferred work
 
