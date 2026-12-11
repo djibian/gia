@@ -8264,7 +8264,8 @@ async function run(): Promise<void> {
         {id:"Parents",columns:[{id:"Name",fields:{type:"Text",isFormula:false}}]},
         {id:"Children",columns:[{id:"Name",fields:{type:"Text",isFormula:false}},
           {id:"Parent",fields:{type:"Ref:Parents",isFormula:false}},
-          {id:"Other",fields:{type:"Ref:Parents",isFormula:false}}]}
+          {id:"Other",fields:{type:"Ref:Parents",isFormula:false}},
+          {id:"Backup",fields:{type:"Ref:Parents",isFormula:false}}]}
       ]});
       const identity={documentId:doc,tableId:"Children",columnId:"Parent"};
       const inspect=()=>callTool(bridgeBaseUrl,"grist_inspect",{action:"reference_relation",...identity});
@@ -8274,6 +8275,9 @@ async function run(): Promise<void> {
         {status:string;reverseColumnId:string;changed:boolean;persistedRelationVerified:boolean};
       assert(pair.status==="paired"&&pair.changed&&pair.persistedRelationVerified,"native_relation_create_wrong");
       const reverse=pair.reverseColumnId;
+      const backupPair=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...request,columnId:"Backup"}),"native_backup_relation_created");
+      assert(backupPair.status==="paired"&&backupPair.persistedRelationVerified===true&&backupPair.reverseColumnId!==reverse,
+        "native_backup_relation_wrong");
       const incomingPeer=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
         action:"column_dependencies",...identity
       }),"native_incoming_reciprocal") as {reciprocalReference:{references:unknown[];incomplete:boolean}};
@@ -8281,7 +8285,7 @@ async function run(): Promise<void> {
         [{tableId:"Parents",columnId:reverse}]),"native_incoming_reciprocal_wrong");
       const add=(tableId:string,fields:Record<string,unknown>)=>callTool(bridgeBaseUrl,"grist_add_records",{documentId:doc,tableId,records:[{fields}]});
       await add("Parents",{Name:"First"});await add("Parents",{Name:"Second"});
-      await add("Children",{Name:"Child",Parent:1});
+      await add("Children",{Name:"Child",Parent:1,Backup:2});
       const path="/api/docs/"+encodeURIComponent(doc)+"/tables/";
       const rows=async(tableId:string)=>(await gristApi(gristBaseUrl,apiKey,path+tableId+"/records?cellFormat=typed") as MetaRecords).records;
       assert(isDeepStrictEqual((await rows("Parents")).find(row=>row.id===1)?.fields[reverse],["r","Children",[1]])&&
@@ -8299,6 +8303,26 @@ async function run(): Promise<void> {
           {sourceRecordId:1,targetRecordId:2,forward:"not_member",reverse:"not_member"},
           {sourceRecordId:999,targetRecordId:1,forward:"not_returned",reverse:"not_member"}
         ]),"native_relation_initial_qualification_wrong");
+      const selectedPairs=[{sourceRecordId:1,targetRecordId:1},{sourceRecordId:1,targetRecordId:2},{sourceRecordId:999,targetRecordId:1}];
+      const relationColumns=["Backup","Other","Parent"];
+      const individualRelations=[];
+      for(const columnId of relationColumns){
+        const {documentId:_doc,tableId:_table,...observation}=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+          action:"reference_relation",...identity,columnId,pairs:selectedPairs
+        }),"native_relation_set_control");
+        individualRelations.push(observation);
+      }
+      const groupedRelation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
+        action:"reference_relation_set",documentId:doc,tableId:"Children",targetTableId:"Parents",
+        columnIds:relationColumns,pairs:selectedPairs
+      }),"native_relation_set");
+      assert(isDeepStrictEqual(groupedRelation,{documentId:doc,tableId:"Children",targetTableId:"Parents",observations:individualRelations}),
+        "native_relation_set_differs_from_controls");
+      assert(isDeepStrictEqual((individualRelations[0]!.qualification as {pairs:unknown[]}).pairs,[
+        {sourceRecordId:1,targetRecordId:1,forward:"not_member",reverse:"not_member"},
+        {sourceRecordId:1,targetRecordId:2,forward:"member",reverse:"member"},
+        {sourceRecordId:999,targetRecordId:1,forward:"not_returned",reverse:"not_member"}
+      ]),"native_backup_relation_membership_wrong");
       // A single-valued Ref prevents contradictory reciprocal assignments.
       const move={action:"update",documentId:doc,tableId:"Parents",records:[{id:2,fields:{[reverse]:["L",1]}}]};
       await callToolExpectError(bridgeBaseUrl,"grist_change_records",move);
