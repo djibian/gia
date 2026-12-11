@@ -636,6 +636,20 @@ actions. An invalid patch refuses the whole plan before any write.
 No intermediate persisted format-only state, raw options, rendering,
 reservation or atomic CAS claim. Existing single-domain actions unchanged.
 
+Optional `expected` on `patch_format_options` and `patch_appearance_options`
+uses the corresponding closed update schema and exactly the same requested
+keys as `update`. On `patch_presentation_options`, `expected:{format,appearance}`
+supplies both complete corresponding patches. Each selected domain must
+as a whole already match expected or desired native persisted options.
+Different domains may independently be expected or desired; within a
+domain, a conflicting mixture is refused. Both patches must be valid
+against the observed native type and untargeted options. The same planner
+checks exact persisted values, implicit date/time flags and deletion
+(`null` where supported means absence, not a stored null or inferred default).
+No absent date/time pattern assertion is introduced. Conflicts refuse
+before dispatch, including preview. No extra native reads, historical
+identity or atomic CAS guarantee; omission preserves legacy behavior.
+
 `grist_change_structure(action="remove_choice_option")` with
 `{documentId,tableId,columnId,label,confirmRemoveChoice:true}` retires one
 configured label from an ordinary Choice/ChoiceList column. It edits
