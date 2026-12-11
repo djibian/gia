@@ -114,6 +114,16 @@ const formOptionsUpdateSchema=z.object({
   question:z.string().trim().min(1).max(300).nullable().optional(),
   required:z.boolean().optional(),acceptFromUrl:z.boolean().optional()
 }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"At least one Form option is required.").meta({id:"GiaFormOptionsUpdate"});
+const choiceOrderSchema=z.array(z.string().min(1).max(120)
+              .refine(value => value.trim() === value &&
+                !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
+              .min(2).max(64)
+              .refine(values => new Set(values).size === values.length,
+                "Reordering requires distinct choice labels.").meta({id:"GiaChoiceOrder"});
+const choiceColorsSchema=z.object({
+              fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
+              textColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional()
+            }).strict().refine(value => Object.keys(value).length > 0, "At least one color required.").meta({id:"GiaChoiceColors"});
 const styleFormula=z.string().min(1).max(4096);
 const stylePatchSchema=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("append"),conditionFormula:styleFormula,style:nativeStylePatchAttributes}).strict(),
@@ -803,9 +813,10 @@ function actionInputSchema(schema: z.ZodType, action: string | null) {
 }
 
 /** Preserve legacy common choice call arity while forwarding explicit preview. */
-function choicePresentationArgs(input:{widgetId?:number|undefined;preview?:true|undefined}):
-  [widgetId?:number|undefined,options?:{preview:boolean}] {
-  return input.preview===true?[input.widgetId,{preview:true}]:
+function choicePresentationArgs<T>(input:{widgetId?:number|undefined;preview?:true|undefined;expected?:T|undefined}):
+  [widgetId?:number|undefined,options?:{preview?:boolean;expected?:T|undefined}] {
+  return input.preview===true||input.expected!==undefined?[input.widgetId,{
+    ...(input.preview===true?{preview:true}:{}),...(input.expected!==undefined?{expected:input.expected}:{})}]:
     input.widgetId===undefined?[]:[input.widgetId];
 }
 
@@ -1636,12 +1647,7 @@ export function registerLeanTools(
             columnId: columnIdSchema,
             widgetId: positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
-            orderedLabels: z.array(z.string().min(1).max(120)
-              .refine(value => value.trim() === value &&
-                !/[\u0000-\u001f\u007f]/.test(value), "Plain bounded labels only."))
-              .min(2).max(64)
-              .refine(values => new Set(values).size === values.length,
-                "Reordering requires distinct choice labels.")
+            orderedLabels:choiceOrderSchema,expected:choiceOrderSchema.optional()
           }).strict(),
         z
           .object({
@@ -1652,11 +1658,9 @@ export function registerLeanTools(
             widgetId: positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
             label: z.string().min(1).max(120),
-            colors: z.object({
-              fillColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional(),
-              textColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional()
-            }).strict().refine(value => Object.keys(value).length > 0, "At least one color required.")
-          }).strict(),
+            colors:choiceColorsSchema,expected:choiceColorsSchema.optional()
+          }).strict().refine(input=>input.expected===undefined||samePresentationPatchKeys(input.colors,input.expected),
+            "Expected choice colors must select the same fields."),
         z
           .object({
             action: z.literal("update_dropdown_condition"),

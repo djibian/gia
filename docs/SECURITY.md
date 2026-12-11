@@ -488,6 +488,10 @@ Local choice edits additionally require fresh native Owner proof, verified
 section-field identity and existing separate settings. Removing a configured
 label neither migrates data nor changes saved filters, ACLs or native value
 validation. Unbounded native RenameChoices is not exposed.
+Optional expected choice order and color guards require public selectors
+and reuse existing native plans, grants and applicable local Owner check.
+Exact expected-or-desired comparison refuses conflict without observed color
+or label disclosure, default inference, extra authority or CAS.
 Scalar format and base appearance inspection and edits require fresh native Owner proof with the
 appropriate read or schema-write grant, verified public target identities and
 existing separate settings for local edits. Only closed format fields are

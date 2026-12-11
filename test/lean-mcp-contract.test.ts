@@ -1997,3 +1997,20 @@ test("dropdown expectation is optional, closed and distinguishes explicit null f
     {...input,expected:null,columnId:"gristHelper_Private"},{...input,expected:null,preview:false}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("guarded choice wire shares closed order and color inputs",async()=>{
+  const calls:unknown[][]=[];
+  const captureCall=async(...args:unknown[])=>{calls.push(args);return {};};
+  const tool=capture({reorderChoiceOptions:captureCall,setChoiceColors:captureCall}).find(entry=>entry.name==="grist_change_structure")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const base={documentId:"doc",tableId:"Items",columnId:"Status"};
+  const order={...base,action:"reorder_choice_options",orderedLabels:["B","A"],expected:["A","B"]};
+  const color={...base,action:"set_choice_colors",label:"A",colors:{fillColor:"#FFFFFF"},expected:{fillColor:"#000000"}};
+  await tool.callback(schema.parse({...order,preview:true}));
+  await tool.callback(schema.parse({...color,widgetId:7}));
+  assert.deepEqual(calls,[["doc","Items","Status",order.orderedLabels,undefined,{preview:true,expected:order.expected}],
+    ["doc","Items","Status","A",color.colors,7,{expected:color.expected}]]);
+  for(const invalid of [{...order,expected:["A"]},{...order,expected:["A","A"]},{...order,expected:null},
+    {...color,expected:{fillColor:null}},{...color,expected:{textColor:"#000000"}},{...color,expected:{fillColor:"#000000",raw:true}}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

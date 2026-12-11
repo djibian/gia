@@ -528,3 +528,46 @@ test("format expectation compares the native implicit date-format flag",async()=
     assert.equal(h.current().writes,0);
   }
 });
+
+test("guarded choice order and colors reconcile only exact expected or desired state",async()=>{
+  for(const local of [false,true]){
+    const initial={choices:["validé","en attente","refusé"],choiceOptions:{"validé":{fillColor:"#12AB34"}},custom:{keep:true},formRequired:true};
+    const h=harness({choices:initial.choices,...(local?{fieldOptions:JSON.stringify(initial)}:{})});
+    const widgetId=local?7:undefined;
+    const before=h.current().options;
+    const order=["refusé","validé","en attente"];
+    const expected=initial.choices;
+    for(const preview of [true,false]){
+      await assert.rejects(h.service.reorderChoiceOptions("doc","Stages","Status",order,widgetId,
+        {expected:["validé","refusé","en attente"],preview}),/differs from expected and desired/);
+      await assert.rejects(h.service.setChoiceColors("doc","Stages","Status","validé",{fillColor:"#FFFFFF"},widgetId,
+        {expected:{fillColor:"#000000"},preview}),/differs from expected and desired/);
+    }
+    assert.equal(h.current().writes,0);
+    assert.deepEqual(h.current().options,before);
+    if(local)assert.deepEqual(JSON.parse(String(h.fieldOptions())),initial);
+    const runOrder=(preview=false)=>h.service.reorderChoiceOptions("doc","Stages","Status",order,widgetId,{expected,preview});
+    assert.equal((await runOrder(true) as {pendingChange:boolean}).pendingChange,true);
+    assert.equal((await runOrder() as {changed:boolean}).changed,true);
+    assert.equal((await runOrder(true) as {pendingChange:boolean}).pendingChange,false);
+    assert.equal((await runOrder() as {changed:boolean}).changed,false);
+    await assert.rejects(h.service.reorderChoiceOptions("doc","Stages","Status",order,widgetId,{expected:["validé","unknown","refusé"]}),/complete unique existing label set/);
+    const runColor=(preview=false)=>h.service.setChoiceColors("doc","Stages","Status","validé",{fillColor:"#FFFFFF"},widgetId,{expected:{fillColor:"#12AB34"},preview});
+    assert.equal((await runColor(true) as {pendingChange:boolean}).pendingChange,true);
+    assert.equal((await runColor() as {changed:boolean}).changed,true);
+    assert.equal((await runColor() as {changed:boolean}).changed,false);
+    await assert.rejects(h.service.setChoiceColors("doc","Stages","Status","validé",{fillColor:"#FFFFFF"},widgetId,{expected:{textColor:"#FFFFFF"}}),/exactly match/);
+    await assert.rejects(h.service.setChoiceColors("doc","Stages","Status","validé",{fillColor:"#FFFFFF"},widgetId,{expected:{fillColor:"bad"}}),/explicit/);
+    await assert.rejects(h.service.setChoiceColors("doc","Stages","Status","validé",{textColor:"#FFFFFF"},widgetId,{expected:{textColor:"#000000"}}),/differs from expected and desired/);
+    assert.deepEqual(local?JSON.parse(String(h.fieldOptions())):h.current().options,
+      {...initial,choices:order,choiceOptions:{"validé":{fillColor:"#FFFFFF"}}});
+    if(local)assert.deepEqual(h.current().options,before);
+    assert.equal(h.current().writes,2);
+  }
+  const denied=harness({denied:true});
+  await assert.rejects(denied.service.setChoiceColors("doc","Stages","Status","validé",{fillColor:"#FFFFFF"},undefined,{expected:{fillColor:"#12AB34"}}),/DENIED/);
+  assert.equal(denied.current().reads,0);
+  const h=harness();
+  await assert.rejects(h.service.setChoiceColors("doc","Stages","gristHelper_Private","validé",{fillColor:"#FFFFFF"},undefined,{expected:{fillColor:"#12AB34"}}),/public/);
+  assert.equal(h.current().reads,0);
+});
