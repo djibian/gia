@@ -1884,3 +1884,22 @@ test("Form layout preview is literal and preserves legacy dispatch",async()=>{
   assert.equal(schema.safeParse({...input,preview:false}).success,false);
   assert.equal(schema.safeParse({...input,layout:{...layout,raw:true}}).success,false);
 });
+
+test("schema update preview wire uses literal true and preserves legacy calls",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({
+    updateTables:async(...args:unknown[])=>{calls.push(args);return {};},
+    updateColumns:async(...args:unknown[])=>{calls.push(args);return {};}
+  }).find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const tables=[{id:"Items",fields:{tableId:"New name"}}],columns=[{id:"Customer",fields:{visibleColumnId:"Name"}}];
+  const requests=[{action:"update_tables",documentId:"doc",tables},
+    {action:"update_columns",documentId:"doc",tableId:"Items",columns}];
+  for(const request of requests){
+    await registration.callback(schema.parse(request));
+    await registration.callback(schema.parse({...request,preview:true}));
+    for(const preview of [false,"true",1])assert.equal(schema.safeParse({...request,preview}).success,false);
+  }
+  assert.deepEqual(calls,[["doc",tables],["doc",tables,{preview:true}],
+    ["doc","Items",columns],["doc","Items",columns,{preview:true}]]);
+});
