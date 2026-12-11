@@ -562,6 +562,10 @@ is required before mutation, and the native post-state must preserve all
 untargeted widget options. Input questions exclude URLs and link-like text.
 An uncertain post-state is not a no-effect guarantee; native publication and
 access privileges remain unchanged.
+Expected patches on common and existing Form field options retain the
+same schema-write grant, public selectors and initial native owner state.
+Exact selected expected-or-desired comparison refuses conflict without
+disclosing observed options, inferring inherited defaults or claiming CAS.
 Common column and existing Form field option previews require the existing
 schema-write grant, public stable targets and the same bounded initial
 identity/options plan as execution. They return only public target IDs and
