@@ -1276,7 +1276,7 @@ export class AuthorizedGristService {
   async renamePage(
     documentIdOrUrl: string,
     pageId: number,
-    name: string
+    name: string, options:{preview?:boolean}={}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1) {
       throw new Error("Grist page ID must be a positive integer.");
@@ -1291,6 +1291,7 @@ export class AuthorizedGristService {
         throw new Error(`Grist page ${pageId} does not exist in document "${id}".`);
       }
 
+      if(options.preview===true)return {documentId:id,pageId,preview:true,pendingNativeDispatch:true};
       await this.uiActions.renamePage(id, pageId, pageName);
       try {
         const after = await this.loadDocumentUi(id);
@@ -1346,16 +1347,17 @@ export class AuthorizedGristService {
 
   /** Create one native page-parent relation without moving or deleting pages. */
   async nestPage(
-    documentIdOrUrl: string, pageId: number, parentPageId: number
+    documentIdOrUrl: string, pageId: number, parentPageId: number, options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("nest_page", documentIdOrUrl, 1, async id => {
       const before = await this.loadPageOrderSnapshot(id);
       const plan = resolvePageNestingUpdate(before, pageId, parentPageId);
       const result = {documentId:id,pageId,parentPageId};
-      if (!plan.changed) return {...result,changed:false,nativeHierarchyVerified:true};
-      if (!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
+      if (plan.changed&&!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
         throw new Error("Native page hierarchy changed before nesting; reconcile first.");
       }
+      if(options.preview===true)return {...result,preview:true,pendingChange:plan.changed};
+      if (!plan.changed) return {...result,changed:false,nativeHierarchyVerified:true};
       await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
       try {
         const after = await this.loadPageOrderSnapshot(id);
@@ -1372,15 +1374,16 @@ export class AuthorizedGristService {
   }
 
   /** Promote a verified last nested leaf to its parent's level without reordering. */
-  async unnestPage(documentIdOrUrl: string, pageId: number): Promise<unknown> {
+  async unnestPage(documentIdOrUrl: string, pageId: number, options:{preview?:boolean}={}): Promise<unknown> {
     return this.execute("unnest_page", documentIdOrUrl, 1, async id => {
       const before = await this.loadPageOrderSnapshot(id);
       const plan = resolvePageUnnestUpdate(before, pageId);
       const result = {documentId:id,pageId};
-      if (!plan.changed) return {...result,changed:false,nativeHierarchyVerified:true};
-      if (!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
+      if (plan.changed&&!isDeepStrictEqual(await this.loadPageOrderSnapshot(id), before)) {
         throw new Error("Native page hierarchy changed before unnesting; reconcile first.");
       }
+      if(options.preview===true)return {...result,preview:true,pendingChange:plan.changed};
+      if (!plan.changed) return {...result,changed:false,nativeHierarchyVerified:true};
       await this.uiActions.updatePageIndentation(id, plan.pageRecordId, plan.indentation);
       try {
         const after = await this.loadPageOrderSnapshot(id);
@@ -1398,11 +1401,12 @@ export class AuthorizedGristService {
 
   async reorderPages(
     documentIdOrUrl: string,
-    pageIds: readonly number[]
+    pageIds: readonly number[], options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("reorder_pages", documentIdOrUrl, pageIds.length, async (id) => {
       const before = await this.loadPageOrderSnapshot(id);
       const resolved = resolvePageOrderUpdate(before, pageIds);
+      if(options.preview===true)return {documentId:id,pageIds:[...pageIds],preview:true,pendingChange:resolved.updates.length!==0};
       if (resolved.updates.length === 0) return { documentId: id, pageIds: [...before.visiblePageIds] };
       await this.uiActions.reorderPages(id, resolved.updates);
 
@@ -1476,7 +1480,7 @@ export class AuthorizedGristService {
   async updatePageLayout(
     documentIdOrUrl: string,
     pageId: number,
-    layout: PageLayoutUpdateInput
+    layout: PageLayoutUpdateInput, options:{preview?:boolean}={}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1) {
       throw new Error("Grist page ID must be a positive integer.");
@@ -1508,7 +1512,9 @@ export class AuthorizedGristService {
           widgetIds: current.widgets.map(widget => widget.id)
         }
       });
-      if (sameJsonValue(page.layoutNormalized, resolved.expectedLayout)) {
+      const changed=!sameJsonValue(page.layoutNormalized,resolved.expectedLayout);
+      if(options.preview===true)return {documentId:id,pageId,preview:true,pendingChange:changed};
+      if (!changed) {
         return result(page, false);
       }
       await this.uiActions.updatePageLayout(id, pageId, resolved.layoutSpecJson);

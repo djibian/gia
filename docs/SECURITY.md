@@ -123,7 +123,12 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    previews retain the same schema-write grant, public target boundary,
    initial identity and reference-display plan freshness checks. Only public
    selected IDs and pending dispatch are disclosed, not private refs, option
-   values, native acceptance or resulting state. The seven common/local differential
+   values, native acceptance or resulting state. Page rename, reorder,
+   nesting, unnesting and layout previews retain the existing schema-write
+   grant, complete metadata checks, hierarchy/layout planners and applicable
+   freshness checks. Only public page selectors and pending change or
+   dispatch are returned, never private positions, names or layout metadata.
+   No native write, acceptance, reservation or rendering. The seven common/local differential
    presentation previews retain the existing schema-write grant, public
    column selectors, applicable Owner proof, existing local ownership,
    exact option planning and freshness check when a change is pending.

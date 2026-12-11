@@ -14,6 +14,7 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
   try {
     const preload = join(directory, "public-metadata.mjs");
     writeFileSync(preload, `
+      import { readFileSync } from 'node:fs';
       globalThis.fetch = async (input) => {
         const url = input instanceof Request ? input.url : String(input);
         let body;
@@ -49,7 +50,7 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
             } }
           } };
           if (message.method === 'tools/list') body = { ...envelope, result: {
-            ...cache, tools: JSON.parse(process.env.TEST_TOOLS),
+            ...cache, tools: JSON.parse(readFileSync(process.env.TEST_TOOLS_PATH, 'utf8')),
             cacheScope: process.env.TEST_MISSING_LIST_CACHE ? undefined : 'private',
             nextCursor: process.env.TEST_PAGINATED_LIST || undefined,
             resultType: process.env.TEST_INCOMPLETE_LIST ? 'input_required' : 'complete'
@@ -71,12 +72,23 @@ test("readiness CLI distinguishes public metadata and qualifies the authenticate
         return new Response(JSON.stringify(body), {status:200, headers:{'content-type':wrongMediaType ? 'application/jsonp' : 'application/json'}});
       };
     `);
-    const run = (extra: Record<string, string> = {}) => spawnSync(process.execPath,
-      ["--import", preload, "--import", "tsx", "tools/chatgpt-oauth-readiness-probe.ts"], {
-        env: { PATH: process.env.PATH, MCP_RESOURCE_URI: "https://bridge.example.org/mcp",
-          TEST_SERVERS: JSON.stringify(["https://auth.example.org/oidc"]),
-          TEST_SCOPES: JSON.stringify(["doc:read", "doc:write", "doc.schema:write"]), ...extra }, encoding: "utf8"
-      });
+    const run = (extra: Record<string, string> = {}) => {
+      // A deliberately duplicated tool can make the synthetic catalog exceed
+      // execve's per-environment-string limit. Pass the fixture by file instead.
+      const { TEST_TOOLS, ...env } = extra;
+      const catalogPath = join(directory, "tools.json");
+      if (TEST_TOOLS !== undefined) writeFileSync(catalogPath, TEST_TOOLS);
+      const result = spawnSync(process.execPath,
+        ["--import", preload, "--import", "tsx", "tools/chatgpt-oauth-readiness-probe.ts"], {
+          env: { PATH: process.env.PATH, MCP_RESOURCE_URI: "https://bridge.example.org/mcp",
+            TEST_SERVERS: JSON.stringify(["https://auth.example.org/oidc"]),
+            TEST_SCOPES: JSON.stringify(["doc:read", "doc:write", "doc.schema:write"]), ...env,
+            ...(TEST_TOOLS !== undefined ? {TEST_TOOLS_PATH: catalogPath} : {}) }, encoding: "utf8"
+        });
+      assert.equal(result.error, undefined, "Readiness subprocess failed to launch: " + (result.error as NodeJS.ErrnoException | undefined)?.code);
+      assert.equal(result.signal, null, "Readiness subprocess terminated by a signal");
+      return result;
+    };
     const valid = run();
     assert.equal(valid.status, 0, valid.stdout + valid.stderr);
     assert.match(valid.stdout, /Public OAuth metadata and challenge: PASS/);

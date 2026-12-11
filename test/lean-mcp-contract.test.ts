@@ -1919,3 +1919,25 @@ test("relation set wire is closed, bounded and dispatches explicit endpoint and 
     {...input,pairs:[]},{...input,pairs:[input.pairs[0],input.pairs[0]]},{...input,hidden:true}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("page transformation previews accept only literal true and preserve legacy dispatch",async()=>{
+  const calls:unknown[][]=[];
+  const record=async(...args:unknown[])=>{calls.push(args);return {};};
+  const registration=capture({renamePage:record,reorderPages:record,nestPage:record,unnestPage:record,updatePageLayout:record}).find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const layout={root:{kind:"widget",widgetId:11}};
+  const cases=[
+    [{action:"rename_page",pageId:7,name:"New"},["doc",7,"New"]],
+    [{action:"reorder_pages",pageIds:[7,8]},["doc",[7,8]]],
+    [{action:"nest_page",pageId:8,parentPageId:7},["doc",8,7]],
+    [{action:"unnest_page",pageId:8},["doc",8]],
+    [{action:"update_layout",pageId:7,layout},["doc",7,layout]]
+  ] as const;
+  for(const [request,args] of cases){
+    const input={documentId:"doc",...request};
+    await registration.callback(schema.parse(input));
+    await registration.callback(schema.parse({...input,preview:true}));
+    for(const preview of [false,"true",1])assert.equal(schema.safeParse({...input,preview}).success,false);
+    assert.deepEqual(calls.splice(0),[args,[...args,{preview:true}]]);
+  }
+});

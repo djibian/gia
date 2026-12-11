@@ -58,8 +58,12 @@ function sectionRecord(id: number) {
 function harness(options: {
   applyWrite?: boolean;
   initialLayoutSpec?: string;
+  denyGrant?:boolean;
 } = {}) {
   const applyWrite = options.applyWrite ?? true;
+  let pageName="Dashboard";
+  const renameWrites:unknown[]=[];
+  let reads=0;
   let layoutSpec = options.initialLayoutSpec ?? JSON.stringify({
     children: [{ leaf: 11 }, { leaf: 12 }]
   });
@@ -78,6 +82,7 @@ function harness(options: {
       tables: [{ id: "People", fields: { tableRef: 2 } }]
     }),
     queryRecords: async (_documentId: string, tableId: string) => {
+      reads++;
       if (tableId === "_grist_Pages") {
         return {
           records: [
@@ -93,7 +98,7 @@ function harness(options: {
           records: [
             {
               id: 7,
-              fields: { name: "Dashboard", type: "raw_data", layoutSpec }
+              fields: { name: pageName, type: "raw_data", layoutSpec }
             }
           ]
         };
@@ -106,6 +111,7 @@ function harness(options: {
   } as unknown as GristService;
 
   const uiActions = {
+    renamePage:async(_id:string,pageId:number,name:string)=>{renameWrites.push({pageId,name});pageName=name;},
     updatePageLayout: async (
       documentId: string,
       pageId: number,
@@ -119,12 +125,12 @@ function harness(options: {
   return {
     service: new AuthorizedGristService(
       inner,
-      authorization,
+      options.denyGrant?{assertDocumentAllowed:async()=>{throw Error("DENIED");}} as unknown as AuthorizationService:authorization,
       audit,
       principal,
       uiActions
     ),
-    writes
+    writes,renameWrites,reads:()=>reads
   };
 }
 
@@ -221,4 +227,26 @@ test("page layout update refuses incomplete current layout before writing", asyn
     /incomplete or unsupported current layout metadata/i
   );
   assert.deepEqual(writes, []);
+});
+
+test("page layout and rename previews preserve native metadata and dispatch distinction",async()=>{
+  const p={preview:true};
+  const h=harness();
+  const layout={root:{kind:"widget" as const,widgetId:11,size:75},collapsedWidgetIds:[12]};
+  assert.deepEqual(await h.service.updatePageLayout("doc-1",7,layout,p),{documentId:"doc-1",pageId:7,preview:true,pendingChange:true});
+  for(const name of ["Dashboard","New name"])assert.deepEqual(await h.service.renamePage("doc-1",7,name,p),{documentId:"doc-1",pageId:7,preview:true,pendingNativeDispatch:true});
+  await assert.rejects(h.service.renamePage("doc-1",99,"New",p),/does not exist/);
+  await assert.rejects(h.service.renamePage("doc-1",7," ",p),/empty/);
+  await assert.rejects(h.service.updatePageLayout("doc-1",7,{root:{kind:"widget",widgetId:999}},p));
+  assert.deepEqual(h.writes,[]);assert.deepEqual(h.renameWrites,[]);
+  await h.service.updatePageLayout("doc-1",7,layout);
+  assert.deepEqual(await h.service.updatePageLayout("doc-1",7,layout,p),{documentId:"doc-1",pageId:7,preview:true,pendingChange:false});
+  assert.equal(h.writes.length,1);
+  const opaque=harness({initialLayoutSpec:JSON.stringify({children:[{leaf:11},{leaf:999}]})});
+  await assert.rejects(opaque.service.updatePageLayout("doc-1",7,layout,p),/incomplete/);
+  assert.deepEqual(opaque.writes,[]);
+  const denied=harness({denyGrant:true});
+  await assert.rejects(denied.service.renamePage("doc-1",7,"New",p),/DENIED/);
+  await assert.rejects(denied.service.updatePageLayout("doc-1",7,layout,p),/DENIED/);
+  assert.equal(denied.reads(),0);
 });

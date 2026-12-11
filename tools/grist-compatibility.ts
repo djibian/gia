@@ -3398,7 +3398,14 @@ async function run(): Promise<void> {
     const navigation = resultJson(await callTool(bridgeBaseUrl, "grist_inspect", { action: "pages", documentId }), "navigation");
     assert(Array.isArray(navigation.navigationPageIds), "navigation_ids_missing");
     const requestedOrder = [...navigation.navigationPageIds].reverse();
-    const reordered = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", { action: "reorder_pages", documentId, pageIds: requestedOrder }), "native_page_reorder");
+    const readNavigationPreviewMetadata=()=>gristApi(gristBaseUrl,apiKey,`/api/docs/${encodeURIComponent(documentId)}/tables/_grist_Pages/records?hidden=true`);
+    const reorderPreviewBefore=await readNavigationPreviewMetadata();
+    const reorderIntent={action:"reorder_pages",documentId,pageIds:requestedOrder};
+    const reorderPlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...reorderIntent,preview:true}),"native_reorder_preview");
+    assert(isDeepStrictEqual(reorderPlanPreview,{documentId,pageIds:requestedOrder,preview:true,pendingChange:!isDeepStrictEqual(navigation.navigationPageIds,requestedOrder)})&&
+      isDeepStrictEqual(await readNavigationPreviewMetadata(),reorderPreviewBefore),"native_reorder_preview_changed_state");
+    const reordered = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", reorderIntent), "native_page_reorder");
+    assert(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...reorderIntent,preview:true}),"native_reorder_replay_preview").pendingChange===false,"native_reorder_replay_preview_wrong");
     assert(JSON.stringify(reordered.pageIds) === JSON.stringify(requestedOrder), "native_page_order_not_verified");
 
     // Construct a real parent/child navigation relation from two freshly
@@ -3466,6 +3473,9 @@ async function run(): Promise<void> {
     await callToolExpectError(bridgeBaseUrl, "grist_change_ui", {
       action: "nest_page", documentId, pageId:nativeChildPageId, parentPageId:nativeChildPageId
     });
+    const nestingIntent={action:"nest_page",documentId,pageId:nativeChildPageId,parentPageId:nativeParentPageId};
+    const nestingPlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...nestingIntent,preview:true}),"native_nesting_preview");
+    assert(isDeepStrictEqual(nestingPlanPreview,{documentId,pageId:nativeChildPageId,parentPageId:nativeParentPageId,preview:true,pendingChange:true})&&isDeepStrictEqual(await readNavigationPreviewMetadata(),beforeNestingPages),"native_nesting_preview_changed_state");
     const nestedResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "nest_page", documentId, pageId:nativeChildPageId, parentPageId:nativeParentPageId
     }), "native_page_nest") as {changed:boolean;nativeHierarchyVerified:boolean};
@@ -3489,6 +3499,9 @@ async function run(): Promise<void> {
     await callToolExpectError(bridgeBaseUrl, "grist_change_ui", {
       action: "unnest_page", documentId, pageId:987654321
     });
+    const unnestingIntent={action:"unnest_page",documentId,pageId:nativeChildPageId};
+    const unnestingPlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...unnestingIntent,preview:true}),"native_unnesting_preview");
+    assert(isDeepStrictEqual(unnestingPlanPreview,{documentId,pageId:nativeChildPageId,preview:true,pendingChange:true})&&isDeepStrictEqual(await readNavigationPreviewMetadata(),afterNestingPages),"native_unnesting_preview_changed_state");
     const unnestResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_ui", {
       action: "unnest_page", documentId, pageId:nativeChildPageId
     }), "native_page_unnest") as {changed:boolean;nativeHierarchyVerified:boolean};
@@ -3502,6 +3515,11 @@ async function run(): Promise<void> {
       action: "unnest_page", documentId, pageId:nativeChildPageId
     }), "native_page_unnest_repeat") as {changed:boolean};
     assert(!repeatedUnnest.changed, "native_page_unnesting_repeated_write");
+    const renamePreviewBefore=await constructionUiRead();
+    const renamePlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
+      action:"rename_page",documentId,pageId:nativeChildPageId,name:"Preview only",preview:true
+    }),"native_rename_page_preview");
+    assert(isDeepStrictEqual(renamePlanPreview,{documentId,pageId:nativeChildPageId,preview:true,pendingNativeDispatch:true})&&isDeepStrictEqual(await constructionUiRead(),renamePreviewBefore),"native_rename_page_preview_changed_state");
 
 
     const accessRules = resultJson(
@@ -7688,12 +7706,16 @@ async function run(): Promise<void> {
       "native_widget_batch_missing_persisted_sections");
 
     const originalSections = batchSections.records.filter(row => row.fields.parentId === batchPageId);
-    await callTool(bridgeBaseUrl, "grist_change_ui", {
+    const pageLayoutIntent={
       action: "update_layout", documentId, pageId: batchPageId,
-      layout: { root: { kind: "group", children: originalSections.map(row => ({
-        kind: "widget", widgetId: row.id
-      })) } }
-    });
+      layout: { root: { kind: "group", children: originalSections.map(row => ({kind: "widget", widgetId: row.id})) } }
+    };
+    const layoutPreviewBefore=await constructionUiRead();
+    const pageLayoutPlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...pageLayoutIntent,preview:true}),"native_page_layout_preview");
+    assert(isDeepStrictEqual(pageLayoutPlanPreview,{documentId,pageId:batchPageId,preview:true,pendingChange:pageLayoutPlanPreview.pendingChange})&&typeof pageLayoutPlanPreview.pendingChange==="boolean"&&isDeepStrictEqual(await constructionUiRead(),layoutPreviewBefore),"native_page_layout_preview_changed_state");
+    const pageLayoutApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",pageLayoutIntent),"native_page_layout_applied");
+    assert(pageLayoutApplied.changed===pageLayoutPlanPreview.pendingChange,"native_page_layout_preview_not_equivalent");
+    assert(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...pageLayoutIntent,preview:true}),"native_page_layout_replay_preview").pendingChange===false,"native_page_layout_replay_preview_wrong");
     const readBatchPageLayout = async () => {
       const views = await gristApi(gristBaseUrl, apiKey,
         `${docPath}/tables/_grist_Views/records?hidden=true`) as MetaRecords;
