@@ -1903,3 +1903,19 @@ test("schema update preview wire uses literal true and preserves legacy calls",a
   assert.deepEqual(calls,[["doc",tables],["doc",tables,{preview:true}],
     ["doc","Items",columns],["doc","Items",columns,{preview:true}]]);
 });
+
+test("relation set wire is closed, bounded and dispatches explicit endpoint and ordered pairs",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({inspectReferenceRelationSet:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_inspect")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"reference_relation_set",documentId:"doc",tableId:"Children",targetTableId:"Parents",
+    columnIds:["Parent","Backup"],pairs:[{sourceRecordId:1,targetRecordId:2}]};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc","Children","Parents",input.columnIds,input.pairs]]);
+  for(const invalid of [{...input,targetTableId:"Children"},{...input,targetTableId:"_grist_Tables"},
+    {...input,columnIds:["Parent"]},{...input,columnIds:["Parent","Parent"]},
+    {...input,columnIds:["Parent","gristHelper_Private"]},{...input,columnIds:Array(9).fill("Parent")},
+    {...input,pairs:[]},{...input,pairs:[input.pairs[0],input.pairs[0]]},{...input,hidden:true}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

@@ -640,6 +640,13 @@ reverseCol metadata edits; Grist owns subsequent reciprocal propagation and
 permission enforcement. Exact readback is not atomic CAS. Private numeric
 metadata identities are never returned by the relation operation.
 
+Same-endpoint reciprocal column-set inspection retains the native Owner/read
+gate and explicit public endpoint/column selectors. A projected destination
+conflict refuses before row reads; only verified matching reciprocal
+columns receive the existing membership classifications from shared bounded
+typed endpoint reads and metadata recheck. No raw cells or private refs
+are disclosed; shared invalid evidence cannot qualify an eligible column.
+
 Optional reciprocal pair qualification retains native Owner and doc:read
 authority, bounds and deduplicates both current-credential typed REST
 queries, rejects unexpected or duplicate rows and checks native metadata

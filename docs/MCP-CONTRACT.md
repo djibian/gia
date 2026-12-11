@@ -2505,6 +2505,23 @@ produce unknown qualification (403 is reported separately); an unpaired or
 unsupported relation is not qualified. The two reads are not an atomic
 snapshot and do not establish a propagation event, global consistency or
 another user's effective access.
+
+`grist_inspect(action="reference_relation_set",documentId,tableId,targetTableId,columnIds,pairs?)`
+accepts 2–8 distinct public source column IDs and distinct explicit public
+source and destination table IDs. The same Owner/read authority and native
+relation projection apply. A projected destination conflicting with the
+requested destination refuses the whole request. Unbound, incomplete or
+unsupported columns retain their existing structural observations and are
+not qualified. Returns `{documentId,tableId,targetTableId,observations:[...]}`
+in request order. The optional same 1–8 distinct record pairs share one
+typed read per endpoint and one metadata recheck across all verified
+reciprocal columns; no eligible column means no row reads. Invalid shared
+rows, failed reads or metadata divergence invalidate the eligible
+qualifications together (403 remains distinct), not the independent
+structural observations or unsupported statuses. No raw cells, private
+refs, propagation event, global consistency or atomic snapshot claim.
+The single-column action retains its existing response shape.
+
 Populated creation remains unsupported: native reverse-column initialization
 may recalculate across all target rows, and bounded visible observations
 cannot establish a complete native migration or guarantee its effects.

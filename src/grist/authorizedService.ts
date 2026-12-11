@@ -550,30 +550,57 @@ export class AuthorizedGristService {
   }
 
   async inspectReferenceRelation(documentIdOrUrl:string,tableId:string,columnId:string,pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
+    const {documentId,observations}=await this.readReferenceRelationSet(documentIdOrUrl,tableId,[columnId],pairs);
+    return {documentId,tableId,...observations[0]!};
+  }
+
+  async inspectReferenceRelationSet(documentIdOrUrl:string,tableId:string,targetTableId:string,
+    columnIds:readonly string[],pairs?:readonly ReferenceRowPair[]):Promise<unknown>{
+    if(!Array.isArray(columnIds)||columnIds.length<2||columnIds.length>8||
+      !PUBLIC_FORMULA_COLUMN_ID.test(targetTableId)||tableId===targetTableId)
+      throw Error("Provide two to eight distinct public reference columns and distinct public endpoint tables.");
+    return {...await this.readReferenceRelationSet(documentIdOrUrl,tableId,columnIds,pairs,targetTableId),targetTableId};
+  }
+
+  private async readReferenceRelationSet(documentIdOrUrl:string,tableId:string,columnIds:readonly string[],
+    pairs?:readonly ReferenceRowPair[],expectedTargetTableId?:string){
     return this.execute("inspect_reference_relation",documentIdOrUrl,undefined,async id=>{
       assertPublicTableId(tableId);
-      if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||!PUBLIC_FORMULA_COLUMN_ID.test(columnId))throw Error("Public stable IDs required.");
+      if(!PUBLIC_FORMULA_COLUMN_ID.test(tableId)||Array.from(columnIds).some(columnId=>
+        typeof columnId!=="string"||!PUBLIC_FORMULA_COLUMN_ID.test(columnId))||
+        new Set(columnIds).size!==columnIds.length)throw Error("Distinct public stable IDs required.");
       await this.inner.assertDocumentOwner(id);
       const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
       const ids=pairs===undefined?undefined:referencePairRecordIds(pairs,limit);
       const read=()=>this.inner.listTables(id,{expandColumns:true});
-      const before=await read(),relation=readReferenceRelation(before,tableId,columnId);
-      const base={documentId:id,tableId,columnId,...relation};
+      const before=await read();
+      const relations=columnIds.map(columnId=>readReferenceRelation(before,tableId,columnId));
+      if(expectedTargetTableId!==undefined&&relations.some(relation=>
+        "targetTableId" in relation&&relation.targetTableId!==expectedTargetTableId))
+        throw Error("Reference relation has a conflicting destination table.");
+      const observations=relations.map((relation,index)=>({columnId:columnIds[index]!,...relation}));
+      const base={documentId:id,tableId,observations};
       if(!ids||pairs===undefined)return base;
       const context={channel:"native_rest_api",identity:"current_grist_credential",
         propagationEventQualified:false,atomicSnapshot:false};
-      if(relation.status!=="paired")return {...base,qualification:{...context,status:"unsupported"}};
+      const eligible=relations.find(relation=>relation.status==="paired");
       const readRows=(table:string,recordIds:number[])=>this.inner.queryRecords(id,table,{
         filter:{id:recordIds},limit:recordIds.length,hidden:false,cellFormat:"typed"
       });
-      const observed=await observeNativeResult(async()=>{
+      const observed=eligible?.status==="paired"?await observeNativeResult(async()=>{
         const [source,target]=await Promise.all([
-          readRows(tableId,ids.sourceIds),readRows(relation.targetTableId,ids.targetIds)
+          readRows(tableId,ids.sourceIds),readRows(eligible.targetTableId,ids.targetIds)
         ]);
-        const results=classifyReferencePairs(source,target,tableId,columnId,relation,pairs,limit);
-        return results?{pairs:results}:undefined;
-      },read,before);
-      return {...base,qualification:{...context,...observed}};
+        const pairsByColumn=relations.map((relation,index)=>relation.status==="paired"
+          ?classifyReferencePairs(source,target,tableId,columnIds[index]!,relation,pairs,limit):undefined);
+        if(relations.some((relation,index)=>relation.status==="paired"&&!pairsByColumn[index]))return undefined;
+        return {pairsByColumn};
+      },read,before):undefined;
+      return {...base,observations:observations.map((observation,index)=>({
+        ...observation,qualification:{...context,...(observation.status!=="paired"?{status:"unsupported"}:
+          observed?.status==="observed"?{status:"observed",pairs:observed.pairsByColumn[index]}:
+          {status:observed?.status??"unknown"})}
+      }))};
     });
   }
 
