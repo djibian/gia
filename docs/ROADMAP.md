@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Extend expected-or-desired reconciliation to complete native Choice/ChoiceList
+order and explicitly persisted selected choice colors on common columns or
+existing independent fields. Reuse existing closed planners and guarded
+comparison; require public selectors, preserve existing grants and freshness.
+No color absence inference or new color deletion semantics. Qualify stale
+permutations, color conflicts, preview and replay with native preservation;
+absorb at convergence.
 
 ## Deferred work
 
