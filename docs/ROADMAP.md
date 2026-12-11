@@ -4,10 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Extend expected-or-desired option guards to common and field-local Form
-option patches. Reuse the existing closed planner and exact selected-key
-comparison; qualify persisted owner state, not inherited defaults or access.
-Preserve legacy authorization and effect semantics; absorb on convergence.
+No selected unfinished work.
 
 ## Deferred work
 
