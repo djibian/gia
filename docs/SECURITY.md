@@ -531,7 +531,7 @@ Readback verifies the native page/section/share graph, never anonymous
 reachability or permission enforcement. Lost or unverified publication is uncertain; the
 caller must not blindly replay it.
 
-Form layout mutation accepts a finite, typed tree and server-side resolution of
+Form layout mutation and no-write preview accept the same finite, typed tree and server-side resolution of
 stable column identifiers to existing native section fields. A protected,
 unrecognized or partially readable existing layout refuses replacement rather
 than discarding unknown attributes; destination layout has no URL-bearing or
@@ -556,7 +556,9 @@ table has its own native policy. Native roles, sharing and credential
 administration remain in Grist and its deployment.
 
 A same-document Form link requires explicit confirmation and native Owner
-proof. Only the fixed Grist document-open and share-lookup messages are used.
+proof, including preview. Preview returns only public target and pending
+change after the existing link resolution and freshness checks; never a
+private path, share key, layout payload, publication or submission. Only the fixed Grist document-open and share-lookup messages are used.
 The socket is constrained to a server-advertised worker on the configured
 origin. The returned home share must match the exact native document and
 document-local link identity. Gia verifies the public Form without credentials

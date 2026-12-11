@@ -552,9 +552,11 @@ test("direct select-by rejects a cycle without verified ordinary-table metadata 
 test("Form linking refuses to overwrite a source layout changed during the native share lookup", async () => {
   let sourceLayout = "";
   let writeCalls = 0;
+  let drift=true,owner=true,allowed=true;
+  let ownerChecks=0,lookups=0;
   const inner = {
     maxReadRecords: 100,
-    assertDocumentOwner: async () => undefined,
+    assertDocumentOwner: async () => {ownerChecks++;if(!owner)throw Error("Owner required");},
     listTables: async () => ({
       tables: [{ id: "Responses", fields: { tableRef: 10 },
         columns: [{ id: "Name", fields: { colRef: 11, type: "Text", isFormula: false } }] }]
@@ -586,13 +588,14 @@ test("Form linking refuses to overwrite a source layout changed during the nativ
       }
     },
     resolvePublicFormPath: async () => {
-      sourceLayout = JSON.stringify({ type: "Layout", children: [],
+      lookups++;
+      if(drift)sourceLayout = JSON.stringify({ type: "Layout", children: [],
         successURL: "https://protected.example.invalid/" });
       return "/forms/realPublicKey/32";
     }
   } as unknown as GristService;
   const authorization = {
-    assertDocumentAllowed: async (_principal: Principal, id: string) => id
+    assertDocumentAllowed: async (_principal: Principal, id: string) => {if(!allowed)throw Error("DENIED");return id;}
   } as unknown as AuthorizationService;
   const audit = { nextRequestId: () => "form-link-test", record: () => undefined } as unknown as AuditLogger;
   const principal: Principal = {
@@ -601,15 +604,29 @@ test("Form linking refuses to overwrite a source layout changed during the nativ
   };
   const writes = { updateFormLayout: async () => { writeCalls += 1; } } as unknown as GristUiActionsAdapter;
   const service = new AuthorizedGristService(inner, authorization, audit, principal, writes);
-  await assert.rejects(() => service.updateFormLayout("doc-1", 7, 31, {
-    confirmPublicLink: true,
-    children: [
-      { type: "form_link", label: "Next", targetPageId: 8, targetWidgetId: 32 },
-      { type: "section", children: [{ type: "field", columnId: "Name" }] },
-      { type: "submit" }
-    ]
-  }), /Native Form or its share changed during link resolution/);
-  assert.equal(writeCalls, 0);
+  const layout={confirmPublicLink:true,children:[
+    {type:"form_link",label:"Next",targetPageId:8,targetWidgetId:32},
+    {type:"section",children:[{type:"field",columnId:"Name"}]},
+    {type:"submit"}
+  ]} as const;
+  const preview={preview:true};
+  for(const options of [{},preview]){
+    sourceLayout="";
+    await assert.rejects(()=>service.updateFormLayout("doc-1",7,31,layout,options),
+      /Native Form or its share changed during link resolution/);
+  }
+  drift=false;sourceLayout="";
+  const result=await service.updateFormLayout("doc-1",7,31,layout,preview);
+  assert.deepEqual(result,{documentId:"doc-1",pageId:7,widgetId:31,preview:true,pendingChange:true});
+  assert.equal(sourceLayout,"");assert.equal(lookups,3);
+  assert.equal(ownerChecks,3);
+  await assert.rejects(service.updateFormLayout("doc-1",7,31,{children:layout.children},preview),/confirmPublicLink/);
+  owner=false;
+  await assert.rejects(service.updateFormLayout("doc-1",7,31,layout,preview),/Owner required/);
+  allowed=false;const checks=ownerChecks;
+  await assert.rejects(service.updateFormLayout("doc-1",7,31,layout,preview),/DENIED/);
+  assert.equal(ownerChecks,checks);assert.equal(lookups,3);
+  assert.equal(writeCalls,0);
 });
 
 test("UI batch failures preserve only complete acknowledged new identities for recovery", async () => {

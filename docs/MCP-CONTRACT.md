@@ -1054,6 +1054,12 @@ retained. The action refuses opaque/malformed existing layout properties
 bindings. It does not add fields to native sections, create share links, publish,
 execute submissions or assert rendered behavior. To place a column not already
 present as a native section field, configure the widget fields separately first.
+Optional literal `preview:true` uses the same authorized native resolution,
+including explicit link confirmation, Owner, published share lookup and
+existing link freshness check when applicable, and identical layout comparison.
+Returns only `{documentId,pageId,widgetId,preview:true,pendingChange}`.
+No native layout write, publication, share key, URL, layout payload,
+submission, rendering, reservation or native write acceptance is exposed.
 
 A layout may contain one `{type:"form_link",label,targetPageId,targetWidgetId}`
 at the root or within a section. Optional `prefix` adds 1–160 characters of plain

@@ -1643,7 +1643,7 @@ export class AuthorizedGristService {
 
   async updateFormLayout(
     documentIdOrUrl: string, pageId: number, widgetId: number,
-    layout: FormLayoutInput
+    layout: FormLayoutInput, options:{preview?:boolean}={}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1 ||
         !Number.isInteger(widgetId) || widgetId < 1) {
@@ -1718,7 +1718,9 @@ export class AuthorizedGristService {
       }
       const resolved = resolveFormLayoutUpdate(widget, tables, fields, layout, paths, redirectUrl);
       const base = { documentId: id, pageId, widgetId };
-      if (sameJsonValue(widget.layoutSpec, resolved.layoutSpec)) {
+      const changed=!sameJsonValue(widget.layoutSpec,resolved.layoutSpec);
+      if(options.preview===true)return {...base,preview:true,pendingChange:changed};
+      if (!changed) {
         return { ...base, changed: false, persistedLayoutVerified: true,
           nativeFormSubmissionQualified: false };
       }

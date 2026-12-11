@@ -2281,7 +2281,8 @@ export function registerLeanTools(
             documentId: documentIdSchema,
             pageId: positiveIdSchema,
             widgetId: positiveIdSchema,
-            layout: formLayoutUpdateSchema
+            layout: formLayoutUpdateSchema,
+            preview:z.literal(true).optional()
           })
           .strict(),
         z
@@ -2401,7 +2402,8 @@ export function registerLeanTools(
             );
           case "update_form_layout":
             return textResult(await grist.updateFormLayout(
-              input.documentId, input.pageId, input.widgetId, input.layout
+              input.documentId, input.pageId, input.widgetId, input.layout,
+              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
             ));
           case "publish_form":
             return textResult(await grist.publishForm(
