@@ -3,6 +3,7 @@ import { compositeSeedKeySupported } from "../grist/recordEnsure.js";
 import { validCalculationExpectations, MAX_RECONCILIATION_REFERENCE_IDS, MAX_RECONCILIATION_LIST_LABELS, MAX_RECONCILIATION_LIST_LABEL_LENGTH, MIN_RECONCILIATION_SECONDS, MAX_RECONCILIATION_SECONDS, RECONCILIATION_TIMEZONE, MAX_RECONCILIATION_TIMEZONE_LENGTH } from "../grist/nativeCalculation.js";
 import { APPEARANCE_ALIGNMENTS } from "../grist/appearanceOptions.js";
 import { validStyleInspectionTargets } from "../grist/styleRules.js";
+import { samePresentationPatchKeys } from "../grist/presentationOptions.js";
 import { NUMBER_MODES, DATE_PATTERNS, TIME_PATTERNS } from "../grist/formatOptions.js";
 import { PUBLIC_FORMULA_COLUMN_ID, RECALC_MODES, isTriggerColumnType } from "../grist/columnFormulaReplacement.js";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -165,7 +166,7 @@ const accessRuleLinkKeyNameSchema = z
   .trim()
   .min(1)
   .max(MAX_ACCESS_RULE_LINK_KEY_NAME_LENGTH)
-  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "LinkKey names must be safe identifiers.");
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "LinkKey names must be safe identifiers.").meta({id:"GiaLinkKeyName"});
 const accessRuleTargetColumnIdsSchema = z.array(columnIdSchema)
   .min(1).max(MAX_ACCESS_RULE_COLUMNS)
   .refine(ids=>new Set(ids).size===ids.length,"Access-rule target column IDs must be unique.")
@@ -1583,21 +1584,26 @@ export function registerLeanTools(
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
-            update:appearanceUpdateSchema
-          }).strict(),
+            update:appearanceUpdateSchema,expected:appearanceUpdateSchema.optional()
+          }).strict().refine(input=>input.expected===undefined||samePresentationPatchKeys(input.update,input.expected),
+            "Expected patch must select the same fields."),
         z.object({
             action:z.literal("patch_format_options"),
             documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
             widgetId:positiveIdSchema.optional(),
             preview:z.literal(true).optional(),
-            update:formatUpdateSchema
-          }).strict(),
+            update:formatUpdateSchema,expected:formatUpdateSchema.optional()
+          }).strict().refine(input=>input.expected===undefined||samePresentationPatchKeys(input.update,input.expected),
+            "Expected patch must select the same fields."),
         z.object({
           action:z.literal("patch_presentation_options"),
           documentId:documentIdSchema,tableId:tableIdSchema,columnId:publicStableIdSchema,
           widgetId:positiveIdSchema.optional(),preview:z.literal(true).optional(),
-          format:formatUpdateSchema,appearance:appearanceUpdateSchema
-        }).strict(),
+          format:formatUpdateSchema,appearance:appearanceUpdateSchema,
+          expected:z.object({format:formatUpdateSchema,appearance:appearanceUpdateSchema}).strict().optional()
+        }).strict().refine(input=>input.expected===undefined||
+          (samePresentationPatchKeys(input.format,input.expected.format)&&samePresentationPatchKeys(input.appearance,input.expected.appearance)),
+          "Expected patches must select the same fields."),
         z.object({
             action: z.literal("remove_choice_option"),
             documentId: documentIdSchema,
@@ -1950,13 +1956,16 @@ export function registerLeanTools(
               ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
           case "patch_appearance_options":
             return textResult(await grist.patchAppearanceOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
+              ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])));
           case "patch_presentation_options":
             return textResult(await grist.patchPresentationOptions(input.documentId,input.tableId,input.columnId,input.format,input.appearance,input.widgetId,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
+              ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])));
           case "patch_format_options":
             return textResult(await grist.patchFormatOptions(input.documentId,input.tableId,input.columnId,input.update,input.widgetId,
-              ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
+              ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])));
           case "remove_choice_option":
             return textResult(await grist.removeChoiceOption(
               input.documentId,input.tableId,input.columnId,input.label,input.confirmRemoveChoice, ...choicePresentationArgs(input)

@@ -91,7 +91,7 @@ import {
 import { planFormOptions, readFormColumnOptions, readFormFieldOptions, type FormOptionsUpdate } from "./formOptions.js";
 import { inspectChoiceColumn, readChoiceColumnState, planAppendChoiceOptions, planReorderChoiceOptions, planSetChoiceColors, planRemoveChoiceOption, type ChoiceColors } from "./choiceOptions.js";
 import { inspectFieldPresentation, readFieldPresentation, readFieldOwnership, inspectFieldOwnership,
-  planFieldOwnership, finishPresentationPlan, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
+  planFieldOwnership, finishPresentationPlan, planGuardedPresentation, type FieldPresentationChange, type PresentationState, type PresentationPlan } from "./presentationOptions.js";
 import { inspectFormatColumn, readFormatColumnState, planFormatUpdate, type FormatUpdate } from "./formatOptions.js";
 import { inspectAppearanceColumn, readAppearanceColumnState, planAppearanceUpdate, type AppearanceUpdate } from "./appearanceOptions.js";
 import type { DropdownConditionInput } from "./configuredColumns.js";
@@ -3811,23 +3811,26 @@ export class AuthorizedGristService {
     });
   }
 
-  async patchAppearanceOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:AppearanceUpdate,widgetId?:number,options:{preview?:boolean}={}):Promise<unknown> {
+  async patchAppearanceOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:AppearanceUpdate,widgetId?:number,options:{preview?:boolean;expected?:AppearanceUpdate|undefined}={}):Promise<unknown> {
     return this.mutatePresentation("patch_appearance_options",documentIdOrUrl,tableId,columnId,readAppearanceColumnState,
-      before=>planAppearanceUpdate(before,update),()=>({nativeRenderingQualified:false}),widgetId,options);
+      before=>planGuardedPresentation(before,update,options.expected,planAppearanceUpdate),()=>({nativeRenderingQualified:false}),widgetId,options);
   }
 
-  async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number,options:{preview?:boolean}={}):Promise<unknown> {
+  async patchFormatOptions(documentIdOrUrl:string,tableId:string,columnId:string,update:FormatUpdate,widgetId?:number,options:{preview?:boolean;expected?:FormatUpdate|undefined}={}):Promise<unknown> {
     return this.mutatePresentation("patch_format_options",documentIdOrUrl,tableId,columnId,readFormatColumnState,
-      before=>planFormatUpdate(before,update),()=>({nativeRenderingQualified:false}),widgetId,options);
+      before=>planGuardedPresentation(before,update,options.expected,planFormatUpdate),()=>({nativeRenderingQualified:false}),widgetId,options);
   }
 
   /** Compose two existing closed planners before the single native options write. */
   async patchPresentationOptions(documentIdOrUrl:string,tableId:string,columnId:string,
-    format:FormatUpdate,appearance:AppearanceUpdate,widgetId?:number,options:{preview?:boolean}={}):Promise<unknown>{
+    format:FormatUpdate,appearance:AppearanceUpdate,widgetId?:number,options:{preview?:boolean;expected?:{format:FormatUpdate;appearance:AppearanceUpdate}|undefined}={}):Promise<unknown>{
     return this.mutatePresentation("patch_presentation_options",documentIdOrUrl,tableId,columnId,readFormatColumnState,
       before=>{
-        const formatPlan=planFormatUpdate(before,format);
-        const appearancePlan=planAppearanceUpdate({...before,options:formatPlan.options},appearance);
+        if(options.expected!==undefined&&(!options.expected||!options.expected.format||!options.expected.appearance||
+          Object.keys(options.expected).length!==2))
+          throw new Error("Expected presentation requires both complete domain patches.");
+        const formatPlan=planGuardedPresentation(before,format,options.expected?.format,planFormatUpdate);
+        const appearancePlan=planGuardedPresentation({...before,options:formatPlan.options},appearance,options.expected?.appearance,planAppearanceUpdate);
         return finishPresentationPlan(before,appearancePlan.options);
       },()=>({nativeRenderingQualified:false}),widgetId,options);
   }

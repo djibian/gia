@@ -463,3 +463,68 @@ test("combined format and appearance use one verified write and the same preview
   await assert.rejects(corrupt.service.patchPresentationOptions("doc","Stages","Status",format,appearance));
   assert.equal(corrupt.current().writes,1);
 });
+
+test("expected presentation patches guard entire selected domains, including preview and replay",async()=>{
+  const format={numMode:"percent",decimals:1,maxDecimals:2} as const;
+  const appearance={alignment:"right",fontBold:true} as const;
+  const expected={format:{numMode:null,decimals:null,maxDecimals:null},appearance:{alignment:null,fontBold:null}};
+  for(const local of [false,true]){
+    const h=harness({type:"Numeric",...(local?{fieldOptions:'{"opaque":{"keep":true}}'}:{})});
+    const widgetId=local?7:undefined;
+    const run=(preview=false)=>h.service.patchPresentationOptions("doc","Stages","Status",format,appearance,widgetId,{expected,preview});
+    const before=h.current().options;
+    const preview=await run(true) as {pendingChange:boolean};
+    assert.equal(preview.pendingChange,true);assert.equal(h.current().writes,0);
+    assert.deepEqual(h.current().options,before);
+    assert.equal((await run() as {changed:boolean}).changed,true);
+    assert.equal(h.current().writes,1);
+    assert.equal((await run(true) as {pendingChange:boolean}).pendingChange,false);
+    assert.equal((await run() as {changed:boolean}).changed,false);
+    assert.equal(h.current().writes,1);
+    const conflict={format:{numMode:"decimal" as const,decimals:0,maxDecimals:0},appearance:{alignment:null,fontBold:null}};
+    // The existing desired state is permitted even if the historical expected state differs.
+    assert.equal((await h.service.patchPresentationOptions("doc","Stages","Status",format,appearance,widgetId,{expected:conflict}) as {changed:boolean}).changed,false);
+    for(const preview of [false,true]){
+      await assert.rejects(h.service.patchPresentationOptions("doc","Stages","Status",
+        {...format,decimals:2},appearance,widgetId,{expected:conflict,preview}),/differs from expected and desired/);
+      await assert.rejects(h.service.patchPresentationOptions("doc","Stages","Status",format,appearance,widgetId,
+        {expected:{...expected,format:{decimals:null}},preview}),/exactly match/);
+    }
+    assert.equal(h.current().writes,1);
+  }
+  const mixed=harness({type:"Numeric",fieldOptions:'{"numMode":"percent","decimals":1,"maxDecimals":2,"alignment":"center","fontBold":true}'});
+  await assert.rejects(mixed.service.patchPresentationOptions("doc","Stages","Status",format,appearance,7,{expected:{
+    format:expected.format,appearance:{alignment:"center",fontBold:false}}}),/differs from expected and desired/);
+  assert.equal(mixed.current().writes,0);
+  // Whole domains may independently be already desired or expected.
+  assert.equal((await mixed.service.patchPresentationOptions("doc","Stages","Status",format,appearance,7,{expected:{
+    format:expected.format,appearance:{alignment:"center",fontBold:true}}}) as {changed:boolean}).changed,true);
+  assert.equal(mixed.current().writes,1);
+  const h=harness({type:"Numeric"});
+  await assert.rejects(h.service.patchFormatOptions("doc","Stages","Status",{numMode:"percent"},undefined,
+    {expected:{numMode:"decimal"},preview:true}),/differs from expected and desired/);
+  await assert.rejects(h.service.patchAppearanceOptions("doc","Stages","Status",{fontBold:true},undefined,
+    {expected:{fontBold:false}}),/differs from expected and desired/);
+  assert.equal(h.current().writes,0);
+  await h.service.patchFormatOptions("doc","Stages","Status",{numMode:"percent"},undefined,{expected:{numMode:null}});
+  await h.service.patchAppearanceOptions("doc","Stages","Status",{fontBold:true},undefined,{expected:{fontBold:null}});
+  assert.equal(h.current().writes,2);
+  const opaque=harness({type:"Numeric",fieldOptions:'{"fontBold":"protected"}'});
+  await assert.rejects(opaque.service.patchAppearanceOptions("doc","Stages","Status",{fontBold:true},7,{expected:{fontBold:null}}));
+  assert.equal(opaque.current().writes,0);
+  for(const opts of [{type:"Numeric",denied:true},{type:"Numeric",editor:true},{type:"Numeric",drift:true}]){
+    const x=harness(opts);
+    await assert.rejects(x.service.patchPresentationOptions("doc","Stages","Status",format,appearance,undefined,{expected}));
+    assert.equal(x.current().writes,0);
+  }
+});
+
+test("format expectation compares the native implicit date-format flag",async()=>{
+  for(const isCustomDateFormat of [false,true]){
+    const h=harness({type:"Date",fieldOptions:JSON.stringify({dateFormat:"YYYY",isCustomDateFormat})});
+    const run=()=>h.service.patchFormatOptions("doc","Stages","Status",{dateFormat:"DD/MM/YYYY"},7,{expected:{dateFormat:"YYYY"},preview:true});
+    if(isCustomDateFormat)assert.equal((await run() as {pendingChange:boolean}).pendingChange,true);
+    else await assert.rejects(run,/differs from expected and desired/);
+    assert.equal(h.current().writes,0);
+  }
+});

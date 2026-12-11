@@ -1941,3 +1941,33 @@ test("page transformation previews accept only literal true and preserve legacy 
     assert.deepEqual(calls.splice(0),[args,[...args,{preview:true}]]);
   }
 });
+
+test("expected presentation patches use the same closed schemas and exact key sets",async()=>{
+  const calls:unknown[][]=[];
+  const record=async(...args:unknown[])=>{calls.push(args);return {};};
+  const registration=capture({patchAppearanceOptions:record,patchFormatOptions:record,patchPresentationOptions:record})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const base={documentId:"doc",tableId:"Items",columnId:"Rate"};
+  const format={decimals:2,maxDecimals:2},appearance={fontBold:true};
+  const expected={format:{decimals:1,maxDecimals:1},appearance:{fontBold:null}};
+  const cases=[
+    [{...base,action:"patch_format_options",update:format,expected:expected.format},["doc","Items","Rate",format,undefined,{expected:expected.format,preview:true}]],
+    [{...base,action:"patch_appearance_options",update:appearance,expected:expected.appearance},["doc","Items","Rate",appearance,undefined,{expected:expected.appearance,preview:true}]],
+    [{...base,action:"patch_presentation_options",format,appearance,expected},["doc","Items","Rate",format,appearance,undefined,{expected,preview:true}]]
+  ] as const;
+  for(const [request,args] of cases){
+    await registration.callback(schema.parse({...request,preview:true}));
+    assert.deepEqual(calls.splice(0),[args]);
+    assert.equal(schema.safeParse({...request,expected:{}}).success,false);
+    assert.equal(schema.safeParse({...request,expected:null}).success,false);
+  }
+  for(const invalid of [
+    {...cases[0][0],expected:{decimals:1}},
+    {...cases[0][0],expected:{decimals:1,maxDecimals:1,raw:true}},
+    {...cases[0][0],expected:{decimals:99,maxDecimals:1}},
+    {...cases[1][0],expected:{alignment:"center"}},
+    {...cases[2][0],expected:{format:expected.format}},
+    {...cases[2][0],expected:{...expected,appearance:{fontItalic:true}}}
+  ])assert.equal(schema.safeParse(invalid).success,false);
+});

@@ -91,6 +91,11 @@ owner resolution, retaining their independent domain projections and status.
 Scalar format and base appearance changes can also compose their existing
 closed differential plans for one supported native owner, with one
 changed-only options write, shared preview and exact preservation readback.
+Optional expected patches extend expected-or-desired reconciliation to the
+entire selected scalar-format or appearance domain, including composed
+updates and preview, using the existing planner as the exact comparison.
+Conflicting selected options refuse before dispatch without inferred
+defaults or additional native reads.
 All seven shared differential common/local presentation operations can preview
 their actual plan without native writes, returning public target and pending
 change status only; no rendering, acceptance or reservation is inferred.

@@ -494,6 +494,10 @@ from one native acquisition; no raw metadata or rendering/snapshot claim.
 Combined scalar-format and appearance updates retain the same native Owner,
 schema-write, supported owner/type and preservation checks. Both closed
 plans must succeed before the single options dispatch; preview never writes.
+Optional expected patches reuse the closed planners and exactly the selected
+keys. Each guarded domain must already match expected or desired native
+persisted options; conflicts refuse before dispatch, including preview.
+No raw option values in conflict results, additional authority or atomic CAS.
 No raw options or weaker mutation authority.
 Explicit presentation ownership transitions require
 native Owner and schema-write, stable field identity and verified absence of
