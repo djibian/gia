@@ -70,18 +70,18 @@ export function samePresentationPatchKeys(update:unknown,expected:unknown):boole
   const a=record(update),b=record(expected);
   return !!a&&!!b&&isDeepStrictEqual(Object.keys(a).sort(),Object.keys(b).sort());
 }
-export function planGuardedPresentation<T extends object>(
-  before:PresentationState,update:T,expected:T|undefined,plan:(before:PresentationState,update:T)=>PresentationPlan
-):PresentationPlan {
+export function planGuardedPresentation<S,T extends object,P extends {changed:boolean}>(
+  before:S,update:T,expected:T|undefined,plan:(before:S,update:T)=>P,domain:"presentation"|"Form"="presentation"
+):P {
   const desired=plan(before,update);
   if(expected===undefined)return desired;
   if(!samePresentationPatchKeys(update,expected))
-    throw new Error("Expected presentation fields must exactly match the desired patch keys.");
+    throw new Error(`Expected ${domain} fields must exactly match the desired patch keys.`);
   // Validate the expected domain even on replay. The existing planner also
   // compares implicit native format flags, option deletion and coupled bounds.
   const observed=plan(before,expected);
   if(desired.changed&&observed.changed)
-    throw new Error("Native presentation differs from expected and desired options; reconcile first.");
+    throw new Error(`Native ${domain} differs from expected and desired options; reconcile first.`);
   return desired;
 }
 
