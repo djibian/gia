@@ -25,7 +25,7 @@ export const dropdownConditionSchema = z.discriminatedUnion("kind", [
   ...dropdownLeaves, dropdownNot,
   z.object({ kind: z.literal("all"), conditions: z.array(dropdownTermSchema).min(2).max(8) }).strict(),
   z.object({ kind: z.literal("any"), conditions: z.array(dropdownTermSchema).min(2).max(8) }).strict()
-]);
+]).meta({id:"GiaDropdownCondition"});
 
 export const configuredColumnSchema = z.object({
   id: identifier,

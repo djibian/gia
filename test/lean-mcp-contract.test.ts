@@ -1971,3 +1971,24 @@ test("expected presentation patches use the same closed schemas and exact key se
     {...cases[2][0],expected:{...expected,appearance:{fontItalic:true}}}
   ])assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("dropdown expectation is optional, closed and distinguishes explicit null from omission",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updateDropdownCondition:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const condition={kind:"choice_field_equals_literal",choiceColumnId:"Status",value:"actif"};
+  const input={action:"update_dropdown_condition",documentId:"doc",tableId:"Placements",columnId:"ActiveMentor",condition};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,expected:null}));
+  await registration.callback(schema.parse({...input,condition:null,expected:condition,preview:true}));
+  assert.deepEqual(calls,[
+    ["doc","Placements","ActiveMentor",condition],
+    ["doc","Placements","ActiveMentor",condition,{expected:null}],
+    ["doc","Placements","ActiveMentor",null,{preview:true,expected:condition}]
+  ]);
+  for(const invalid of [{...input,expected:{}},{...input,expected:{...condition,parsed:"[]"}},
+    {...input,expected:{kind:"all",conditions:[condition]}},{...input,expected:{...condition,value:"https://example.test"}},
+    {...input,expected:null,columnId:"gristHelper_Private"},{...input,expected:null,preview:false}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

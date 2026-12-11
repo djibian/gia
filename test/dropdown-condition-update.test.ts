@@ -9,7 +9,7 @@ import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import {
   resolveExistingDropdownCondition
 } from "../src/grist/configuredColumns.js";
-import { planDropdownConditionUpdate } from "../src/grist/dropdownConditionUpdate.js";
+import { planDropdownConditionUpdate, planGuardedDropdownCondition } from "../src/grist/dropdownConditionUpdate.js";
 
 const column = (id: string, colRef: number, type: string) => ({ id, fields: { colRef, type } });
 const placements = { id: "Placements", fields: { tableRef: 1 }, columns: [
@@ -255,4 +255,53 @@ test("dropdown previews share bounded native preflight without writes or option 
   await assert.rejects(invalid.service.updateDropdownCondition("doc","Placements","ActiveMentor",
     {kind:"choice_id_in_record_reflist",recordColumnId:"Class"},preview),/RefList/);
   assert.equal(invalid.current().writes,0);
+});
+
+test("guarded dropdown compares exact native text and parsed pair, not logical equivalence",()=>{
+  const desiredNative=resolveExistingDropdownCondition(metadata,"Placements","ActiveMentor",desired)!;
+  const previous=resolveExistingDropdownCondition(metadata,"Placements","ActiveMentor",{...desired,value:"validé"})!;
+  const before={question:"Mentor",dropdownCondition:previous};
+  const plan=planGuardedDropdownCondition(before,desiredNative,previous);
+  assert.deepEqual(plan.options,{question:"Mentor",dropdownCondition:desiredNative});
+  assert.equal(planGuardedDropdownCondition(plan.options,desiredNative,previous).changed,false);
+  assert.equal(planGuardedDropdownCondition({},desiredNative,null).changed,true);
+  assert.equal(planGuardedDropdownCondition({},null,previous).changed,false);
+  for(const observed of [{...previous,text:"("+previous.text+")"},{...previous,parsed:desiredNative.parsed},
+    {...previous,parsed:JSON.stringify(JSON.parse(previous.parsed),null,2)},{...previous,other:true}]){
+    assert.throws(()=>planGuardedDropdownCondition({dropdownCondition:observed},desiredNative,previous),/differs from expected and desired/);
+  }
+  assert.throws(()=>planGuardedDropdownCondition(before,desiredNative,null),/differs from expected and desired/);
+  assert.throws(()=>planGuardedDropdownCondition({dropdownCondition:{text:"",parsed:"[]"}},null,null),/malformed/);
+});
+test("guarded dropdown uses one initial schema and existing freshness/readback for preview, write and replay",async()=>{
+  const h=mutationHarness(),base={documentId:"doc",tableId:"Placements",columnId:"ActiveMentor",preview:true};
+  const previous={...desired,value:"validé"};
+  const before=h.current().options;
+  for(const preview of [true,false]){
+    await assert.rejects(h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:previous,preview}),/differs from expected and desired/);
+  }
+  assert.deepEqual(h.current(),{reads:2,writes:0,options:before});
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:null,preview:true}),{...base,pendingChange:true});
+  assert.deepEqual(h.current(),{reads:4,writes:0,options:before});
+  await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:null});
+  assert.equal(h.current().reads,7);assert.equal(h.current().writes,1);
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:null,preview:true}),{...base,pendingChange:false});
+  await assert.rejects(h.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,
+    {expected:{...desired,choiceColumnId:"Missing"}}));
+  assert.equal(h.current().writes,1);
+  await assert.rejects(h.service.updateDropdownCondition("doc","Placements","ActiveMentor",null,{expected:previous}),/differs from expected and desired/);
+  await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",null,{expected:desired});
+  assert.deepEqual(h.current().options,before);assert.equal(h.current().writes,2);
+  assert.deepEqual(await h.service.updateDropdownCondition("doc","Placements","ActiveMentor",null,{expected:desired,preview:true}),{...base,pendingChange:false});
+  for(const stale of ["options","target","operand"] as const){
+    const conflict=mutationHarness({stale});
+    await assert.rejects(conflict.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:null,preview:true}),/changed before mutation/);
+    assert.equal(conflict.current().reads,2);assert.equal(conflict.current().writes,0);
+  }
+  const denied=mutationHarness({denied:true});
+  await assert.rejects(denied.service.updateDropdownCondition("doc","Placements","ActiveMentor",desired,{expected:null}),/DENIED/);
+  assert.equal(denied.current().reads,0);
+  const invalid=mutationHarness();
+  await assert.rejects(invalid.service.updateDropdownCondition("doc","Placements","gristHelper_Private",desired,{expected:null}),/public column/);
+  assert.equal(invalid.current().reads,0);
 });

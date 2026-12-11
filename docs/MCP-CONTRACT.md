@@ -775,7 +775,16 @@ column, reusing the same closed leaves and Boolean composition supported by conf
 creation. `condition:null` clears the predicate. The operation validates the
 reference operands and reads native column options from the same bounded expanded
 schema. It refuses malformed existing native predicates and returns a no-op for
-identical requested state. Before any actual write it rechecks the visible schema
+identical requested state. Optional `expected` uses the same closed typed
+condition schema, with explicit null for absent persisted predicate and
+omission for legacy unguarded behavior. A guarded request requires a public
+source column ID and compiles both conditions against the same expanded
+native schema, including on replay. The current native condition must
+exactly match the compiled expected or desired text/parsed pair (or
+absence for null), as compared by the existing differential planner.
+Unrepresentable expectations and conflicts refuse before preview or
+dispatch; no logical equivalence, inferred defaults or extra native reads.
+Before any actual write it rechecks the visible schema
 and complete target options, refusing detected stale state. It preserves all
 other native `widgetOptions` and verifies the persisted options and unchanged
 visible schema (including native identities) after submission. This is detection
