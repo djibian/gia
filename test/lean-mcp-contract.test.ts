@@ -1870,3 +1870,17 @@ test("Form common and field option previews share the closed wire input and pres
     assert.deepEqual(calls.splice(0),[expected,[...expected,{preview:true}]]);
   }
 });
+
+test("Form layout preview is literal and preserves legacy dispatch",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updateFormLayout:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const layout={children:[{type:"section",children:[{type:"field",columnId:"Name"}]},{type:"submit"}]};
+  const input={action:"update_form_layout",documentId:"doc",pageId:7,widgetId:31,layout};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,31,layout],["doc",7,31,layout,{preview:true}]]);
+  assert.equal(schema.safeParse({...input,preview:false}).success,false);
+  assert.equal(schema.safeParse({...input,layout:{...layout,raw:true}}).success,false);
+});
