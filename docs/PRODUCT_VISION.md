@@ -230,6 +230,9 @@ Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both
 public endpoints and source-owned native display formula after acknowledgement.
+These updates also expose their same authorized initial preflight without writes,
+returning only public target IDs and pending native dispatch, not native
+acceptance, changed state, canonicalization or cascade effects.
 Expanded visible schema identity validation is shared by relation and dependency
 inspection, widget mappings and table seed reconciliation, preserving the
 different consumer budgets and semantic checks. Flat and hidden inventories
