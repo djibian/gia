@@ -2014,3 +2014,15 @@ test("guarded choice wire shares closed order and color inputs",async()=>{
     {...color,expected:{fillColor:null}},{...color,expected:{textColor:"#000000"}},{...color,expected:{fillColor:"#000000",raw:true}}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("expected page order shares the closed bounded wire permutation and preserves call arity",async()=>{
+  const calls:unknown[][]=[];
+  const tool=capture({reorderPages:async(...args:unknown[])=>{calls.push(args);return {};}}).find(entry=>entry.name==="grist_change_ui")!;
+  const schema=tool.options.inputSchema! as z.ZodType;
+  const input={action:"reorder_pages",documentId:"doc",pageIds:[4,1,2,3]};
+  await tool.callback(schema.parse(input));
+  await tool.callback(schema.parse({...input,expected:[1,2,3,4],preview:true}));
+  assert.deepEqual(calls,[["doc",input.pageIds],["doc",input.pageIds,{preview:true,expected:[1,2,3,4]}]]);
+  for(const expected of [[],[1,1],[0,2],[1.5],null,{pageIds:[1,2]}])
+    assert.equal(schema.safeParse({...input,expected}).success,false);
+});
