@@ -1686,6 +1686,19 @@ preserved, and an omitted guard retains legacy behavior. The same fresh
 snapshot and postcondition checks apply. No historical identity proof,
 atomic CAS, native acceptance, or trigger-event qualification is claimed.
 
+Both `update_tables` and `update_columns` accept optional literal `preview:true`.
+The same schema-write grant, public table boundary, configured batch limits,
+target resolution and fresh native identity checks apply; preview source
+table and column IDs must be public stable IDs. Reference-display changes
+also use the existing twice-resolved native plan. Successful previews return
+`{documentId,preview:true,targetTableIds,pendingNativeDispatch:true}` or
+`{documentId,tableId,preview:true,targetColumnIds,pendingNativeDispatch:true}`
+in request order. The existing execution paths dispatch even when a value
+already matches. This is initial preflight only, not a proof of changed state,
+native acceptance, canonical resulting IDs, cascade effects or reservation.
+No native writes, private refs, options or formula values are returned.
+Execution repeats preflight; omitted preview preserves the existing contract.
+
 For Ref/RefList columns, `grist_change_structure(action="update_columns")` additionally accepts `visibleColumnId`, always as the stable ID of a column on the referenced table. Numeric `visibleCol`/`displayCol` refs remain bridge-private. Gia resolves the target privately and applies Grist's paired native semantics—updating `visibleCol` and setting the display formula—in one fixed internal action bundle, then verifies the target relation, visible column and generated display formula after re-read. `label` and `visibleColumnId` are intentionally separate mutations because a native label change may also canonicalize the source stable column ID.
 
 Calendars remain one public widget concept, `calendar`. `grist_change_ui(action="update_widget")` accepts `calendarConfig: {titleColumnId,startDateColumnId,endDateColumnId?,allDayColumnId?,typeColumnId?}`; all values are stable column IDs on the widget table. Gia follows Grist's calendar mapping types: start/end are strict `Date|DateTime`, all-day is strict `Bool`, title accepts the native non-strict `Text|Any` semantics, and type accepts the native non-strict `Choice|ChoiceList|Any` semantics. Gia preserves untargeted widget options/mappings and verifies the normalized mapping after write. Calendar creation/configuration adapts internally across the supported Grist Community matrix: legacy persisted `custom.calendar` is used when the old bundled calendar is discoverable, otherwise native `calendar` is used. Inspection normalizes either representation back to public `calendar`. The compatibility probe exercises document type conversion, relation display and configured calendars on every supported Grist Community version 1.7.16–1.7.20.
