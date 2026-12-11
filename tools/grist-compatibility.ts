@@ -7923,11 +7923,17 @@ async function run(): Promise<void> {
       const combinedCommon={...formatTarget,columnId:"Rate",action:"patch_presentation_options",
         format:{decimals:2,maxDecimals:2},appearance:{alignment:"right"}};
       const combinedBefore=await readFormatColumns();
-      const combinedPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...combinedCommon,preview:true}),"native_combined_common_preview");
+      const guardedCommon={...combinedCommon,expected:{format:{decimals:1,maxDecimals:1},appearance:{alignment:"center"}}};
+      const conflictingCommon={...guardedCommon,expected:{format:{decimals:0,maxDecimals:0},appearance:{alignment:"center"}}};
+      for(const preview of [false,true]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...conflictingCommon,...(preview?{preview:true}:{})});
+        assert(isDeepStrictEqual(await readFormatColumns(),combinedBefore),"native_expected_common_conflict_changed_state");
+      }
+      const combinedPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...guardedCommon,preview:true}),"native_combined_common_preview");
       assert(combinedPreview.pendingChange===true&&isDeepStrictEqual(await readFormatColumns(),combinedBefore),
         "native_combined_common_preview_changed_state");
-      const combinedChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedCommon),"native_combined_common_write");
-      const combinedReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",combinedCommon),"native_combined_common_replay");
+      const combinedChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",guardedCommon),"native_combined_common_write");
+      const combinedReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",guardedCommon),"native_combined_common_replay");
       const combinedObserved=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
         ...formatTarget,columnId:"Rate",action:"presentation_options"}),"native_combined_common_observed");
       assert(combinedChanged.changed===true&&combinedChanged.persistedOptionsVerified===true&&combinedReplay.changed===false&&
