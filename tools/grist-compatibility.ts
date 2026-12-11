@@ -5025,14 +5025,37 @@ async function run(): Promise<void> {
         changed: boolean
       };
     assert(!colorReplay.changed, "native_choice_color_repeated");
+    const guardChoiceMeta=()=>gristApi(gristBaseUrl,apiKey,configuredDocPath+"/tables/CompatChoices/columns");
+    const guardColor={...colorRequest,colors:{fillColor:"#FEDCBA",textColor:"#654321"},expected:colorRequest.colors};
+    const colorBefore=await guardChoiceMeta();
+    for(const preview of [true,false]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...guardColor,
+        expected:{fillColor:"#ABCDEF",textColor:"#000000"},...(preview?{preview:true}:{})});
+      assert(isDeepStrictEqual(await guardChoiceMeta(),colorBefore),"native_choice_color_conflict_changed_state");
+    }
+    const guardColorPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...guardColor,preview:true}),"native_choice_color_guard_preview");
+    assert(guardColorPreview.pendingChange===true&&isDeepStrictEqual(await guardChoiceMeta(),colorBefore),"native_choice_color_preview_changed_state");
+    const guardColorChanged=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",guardColor),"native_choice_color_guard_write");
+    const guardColorReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",guardColor),"native_choice_color_guard_replay");
+    assert(guardColorChanged.changed===true&&guardColorChanged.persistedOptionsVerified===true&&guardColorReplay.changed===false,"native_choice_color_guard_not_reconciled");
+    await callTool(bridgeBaseUrl,"grist_change_structure",{...colorRequest,expected:guardColor.colors});
+    assert(isDeepStrictEqual(await guardChoiceMeta(),colorBefore),"native_choice_color_guard_restore_changed_state");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", {
       ...colorRequest, label: "absent"
     });
     const reorderedChoices = {
       action: "reorder_choice_options", documentId: emptyDocumentId,
       tableId: "CompatChoices", columnId: "Status",
-      orderedLabels: ["refusé", "en attente", "validé"]
+      orderedLabels: ["refusé", "en attente", "validé"],expected:choicesRequest.values
     };
+    const orderBefore=await guardChoiceMeta();
+    for(const preview of [false,true]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...reorderedChoices,
+        expected:["validé","en attente","refusé"],...(preview?{preview:true}:{})});
+      assert(isDeepStrictEqual(await guardChoiceMeta(),orderBefore),"native_choice_order_conflict_changed_state");
+    }
+    const orderPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...reorderedChoices,preview:true}),"native_choice_order_guard_preview");
+    assert(orderPreview.pendingChange===true&&isDeepStrictEqual(await guardChoiceMeta(),orderBefore),"native_choice_order_preview_changed_state");
     const movedChoice = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure",
       reorderedChoices), "native_choice_reorder") as {changed:boolean;persistedOptionsVerified:boolean};
     assert(movedChoice.changed && movedChoice.persistedOptionsVerified,
@@ -5041,7 +5064,7 @@ async function run(): Promise<void> {
       reorderedChoices), "native_choice_reorder_replay") as {changed:boolean};
     assert(!replayChoice.changed, "native_choice_reorder_repeated");
     const movedTags = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
-      ...reorderedChoices, columnId: "Tags", orderedLabels: ["bureau", "terrain"]
+      ...reorderedChoices, columnId: "Tags", orderedLabels: ["bureau", "terrain"],expected:["terrain","bureau"]
     }), "native_choicelist_reorder") as {changed:boolean;persistedOptionsVerified:boolean};
     assert(movedTags.changed && movedTags.persistedOptionsVerified, "native_choicelist_reorder_failed");
     await callToolExpectError(bridgeBaseUrl, "grist_change_structure", {
@@ -5192,11 +5215,16 @@ async function run(): Promise<void> {
       await gristApi(gristBaseUrl,apiKey,`${configuredDocPath}/apply`,{method:"POST",
         body:JSON.stringify([["UpdateRecord","_grist_Views_section_field",field.id,{widgetOptions:JSON.stringify(localOptions)}]])});
       const edits=[{action:"append_choice_options",values:["LocalC"]},
-        {action:"reorder_choice_options",orderedLabels:["LocalC","LocalB","LocalA"]},
+        {action:"reorder_choice_options",orderedLabels:["LocalC","LocalB","LocalA"],expected:["LocalA","LocalB","LocalC"]},
         {action:"set_choice_colors",label:"LocalC",colors:{textColor:"#123456"}},
         {action:"remove_choice_option",label:"LocalB",confirmRemoveChoice:true}];
       for(const edit of edits) {
         const beforePreview=await readChoiceFields();
+        if(edit.action==="reorder_choice_options"){
+          await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...target,...edit,expected:["LocalB","LocalA","LocalC"],preview:true});
+          assert(isDeepStrictEqual(await readChoiceFields(),beforePreview)&&isDeepStrictEqual(await choiceColumnMeta(),commonBefore),
+            "native_local_choice_order_conflict_changed_state");
+        }
         const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...target,...edit,preview:true}),"native_local_choice_preview");
         assert(isDeepStrictEqual(preview,{...target,source:"field",preview:true,pendingChange:true})&&
           isDeepStrictEqual(await readChoiceFields(),beforePreview)&&isDeepStrictEqual(await choiceColumnMeta(),commonBefore),
