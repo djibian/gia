@@ -8424,6 +8424,28 @@ async function run(): Promise<void> {
         "native_chart_appearance_options_not_preserved");
       assert(resultJson(await patch({chartAppearance:appearance}),"native_chart_appearance_replay").changed===false,
         "native_chart_appearance_replay_not_noop");
+      const guard={...target,action:"update_widget",update:{chartAppearance:{showTotal:null},expectedChartAppearance:{showTotal:true}}};
+      const guardBefore=await section();
+      for(const preview of [true,undefined]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...guard,...(preview?{preview}:{}),
+          update:{...guard.update,expectedChartAppearance:{showTotal:false}}});
+        assert(isDeepStrictEqual(await section(),guardBefore)&&isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_conflict_changed_state");
+      }
+      const guardPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...guard,preview:true}),"native_chart_guard_preview");
+      assert(guardPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await section(),guardBefore)&&
+        isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_preview_changed_state");
+      const guardApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guard),"native_chart_guard_applied");
+      const guardAfter=await section();
+      const {showTotal:_removed,...clearedOptions}={...oldOptions,...appearance};
+      assert(guardApplied.changed===true&&guardApplied.persistedChartAppearanceVerified===true&&guardAfter&&
+        isDeepStrictEqual(JSON.parse(String(guardAfter.fields.options)),clearedOptions)&&
+        isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_write_wrong");
+      const guardReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guard),"native_chart_guard_replay");
+      assert(guardReplay.changed===false&&isDeepStrictEqual(await section(),guardAfter)&&
+        isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_replay_changed_state");
+      const restoredAppearance=resultJson(await patch({chartAppearance:{showTotal:true},expectedChartAppearance:{showTotal:null}}),"native_chart_guard_restore");
+      assert(restoredAppearance.changed===true&&restoredAppearance.persistedChartAppearanceVerified===true&&
+        isDeepStrictEqual(await section(),guardBefore),"native_chart_guard_restore_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",update:{chartAppearance:{stacked:true}}});
       // Existing native error bar configuration protects roles, not independent appearance.
       await patch({chartType:"bar"});
