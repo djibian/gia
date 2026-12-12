@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { existingWidgetFields } from "./widgetFields.js";
 
 export const MAX_CARD_LAYOUT_NODES = 500;
@@ -318,4 +320,22 @@ export function resolveCardLayoutUpdate(
       unplacedColumnIds: []
     }
   };
+}
+
+/** Guard complete explicit native trees without interpreting client layout defaults. */
+export function planGuardedCardLayout(
+  widget:WidgetIdentity & {tableId?:string|undefined;layoutSpec?:unknown},
+  tables:unknown,fields:unknown,desired:CardLayoutUpdateInput,expected?:CardLayoutUpdateInput
+) {
+  const plan=resolveCardLayoutUpdate(widget,tables,fields,desired);
+  if(expected===undefined)return {...plan,changed:true};
+  const prior=resolveCardLayoutUpdate(widget,tables,fields,expected);
+  const currentFields=existingWidgetFields(widget,tables,fields);
+  if(!widget.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(widget.tableId)||!currentFields||
+    currentFields.some(field=>!PUBLIC_FORMULA_COLUMN_ID.test(field.columnId)))
+    throw Error("Guarded Card layout requires complete public native table and field identity.");
+  const changed=!isDeepStrictEqual(widget.layoutSpec,JSON.parse(plan.layoutSpecJson));
+  if(changed&&!isDeepStrictEqual(widget.layoutSpec,JSON.parse(prior.layoutSpecJson)))
+    throw Error("Native Card layout conflicts with expected and desired state; reconcile first.");
+  return {...plan,changed};
 }

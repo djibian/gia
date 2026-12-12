@@ -126,6 +126,10 @@ public target and pending-change status, not candidate visibility or access.
 Optional expected predicates reuse that same native compiler and differential
 plan to require exact expected or desired persisted text/parsed state,
 including absence, without extra native reads or inferred logical equivalence.
+Native Card/Card List layout replacement supports an optional complete expected
+tree using the same stable-column compiler twice, exact parsed native tree
+comparison, no-write replay and verified widget/field preservation. Implicit
+or stale-leaf layouts are not inferred to match an explicit prior tree.
 Native grid visible-field reordering supports a complete expected prior order
 and desired permutation of existing public fields, with no membership or width
 change, fresh native metadata, no-write preview/replay and exact retained field

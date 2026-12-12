@@ -52,7 +52,7 @@ import {
   type CalendarConfigInput
 } from "./calendarConfig.js";
 import {
-  resolveCardLayoutUpdate,
+  planGuardedCardLayout,
   type CardLayoutUpdateInput
 } from "./cardLayout.js";
 import {
@@ -165,6 +165,7 @@ export interface PageWidgetUpdateInput {
   visibleFields?: readonly WidgetFieldUpdateInput[];
   expectedVisibleFieldOrder?: readonly string[];
   cardLayout?: CardLayoutUpdateInput;
+  expectedCardLayout?: CardLayoutUpdateInput;
   filters?: readonly WidgetFilterUpdateInput[];
   expectedFilters?: readonly WidgetFilterUpdateInput[];
 }
@@ -2054,6 +2055,10 @@ export class AuthorizedGristService {
       !(chartIntention==="chartConfig"&&key==="expectedChartConfig")&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
+    const guardedCardLayout=update.expectedCardLayout!==undefined;
+    if(guardedCardLayout&&(!update.cardLayout||Object.entries(update).some(([key,value])=>
+      key!=="cardLayout"&&key!=="expectedCardLayout"&&value!==undefined)))
+      throw Error("Expected Card layout requires a standalone desired Card layout.");
     const guardedCalendar=update.expectedCalendarConfig!==undefined;
     if(guardedCalendar&&(!update.calendarConfig||Object.entries(update).some(([key,value])=>
       key!=="calendarConfig"&&key!=="expectedCalendarConfig"&&value!==undefined)))
@@ -2244,14 +2249,15 @@ export class AuthorizedGristService {
       }
       const expectedCardLayout =
         update.cardLayout !== undefined
-          ? resolveCardLayoutUpdate(
+          ? planGuardedCardLayout(
               target,
               tableResponse,
               before[SECTION_FIELDS_METADATA],
-              update.cardLayout
+              update.cardLayout,
+              update.expectedCardLayout
             )
           : undefined;
-      if (expectedCardLayout !== undefined) {
+      if (expectedCardLayout?.changed) {
         adapterUpdate.cardLayoutJson = expectedCardLayout.layoutSpecJson;
       }
       const expectedFilters =
@@ -2373,7 +2379,7 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters||guardedFieldOrder||guardedCalendar) {
+      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters||guardedFieldOrder||guardedCalendar||guardedCardLayout) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
         const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort&&!guardedFilters,guardedFilters);
         assertCompleteUiSnapshot(fresh);
@@ -2381,7 +2387,7 @@ export class AuthorizedGristService {
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
           !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
           !isDeepStrictEqual(fresh[FILTERS_METADATA],before[FILTERS_METADATA])) {
-          throw new Error(guardedCalendar?"Native calendar mapping or schema changed before writing; reconcile first.":guardedFieldOrder?"Native grid fields or schema changed before writing; reconcile first.":guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          throw new Error(guardedCardLayout?"Native Card layout or schema changed before writing; reconcile first.":guardedCalendar?"Native calendar mapping or schema changed before writing; reconcile first.":guardedFieldOrder?"Native grid fields or schema changed before writing; reconcile first.":guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       // Only the adapter knows whether a differential plan emitted native actions.
@@ -2389,6 +2395,7 @@ export class AuthorizedGristService {
       const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&(!guardedFieldOrder||fieldOrderChanged)&&
         (update.expectedChartConfig===undefined||expectedChartConfig?.changed===true)&&
         (!guardedCalendar||expectedCalendarConfig?.changed===true)&&
+        (!guardedCardLayout||expectedCardLayout?.changed===true)&&
         expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
@@ -2562,6 +2569,14 @@ export class AuthorizedGristService {
             `Updated widget ${widgetId} did not match the requested card layout on re-read.`
           );
         }
+        if(guardedCardLayout&&expectedCardLayout) {
+          const withoutLayout=(w:GristPageWidget)=>({...w,layoutSpec:undefined,cardLayout:undefined,cardLayoutNormalizationIncomplete:undefined});
+          if(!isDeepStrictEqual(widget.layoutSpec,JSON.parse(expectedCardLayout.layoutSpecJson))||
+            !isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(after[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
+            !isDeepStrictEqual(withoutLayout(widget),withoutLayout(target)))
+            throw Error("Guarded native Card layout did not preserve schema, fields or untargeted observed widget state.");
+        }
         if (
           expectedFilters !== undefined &&
           !verifyWidgetFiltersUpdate(widget,afterTableResponse,after[FILTERS_METADATA],expectedFilters)
@@ -2593,6 +2608,7 @@ export class AuthorizedGristService {
           ...(guardedFilters?{changed:filtersChanged,persistedFiltersVerified:true,nativeSelectionQualified:false}:{}),
           ...(guardedFieldOrder?{changed:fieldOrderChanged,persistedFieldOrderVerified:true,nativeRenderingQualified:false}:{}),
           ...(guardedCalendar?{changed:expectedCalendarConfig?.changed,persistedCalendarConfigVerified:true,nativeRenderingQualified:false}:{}),
+          ...(guardedCardLayout?{changed:expectedCardLayout?.changed,persistedCardLayoutVerified:true,nativeRenderingQualified:false}:{}),
           ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
           ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
           ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),

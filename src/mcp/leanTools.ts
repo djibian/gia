@@ -570,7 +570,7 @@ const cardLayoutUpdateSchema = z
   .object({
     root: cardLayoutNodeSchema
   })
-  .strict();
+  .strict().meta({id:"GiaCardLayout"});
 
 const pageLayoutUpdateSchema = z
   .object({
@@ -661,6 +661,7 @@ function widgetUpdateSchema() {
       visibleFields: widgetVisibleFieldsSchema.optional(),
       expectedVisibleFieldOrder: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS).optional(),
       cardLayout: cardLayoutUpdateSchema.optional(),
+      expectedCardLayout: cardLayoutUpdateSchema.optional(),
       filters: widgetFilterUpdateSchema.optional(),
       expectedFilters: widgetFilterUpdateSchema.optional()
     })
@@ -697,6 +698,9 @@ function widgetUpdateSchema() {
     .refine(value=>value.expectedChartAppearance===undefined||(value.chartAppearance!==undefined&&
       samePresentationPatchKeys(value.chartAppearance,value.expectedChartAppearance)),
       "Expected chart appearance must select the same fields as the desired patch.")
+    .refine(value=>value.expectedCardLayout===undefined||(value.cardLayout!==undefined&&
+      Object.entries(value).every(([key,field])=>key==="cardLayout"||key==="expectedCardLayout"||field===undefined)),
+      "Expected Card layout requires a standalone desired Card layout.")
     .refine(value=>value.expectedCalendarConfig===undefined||(value.calendarConfig!==undefined&&
       Object.entries(value).every(([key,field])=>key==="calendarConfig"||key==="expectedCalendarConfig"||field===undefined)&&
       [...Object.values(value.calendarConfig),...Object.values(value.expectedCalendarConfig)].every(id=>id===undefined||PUBLIC_FORMULA_COLUMN_ID.test(id))),
@@ -810,6 +814,7 @@ function normalizeWidgetUpdate(
     ...(update.cardLayout !== undefined
       ? { cardLayout: update.cardLayout }
       : {}),
+    ...(update.expectedCardLayout!==undefined?{expectedCardLayout:update.expectedCardLayout}:{}),
     ...(update.filters !== undefined ? {filters:normalizeFilterUpdates(update.filters)} : {}),
     ...(update.expectedFilters !== undefined ? {expectedFilters:normalizeFilterUpdates(update.expectedFilters)} : {})
   };
