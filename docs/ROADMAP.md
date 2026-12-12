@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Guard standalone saved-widget sort reconciliation with an optional complete
-expected stable-column sort, using the existing native resolver and exact
-comparison for expected-or-desired, no-dispatch replay and preview. Verify
-fresh visible schema and widget identity and persisted untargeted widget
-state. Preserve legacy unguarded behavior; no sort execution, inferred
-historical identity, raw native refs or atomic CAS. Qualify on disposable
-Grist with conflict, preview, mutation and replay witnesses.
+No selected unfinished work.
 
 ## Deferred work
 

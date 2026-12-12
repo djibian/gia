@@ -358,7 +358,7 @@ const widgetSortSchema = z
       })
       .strict()
   )
-  .max(MAX_WIDGET_SORT_COLUMNS);
+  .max(MAX_WIDGET_SORT_COLUMNS).meta({id:"GiaWidgetSort"});
 
 const customWidgetMappingValueSchema = z.union([
   columnIdSchema,
@@ -636,6 +636,7 @@ function widgetUpdateSchema() {
         textSize:z.number().finite().min(1).max(96).nullable().optional()
       }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"Supply a chart appearance key.").optional(),
       sort: widgetSortSchema.nullable().optional(),
+      expectedSort: widgetSortSchema.nullable().optional(),
       selectBy: z
         .object({
           sourceWidgetId: positiveIdSchema,
@@ -679,6 +680,10 @@ function widgetUpdateSchema() {
       const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
       return !key||Object.entries(value).every(([name,field])=>name===key||field===undefined);
     },"Chart roles and appearance must be separate bounded intentions.")
+    .refine(value=>value.expectedSort===undefined||(value.sort!==undefined&&
+      Object.entries(value).every(([key,field])=>key==="sort"||key==="expectedSort"||field===undefined)&&
+      [...(value.sort??[]),...(value.expectedSort??[])].every(item=>PUBLIC_FORMULA_COLUMN_ID.test(item.columnId))),
+      "Expected saved sort requires a standalone sort update with public stable column IDs.")
     .refine(value=>(value.gridOptions?.frozenColumnIds===undefined&&value.gridOptions?.rowHeight===undefined)||
       Object.entries(value).every(([key,field])=>key==="gridOptions"||field===undefined),
       "Frozen columns and row height require a standalone gridOptions update.");
@@ -696,6 +701,7 @@ function normalizeWidgetUpdate(
     ...(update.chartConfig !== undefined ? { chartConfig: update.chartConfig } : {}),
     ...(update.chartAppearance !== undefined ? { chartAppearance: update.chartAppearance } : {}),
     ...(update.sort !== undefined ? { sort: update.sort } : {}),
+    ...(update.expectedSort !== undefined ? { expectedSort: update.expectedSort } : {}),
     ...(update.selectBy !== undefined ? { selectBy: update.selectBy } : {}),
     ...(update.customWidgetSettings !== undefined
       ? {

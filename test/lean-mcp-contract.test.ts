@@ -2051,3 +2051,20 @@ test("guarded style attributes use the same closed keys and update-only scope",a
     {...input,expected,tableId:"_grist_Tables"}])
     assert.equal(schema.safeParse(invalid).success,false);
 });
+
+test("expected saved sort is a closed standalone public stable-column intention",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{sort:[{columnId:"Name",direction:"desc"}],expectedSort:null}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedSort:null},{...input.update,title:"Other"},
+    {...input.update,expectedSort:[{columnId:"gristHelper_Display",direction:"asc",privateRef:2}]},
+    {...input.update,sort:[{columnId:"_grist_Private",direction:"asc"}]},
+    {...input.update,expectedSort:[{columnId:12,direction:"asc"}]}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});
