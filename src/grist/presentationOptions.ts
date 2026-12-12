@@ -71,7 +71,7 @@ export function samePresentationPatchKeys(update:unknown,expected:unknown):boole
   return !!a&&!!b&&isDeepStrictEqual(Object.keys(a).sort(),Object.keys(b).sort());
 }
 export function planGuardedPresentation<S,T extends object,P extends {changed:boolean}>(
-  before:S,update:T,expected:T|undefined,plan:(before:S,update:T)=>P,domain:"presentation"|"Form"="presentation"
+  before:S,update:T,expected:T|undefined,plan:(before:S,update:T)=>P,domain:"presentation"|"Form"|"chart appearance"="presentation"
 ):P {
   const desired=plan(before,update);
   if(expected===undefined)return desired;
