@@ -621,22 +621,25 @@ const chartAppearancePatchSchema=z.object({
         textSize:z.number().finite().min(1).max(96).nullable().optional()
       }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"Supply a chart appearance key.").meta({id:"GiaChartAppearancePatch"});
 
-function widgetUpdateSchema() {
-  return z
-    .object({
-      title: z.string().optional(),
-      description: z.string().optional(),
-      chartType: z.enum(GRIST_CHART_TYPES).optional(),
-      chartConfig:z.object({
+const chartConfigSchema=z.object({
         xColumnId:publicStableIdSchema,
         seriesColumnIds:z.array(publicStableIdSchema).max(MAX_CHART_SERIES),
-        splitColumnId:publicStableIdSchema.optional(),
+        splitColumnId:publicStableIdSchema.meta({id:"GiaChartConfig"});
         labelColumnId:publicStableIdSchema.optional()
       }).strict().refine(config=>{
         const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),
           ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
         return new Set(ids).size===ids.length;
       },"Chart role columns must be distinct.").optional(),
+
+function widgetUpdateSchema() {
+  return z
+    .object({
+      title: z.string().optional(),
+      description: z.string().optional(),
+      chartType: z.enum(GRIST_CHART_TYPES).optional(),
+      chartConfig:chartConfigSchema.optional(),
+      expectedChartConfig:chartConfigSchema.optional(),
       chartAppearance:chartAppearancePatchSchema.optional(),
       expectedChartAppearance:chartAppearancePatchSchema.optional(),
       sort: widgetSortSchema.nullable().optional(),
@@ -685,8 +688,11 @@ function widgetUpdateSchema() {
     ).refine(value=>{
       const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
       return !key||Object.entries(value).every(([name,field])=>name===key||
-        (key==="chartAppearance"&&name==="expectedChartAppearance")||field===undefined);
+        (key==="chartAppearance"&&name==="expectedChartAppearance")||
+        (key==="chartConfig"&&name==="expectedChartConfig")||field===undefined);
     },"Chart roles and appearance must be separate bounded intentions.")
+    .refine(value=>value.expectedChartConfig===undefined||value.chartConfig!==undefined,
+      "Expected chart roles require a desired chart configuration.")
     .refine(value=>value.expectedChartAppearance===undefined||(value.chartAppearance!==undefined&&
       samePresentationPatchKeys(value.chartAppearance,value.expectedChartAppearance)),
       "Expected chart appearance must select the same fields as the desired patch.")
@@ -717,6 +723,7 @@ function normalizeWidgetUpdate(
       : {}),
     ...(update.chartType !== undefined ? { chartType: update.chartType } : {}),
     ...(update.chartConfig !== undefined ? { chartConfig: update.chartConfig } : {}),
+    ...(update.expectedChartConfig !== undefined ? {expectedChartConfig:update.expectedChartConfig} : {}),
     ...(update.chartAppearance !== undefined ? { chartAppearance: update.chartAppearance } : {}),
     ...(update.expectedChartAppearance !== undefined ? {expectedChartAppearance:update.expectedChartAppearance} : {}),
     ...(update.sort !== undefined ? { sort: update.sort } : {}),

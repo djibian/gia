@@ -2312,6 +2312,16 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   identity on synthetic split bar, ordered bar/line/area series, labelled
   scatter, weighted pie and native occurrence-count donut. No model-facing
   browser or chart rendering channel is exposed.
+  Optional `expectedChartConfig` on a standalone chartConfig uses the same
+  complete mapping. Both inputs run the existing planner, including protected
+  field removal checks even on replay. Requires public table identity,
+  distinct native field positions, explicit Boolean multiseries and
+  isXAxisUndefined:false. At least one plan must require no change; conflicting
+  roles or noncanonical role metadata refuse before preview/dispatch.
+  A desired replay sends no write; existing native freshness, exact options,
+  desired roles and retained-field verification remain, with distinct positions,
+  visible schema and untargeted observed widget state checked on readback.
+  No historical identity, rendering or atomic CAS. Omission retains legacy behavior.
 - `chartAppearance` is a separate differential `update_widget` intention.
   Optional `expectedChartAppearance` uses the same closed patch and identical
   selected keys. The entire selected persisted state must match expected or

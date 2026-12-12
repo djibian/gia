@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Guard standalone native chart role configuration with an optional complete
-expected role mapping. Reuse the current differential planner for both inputs
-and compare their no-change state, requiring public stable identity, distinct
-native positions and explicit canonical role flags. Preserve protected field
-ownership, existing freshness/readback and no-write replay; qualify conflict,
-preview, mutation, replay and restoration on disposable Grist. No chart engine,
-new authority, historical identity or atomic CAS.
+No selected unfinished work.
 
 ## Deferred work
 

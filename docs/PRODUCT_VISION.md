@@ -145,6 +145,9 @@ No effective selection, historical identity or atomic CAS is inferred.
 Native bar/line/area, unsplit pie/donut and labelled unsplit scatter chart
 role configuration uses existing ordered widget fields and differential
 section options with stable axis, series, label and split identities.
+Optional complete expected roles reuse both native differential plans for
+expected-or-desired comparison with explicit role flags, protected field
+ownership and no-write replay; no new renderer or historical identity guarantee.
 Differential native chart appearance preserves even protected field roles
 and other section options, with disposable native plot qualification.
 Optional expected appearance reuses the exact selected option-patch guard

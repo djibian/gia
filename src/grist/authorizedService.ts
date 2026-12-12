@@ -45,7 +45,7 @@ import type {
   UpdateGristRecord
 } from "./client.js";
 import type { GristChartType } from "./chartTypes.js";
-import { resolveChartConfigUpdate, verifyChartFieldPreservation, resolveChartAppearanceUpdate, type ChartConfigInput, type ChartAppearanceInput } from "./chartConfig.js";
+import { planGuardedChartConfig, verifyChartFieldPreservation, resolveChartAppearanceUpdate, type ChartConfigInput, type ChartAppearanceInput } from "./chartConfig.js";
 import {
   resolveCalendarConfigUpdate,
   sameCalendarConfig,
@@ -152,6 +152,7 @@ export interface PageWidgetUpdateInput {
   description?: string;
   chartType?: GristChartType;
   chartConfig?: ChartConfigInput;
+  expectedChartConfig?: ChartConfigInput;
   chartAppearance?: ChartAppearanceInput;
   expectedChartAppearance?: ChartAppearanceInput;
   sort?: readonly WidgetSortInput[] | null;
@@ -2043,10 +2044,13 @@ export class AuthorizedGristService {
       !validGuardedFieldOrder(update.visibleFields,update.expectedVisibleFieldOrder)))
       throw Error("Expected grid field order requires a standalone complete public field permutation without widths.");
     const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
+    if(update.expectedChartConfig!==undefined&&update.chartConfig===undefined)
+      throw Error("Expected chart roles require a desired chart configuration.");
     if(update.expectedChartAppearance!==undefined&&update.chartAppearance===undefined)
       throw Error("Expected chart appearance requires a desired chart appearance patch.");
     if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&
-      !(chartIntention==="chartAppearance"&&key==="expectedChartAppearance")&&value!==undefined)) {
+      !(chartIntention==="chartAppearance"&&key==="expectedChartAppearance")&&
+      !(chartIntention==="chartConfig"&&key==="expectedChartConfig")&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
     const frozenIntent=update.gridOptions?.frozenColumnIds!==undefined;
@@ -2175,7 +2179,7 @@ export class AuthorizedGristService {
       }
 
       const expectedChartConfig=update.chartConfig!==undefined?
-        resolveChartConfigUpdate(target,tableResponse,before[SECTION_FIELDS_METADATA],update.chartConfig):undefined;
+        planGuardedChartConfig(target,tableResponse,before[SECTION_FIELDS_METADATA],update.chartConfig,update.expectedChartConfig):undefined;
       const expectedChartAppearance=update.chartAppearance!==undefined?
         planGuardedPresentation(target,update.chartAppearance,update.expectedChartAppearance,resolveChartAppearanceUpdate,"chart appearance"):undefined;
       const expectedChart=expectedChartConfig??expectedChartAppearance;
@@ -2376,7 +2380,9 @@ export class AuthorizedGristService {
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
-      const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&(!guardedFieldOrder||fieldOrderChanged)&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
+      const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&(!guardedFieldOrder||fieldOrderChanged)&&
+        (update.expectedChartConfig===undefined||expectedChartConfig?.changed===true)&&
+        expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
           pendingNativeDispatch: dispatchCandidate && this.uiActions.previewPageWidgetUpdate(widgetId, adapterUpdate)};
@@ -2493,6 +2499,15 @@ export class AuthorizedGristService {
           !isDeepStrictEqual(widget.chartConfig,expectedChartConfig.chartConfig)||
           !verifyChartFieldPreservation(widget,after[SECTION_FIELDS_METADATA],expectedChartConfig))) {
           throw new Error("Updated native chart roles or retained field metadata differ on re-read.");
+        }
+        if(update.expectedChartConfig!==undefined) {
+          const withoutRoles=(w:GristPageWidget)=>({...w,options:undefined,visibleFields:undefined,
+            visibleFieldsNormalizationIncomplete:undefined,chartConfig:undefined,chartConfigNormalizationIncomplete:undefined});
+          const currentFields=existingWidgetFields(widget,afterTableResponse,after[SECTION_FIELDS_METADATA]);
+          if(!currentFields||new Set(currentFields.map(field=>field.parentPos)).size!==currentFields.length||
+            !isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(withoutRoles(widget),withoutRoles(target)))
+            throw Error("Guarded native chart roles did not preserve visible schema or untargeted observed widget state.");
         }
         if (
           expectedCalendarConfig !== undefined &&

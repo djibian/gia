@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeChartConfig,resolveChartConfigUpdate,verifyChartFieldPreservation,normalizeChartAppearance,resolveChartAppearanceUpdate,type ChartAppearanceInput } from "../src/grist/chartConfig.js";
+import { normalizeChartConfig,resolveChartConfigUpdate,planGuardedChartConfig,verifyChartFieldPreservation,normalizeChartAppearance,resolveChartAppearanceUpdate,type ChartAppearanceInput } from "../src/grist/chartConfig.js";
 
 import { planGuardedPresentation } from "../src/grist/presentationOptions.js";
 
@@ -101,4 +101,23 @@ test("guarded chart appearance matches exact persisted selected options without 
   assert.throws(()=>planGuardedPresentation(empty,{stacked:true},{stacked:false},resolveChartAppearanceUpdate,"chart appearance"),/differs from expected and desired/);
   assert.equal(planGuardedPresentation(empty,{stacked:true} as ChartAppearanceInput,{stacked:null},resolveChartAppearanceUpdate,"chart appearance").changed,true);
   assert.equal(planGuardedPresentation(empty,{stacked:null} as ChartAppearanceInput,{stacked:true},resolveChartAppearanceUpdate,"chart appearance").changed,false);
+});
+
+test("guarded chart roles compare complete native plans with explicit flags and protected ownership",()=>{
+  const target={...widget,options:{...widget.options,multiseries:false,isXAxisUndefined:false}};
+  const desired={...baseConfig,seriesColumnIds:["Second","Amount"]};
+  const third={xColumnId:"Category",seriesColumnIds:["Amount"]};
+  const plan=planGuardedChartConfig(target,tables,fields,desired,baseConfig);
+  assert.equal(plan.changed,true);
+  assert.equal(plan.fields.reposition.length,2);
+  assert.throws(()=>planGuardedChartConfig(target,tables,fields,desired,third),/conflict/);
+  const reordered={records:[field(31,11,1),field(32,13,3),field(33,14,2)]};
+  assert.equal(planGuardedChartConfig(target,tables,reordered,desired,baseConfig).changed,false);
+  assert.throws(()=>planGuardedChartConfig(target,tables,reordered,desired,{...third,seriesColumnIds:["Group"]}),/compatible types/);
+  const protectedRows=structuredClone(reordered);
+  protectedRows.records[2]!.fields.widgetOptions='{"protected":true}';
+  assert.throws(()=>planGuardedChartConfig(target,tables,protectedRows,desired,third),/protected local/);
+  assert.throws(()=>planGuardedChartConfig(widget,tables,fields,desired,baseConfig),/complete public native role metadata/);
+  const ambiguous={records:[field(31,11,1),field(32,13,2),field(33,14,2)]};
+  assert.throws(()=>planGuardedChartConfig(target,tables,ambiguous,desired,baseConfig),/distinct field positions/);
 });
