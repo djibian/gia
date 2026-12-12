@@ -258,9 +258,10 @@ function bridgeEnvironment(options: {
     GRIST_WRITE_BATCH_RECORDS: String(COMPAT_TOOL_LIMITS.writeBatchRecords),
     GRIST_NATIVE_LOOKUP_VERSION: required("GRIST_COMPAT_VERSION"),
     GRIST_MAX_SCHEMA_ITEMS: String(COMPAT_TOOL_LIMITS.maxSchemaItems),
-    // Disposable comprehensive native matrix exceeds the default production
-    // request/minute ceiling. Dedicated rate limiter tests verify enforcement.
-    MCP_PRINCIPAL_RATE_LIMIT_PER_MINUTE: "1000",
+    // Disposable comprehensive native matrix now exceeds 1000 requests in
+    // one minute on fast runners. Keep a finite fixture-only budget; dedicated
+    // rate limiter tests verify enforcement and the production default is unchanged.
+    MCP_PRINCIPAL_RATE_LIMIT_PER_MINUTE: "2000",
     MCP_AUTH_MODE: "static",
     // Synthetic compatibility fixture explicitly opts into the sensitive source scope.
     MCP_CAPABILITIES: "doc:read,doc:write,doc.schema:write,doc:download",
