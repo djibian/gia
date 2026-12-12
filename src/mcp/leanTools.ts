@@ -518,6 +518,9 @@ const gridOptionsUpdateSchema = z
     "At least one grid display option must be supplied."
   );
 
+const pageOrderSchema=z.array(positiveIdSchema).min(1).max(MAX_PAGE_ORDER_PAGES)
+  .refine(ids=>new Set(ids).size===ids.length,"Page IDs must be unique.").meta({id:"GiaPageOrder"});
+
 const pageLayoutNodeSchema: z.ZodType<NormalizedPageLayoutNode> = z.lazy(() =>
   z.union([
     z
@@ -2270,14 +2273,7 @@ export function registerLeanTools(
             action: z.literal("reorder_pages"),
             preview:z.literal(true).optional(),
             documentId: documentIdSchema,
-            pageIds: z
-              .array(positiveIdSchema)
-              .min(1)
-              .max(MAX_PAGE_ORDER_PAGES)
-              .refine(
-                (ids) => new Set(ids).size === ids.length,
-                "Page IDs must be unique."
-              )
+            pageIds:pageOrderSchema,expected:pageOrderSchema.optional()
           })
           .strict(),
         z.object({
@@ -2411,7 +2407,9 @@ export function registerLeanTools(
             );
           case "reorder_pages":
             return textResult(
-              await grist.reorderPages(input.documentId, input.pageIds,...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}])
+              await grist.reorderPages(input.documentId,input.pageIds,
+                ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                  ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[]))
             );
           case "nest_page":
             return textResult(await grist.nestPage(

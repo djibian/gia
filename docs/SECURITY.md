@@ -128,7 +128,11 @@ operator-side Grist administration. See [Operations](OPERATIONS.md).
    grant, complete metadata checks, hierarchy/layout planners and applicable
    freshness checks. Only public page selectors and pending change or
    dispatch are returned, never private positions, names or layout metadata.
-   No native write, acceptance, reservation or rendering. The seven common/local differential
+   No native write, acceptance, reservation or rendering. Optional expected
+   page order reuses the same authorized hierarchy-preserving planner for both
+   complete public permutations, including replay; a third current order
+   refuses before preview or dispatch without private position disclosure,
+   new authority, extra native reads or CAS. The seven common/local differential
    presentation previews retain the existing schema-write grant, public
    column selectors, applicable Owner proof, existing local ownership,
    exact option planning and freshness check when a change is pending.

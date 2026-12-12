@@ -258,9 +258,10 @@ function bridgeEnvironment(options: {
     GRIST_WRITE_BATCH_RECORDS: String(COMPAT_TOOL_LIMITS.writeBatchRecords),
     GRIST_NATIVE_LOOKUP_VERSION: required("GRIST_COMPAT_VERSION"),
     GRIST_MAX_SCHEMA_ITEMS: String(COMPAT_TOOL_LIMITS.maxSchemaItems),
-    // Disposable comprehensive native matrix exceeds the default production
-    // request/minute ceiling. Dedicated rate limiter tests verify enforcement.
-    MCP_PRINCIPAL_RATE_LIMIT_PER_MINUTE: "1000",
+    // Disposable comprehensive native matrix now exceeds 1000 requests in
+    // one minute on fast runners. Keep a finite fixture-only budget; dedicated
+    // rate limiter tests verify enforcement and the production default is unchanged.
+    MCP_PRINCIPAL_RATE_LIMIT_PER_MINUTE: "2000",
     MCP_AUTH_MODE: "static",
     // Synthetic compatibility fixture explicitly opts into the sensitive source scope.
     MCP_CAPABILITIES: "doc:read,doc:write,doc.schema:write,doc:download",
@@ -3400,7 +3401,7 @@ async function run(): Promise<void> {
     const requestedOrder = [...navigation.navigationPageIds].reverse();
     const readNavigationPreviewMetadata=()=>gristApi(gristBaseUrl,apiKey,`/api/docs/${encodeURIComponent(documentId)}/tables/_grist_Pages/records?hidden=true`);
     const reorderPreviewBefore=await readNavigationPreviewMetadata();
-    const reorderIntent={action:"reorder_pages",documentId,pageIds:requestedOrder};
+    const reorderIntent={action:"reorder_pages",documentId,pageIds:requestedOrder,expected:navigation.navigationPageIds};
     const reorderPlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...reorderIntent,preview:true}),"native_reorder_preview");
     assert(isDeepStrictEqual(reorderPlanPreview,{documentId,pageIds:requestedOrder,preview:true,pendingChange:!isDeepStrictEqual(navigation.navigationPageIds,requestedOrder)})&&
       isDeepStrictEqual(await readNavigationPreviewMetadata(),reorderPreviewBefore),"native_reorder_preview_changed_state");
@@ -3515,6 +3516,32 @@ async function run(): Promise<void> {
       action: "unnest_page", documentId, pageId:nativeChildPageId
     }), "native_page_unnest_repeat") as {changed:boolean};
     assert(!repeatedUnnest.changed, "native_page_unnesting_repeated_write");
+    // Three newly created flat pages allow a third valid order, so refusal
+    // cannot be explained by membership or hierarchy validation alone.
+    const pageGuardNavigation=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"pages",documentId}),"native_page_guard_navigation");
+    assert(Array.isArray(pageGuardNavigation.navigationPageIds),"native_page_guard_ids_missing");
+    const pageGuardOriginal=pageGuardNavigation.navigationPageIds;
+    const pageGuardSelected=[ensuredNew.page.id,nativeParentPageId,nativeChildPageId];
+    assert(pageGuardSelected.every(id=>pageGuardOriginal.includes(id)),"native_page_guard_fixture_ids");
+    const pageGuardDesired=pageGuardOriginal.map(id=>pageGuardSelected.includes(id)?pageGuardSelected[(pageGuardSelected.indexOf(id)+1)%3]:id);
+    const pageGuardOther=pageGuardOriginal.map(id=>pageGuardSelected.includes(id)?pageGuardSelected[(pageGuardSelected.indexOf(id)+2)%3]:id);
+    const pageGuardBefore=await readNavigationPreviewMetadata();
+    const pageGuardIntent={action:"reorder_pages",documentId,pageIds:pageGuardDesired,expected:pageGuardOriginal};
+    assert(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{action:"reorder_pages",documentId,pageIds:pageGuardOther,preview:true}),"native_page_guard_valid_other").pendingChange===true,"native_page_guard_other_not_valid");
+    for(const preview of [false,true]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...pageGuardIntent,expected:pageGuardOther,...(preview?{preview:true}:{})});
+      assert(isDeepStrictEqual(await readNavigationPreviewMetadata(),pageGuardBefore),"native_page_guard_conflict_changed_state");
+    }
+    assert(resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...pageGuardIntent,preview:true}),"native_page_guard_pending").pendingChange===true&&
+      isDeepStrictEqual(await readNavigationPreviewMetadata(),pageGuardBefore),"native_page_guard_preview_changed_state");
+    const pageGuardWritten=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",pageGuardIntent),"native_page_guard_write");
+    assert(isDeepStrictEqual(pageGuardWritten.pageIds,pageGuardDesired),"native_page_guard_write_not_verified");
+    const pageGuardAfter=await readNavigationPreviewMetadata();
+    await callTool(bridgeBaseUrl,"grist_change_ui",pageGuardIntent);
+    assert(isDeepStrictEqual(await readNavigationPreviewMetadata(),pageGuardAfter),"native_page_guard_replay_changed_state");
+    await callTool(bridgeBaseUrl,"grist_change_ui",{...pageGuardIntent,pageIds:pageGuardOriginal,expected:pageGuardDesired});
+    const pageGuardRestored=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{action:"pages",documentId}),"native_page_guard_restored");
+    assert(isDeepStrictEqual(pageGuardRestored.navigationPageIds,pageGuardOriginal),"native_page_guard_restore_not_verified");
     const renamePreviewBefore=await constructionUiRead();
     const renamePlanPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{
       action:"rename_page",documentId,pageId:nativeChildPageId,name:"Preview only",preview:true

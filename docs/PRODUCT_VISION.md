@@ -14,7 +14,10 @@ The product supports resource discovery, compact structural inspection, bounded
 record/schema/document-metadata changes, stable human-facing Ref/RefList display
 selection, native pages/widgets, visible fields, saved filters and sorts, Card
 layouts, configured calendars, native summaries, hierarchy-preserving page
-ordering and empty-document/template bootstrap.
+ordering and empty-document/template bootstrap. Optional expected navigation
+order reuses the hierarchy-preserving reorder planner to refuse stale
+permutations before preview or dispatch, without assuming historical
+hierarchy or native atomic comparison.
 Native application ACL support combines bounded redacted structural inspection
 of ordered ordinary, general and special policy, user attributes, on-demand
 schema-impact references and persisted coverage; typed compositional ordinary

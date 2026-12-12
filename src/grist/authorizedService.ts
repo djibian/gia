@@ -1401,11 +1401,16 @@ export class AuthorizedGristService {
 
   async reorderPages(
     documentIdOrUrl: string,
-    pageIds: readonly number[], options:{preview?:boolean}={}
+    pageIds: readonly number[], options:{preview?:boolean;expected?:readonly number[]|undefined}={}
   ): Promise<unknown> {
     return this.execute("reorder_pages", documentIdOrUrl, pageIds.length, async (id) => {
       const before = await this.loadPageOrderSnapshot(id);
       const resolved = resolvePageOrderUpdate(before, pageIds);
+      if(options.expected!==undefined) {
+        const expected = resolvePageOrderUpdate(before, options.expected);
+        if(resolved.updates.length!==0&&expected.updates.length!==0)
+          throw new Error("Native page order differs from expected and desired; reconcile first.");
+      }
       if(options.preview===true)return {documentId:id,pageIds:[...pageIds],preview:true,pendingChange:resolved.updates.length!==0};
       if (resolved.updates.length === 0) return { documentId: id, pageIds: [...before.visiblePageIds] };
       await this.uiActions.reorderPages(id, resolved.updates);
