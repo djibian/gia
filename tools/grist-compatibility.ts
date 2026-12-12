@@ -8235,6 +8235,28 @@ async function run(): Promise<void> {
         action:"update_widget",documentId:filterDoc,pageId:page.page.id,widgetId,
         update:{sort:[{columnId:"Moment",direction:"asc"}]}
       });
+      const sortNative=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section/records?hidden=true") as MetaRecords;
+      const sortBefore=await sortNative(), filtersBeforeSort=await nativeFilters();
+      const priorSort=[{columnId:"Moment",direction:"asc"}], desiredSort=[{columnId:"Moment",direction:"desc"}];
+      const guardedSort={...pageTarget,action:"update_widget",update:{sort:desiredSort,expectedSort:priorSort}};
+      for(const preview of [true,undefined]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...guardedSort,
+          ...(preview?{preview}:{}),update:{...guardedSort.update,expectedSort:null}});
+      }
+      const sortPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...guardedSort,preview:true}),"native_sort_guard_preview");
+      assert(sortPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await sortNative(),sortBefore),"native_sort_guard_preview_dispatched");
+      const appliedSort=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guardedSort),"native_sort_guard_apply");
+      const sortAfter=await sortNative();
+      const withoutSort=(snapshot:MetaRecords)=>snapshot.records.map(row=>row.id===widget.widget.id?
+        {...row,fields:{...row.fields,sortColRefs:undefined}}:row);
+      assert(appliedSort.changed===true&&appliedSort.persistedSortVerified===true&&
+        !isDeepStrictEqual(sortAfter,sortBefore)&&isDeepStrictEqual(withoutSort(sortAfter),withoutSort(sortBefore))&&
+        isDeepStrictEqual(await nativeFilters(),filtersBeforeSort),"native_sort_guard_preservation_wrong");
+      const replaySort=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guardedSort),"native_sort_guard_replay");
+      assert(replaySort.changed===false&&replaySort.persistedSortVerified===true&&
+        isDeepStrictEqual(await sortNative(),sortAfter),"native_sort_guard_replay_dispatched");
+      await callTool(bridgeBaseUrl,"grist_change_ui",{...guardedSort,update:{sort:priorSort,expectedSort:desiredSort}});
+      assert(isDeepStrictEqual(await sortNative(),sortBefore),"native_sort_guard_restore_failed");
       const incoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
         action:"column_dependencies",documentId:filterDoc,tableId:"Dates",columnId:"Moment"
       }),"native_incoming_ui") as {

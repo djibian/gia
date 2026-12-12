@@ -24,8 +24,9 @@ const expandedTables = {
   ]
 };
 
-function authorizedHarness() {
+function authorizedHarness(options:{driftOnRead?:number;deny?:boolean}={}) {
   let sortColRefs: Array<number | string> = [];
+  let sectionReads=0;
   const uiCalls: unknown[] = [];
   const listTableOptions: unknown[] = [];
 
@@ -50,6 +51,7 @@ function authorizedHarness() {
         };
       }
       if (tableId === "_grist_Views_section") {
+        if(++sectionReads===options.driftOnRead)sortColRefs=[-22];
         return {
           records: [
             {
@@ -81,7 +83,10 @@ function authorizedHarness() {
       _principal: Principal,
       documentId: string,
       _capability: string
-    ) => documentId
+    ) => {
+      if(options.deny)throw Error("denied");
+      return documentId;
+    }
   } as unknown as AuthorizationService;
 
   const audit = {
@@ -102,6 +107,7 @@ function authorizedHarness() {
   };
 
   const uiActions = {
+    previewPageWidgetUpdate: (_widgetId:number,update:{sortColRefs?:Array<number|string>})=>update.sortColRefs!==undefined,
     updatePageWidget: async (
       documentId: string,
       widgetId: number,
@@ -111,6 +117,7 @@ function authorizedHarness() {
       if (update.sortColRefs !== undefined) {
         sortColRefs = [...update.sortColRefs];
       }
+      return true;
     }
   } as unknown as GristUiActionsAdapter;
 
@@ -251,4 +258,42 @@ test("null clears saved sort and unknown columns fail before write", async () =>
     /does not exist/
   );
   assert.deepEqual(invalid.uiCalls, []);
+});
+
+test("guarded saved sort refuses stale or invalid intent, previews, writes and replays",async()=>{
+  const {service,uiCalls}=authorizedHarness();
+  const sort=[{columnId:"Nom",direction:"desc",naturalSort:true}] as const;
+  const other=[{columnId:"Score",direction:"asc"}] as const;
+  const input={sort,expectedSort:null};
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,11,{sort,expectedSort:other},{preview:true}),/conflicts/);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,11,{sort,expectedSort:other}),/conflicts/);
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,11,{...input,title:"Other"}),/standalone/);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,11,input,{preview:true}),
+    {documentId:"doc-1",pageId:7,widgetId:11,preview:true,pendingNativeDispatch:true});
+  assert.equal(uiCalls.length,0);
+  const applied=await service.updatePageWidget("doc-1",7,11,input) as {changed:boolean;persistedSortVerified:boolean};
+  assert.equal(applied.changed,true);
+  assert.equal(applied.persistedSortVerified,true);
+  const replay=await service.updatePageWidget("doc-1",7,11,input) as {changed:boolean;persistedSortVerified:boolean};
+  assert.equal(replay.changed,false);
+  assert.equal(replay.persistedSortVerified,true);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,11,input,{preview:true}),
+    {documentId:"doc-1",pageId:7,widgetId:11,preview:true,pendingNativeDispatch:false});
+  await assert.rejects(()=>service.updatePageWidget("doc-1",7,11,{sort,expectedSort:[{columnId:"Missing",direction:"asc"}]}),/does not exist/);
+  assert.equal(uiCalls.length,1);
+  await service.updatePageWidget("doc-1",7,11,{sort:null,expectedSort:sort});
+  assert.equal(uiCalls.length,2);
+});
+
+test("guarded saved sort retains authorization, fresh preflight and readback",async()=>{
+  const input={sort:[{columnId:"Nom",direction:"asc"}] as const,expectedSort:null};
+  const denied=authorizedHarness({deny:true});
+  await assert.rejects(()=>denied.service.updatePageWidget("doc-1",7,11,input),/denied/);
+  assert.equal(denied.uiCalls.length,0);
+  const drift=authorizedHarness({driftOnRead:2});
+  await assert.rejects(()=>drift.service.updatePageWidget("doc-1",7,11,input,{preview:true}),/changed before writing/);
+  assert.equal(drift.uiCalls.length,0);
+  const after=authorizedHarness({driftOnRead:3});
+  await assert.rejects(()=>after.service.updatePageWidget("doc-1",7,11,input),/saved sort/);
+  assert.equal(after.uiCalls.length,1);
 });

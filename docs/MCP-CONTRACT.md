@@ -2335,6 +2335,18 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   scroll behavior or access control.
 - Saved sort uses at most 20 stable columns with asc/desc, optional emptyLast,
   Text-only naturalSort and Choice/ChoiceList-only orderByChoice; null/[] clears it.
+  Optional `update.expectedSort` uses that same complete specification in a
+  standalone `update_widget` sort update. Both inputs resolve against current
+  visible schema, with public table/column IDs and complete native sort metadata.
+  Exact stored native sort must equal the resolved expected or desired sequence;
+  unsupported/noncanonical encodings and conflicts refuse before preview/dispatch.
+  A desired replay sends no write. The guarded path rechecks visible schema and
+  widget before dispatch/preview, verifies the exact native sort and untargeted
+  observed widget state afterward, and returns `changed`,
+  `persistedSortVerified:true` and `nativeRenderingQualified:false`.
+  Preview returns only the existing pendingNativeDispatch observation. This
+  is not historical identity, effective sort order, rendering or atomic CAS.
+  Omitting expectedSort retains the legacy update behavior.
 - Card/Card List layout is a complete tree over current visible fields, bounded
   to 500 nodes and depth 50 with finite positive sizes. `visibleFields` and
   `cardLayout` cannot be combined in one update; update the visible set first.

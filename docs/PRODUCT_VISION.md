@@ -126,6 +126,10 @@ public target and pending-change status, not candidate visibility or access.
 Optional expected predicates reuse that same native compiler and differential
 plan to require exact expected or desired persisted text/parsed state,
 including absence, without extra native reads or inferred logical equivalence.
+Native saved widget sort also supports a standalone optional complete expected
+sort, using the existing native resolver and exact persisted comparison,
+no-write preview/replay, fresh schema/widget check and verified readback.
+No effective row order, historical identity or atomic CAS is inferred.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.

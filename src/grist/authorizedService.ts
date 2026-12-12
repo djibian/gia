@@ -154,6 +154,7 @@ export interface PageWidgetUpdateInput {
   chartConfig?: ChartConfigInput;
   chartAppearance?: ChartAppearanceInput;
   sort?: readonly WidgetSortInput[] | null;
+  expectedSort?: readonly WidgetSortInput[] | null;
   selectBy?: (ColumnSelectByInput & { trustedSourceKey?: string | undefined }) | null;
   customWidgetSettings?: CustomWidgetSettingsUpdateInput;
   calendarConfig?: CalendarConfigInput;
@@ -2021,6 +2022,12 @@ export class AuthorizedGristService {
         "visibleFields and cardLayout are separate bounded intentions; update visible fields first, then set the card layout."
       );
     }
+    const guardedSort=update.expectedSort!==undefined;
+    if(guardedSort&&(update.sort===undefined||
+      Object.entries(update).some(([key,value])=>key!=="sort"&&key!=="expectedSort"&&value!==undefined)||
+      [...(update.sort??[]),...(update.expectedSort??[])].some(item=>!PUBLIC_FORMULA_COLUMN_ID.test(item.columnId)))) {
+      throw Error("Expected saved sort requires a standalone sort update with public stable column IDs.");
+    }
     const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
     if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
@@ -2136,7 +2143,17 @@ export class AuthorizedGristService {
         update.sort !== undefined
           ? resolveWidgetSort(target, tableResponse, update.sort)
           : undefined;
-      if (expectedSortColRefs !== undefined) {
+      let sortChanged=true;
+      if(update.expectedSort!==undefined) {
+        if(!target.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
+          target.sortNormalizationIncomplete!==false||expectedSortColRefs===undefined)
+          throw Error("Complete public native saved-sort metadata required.");
+        const prior=resolveWidgetSort(target,tableResponse,update.expectedSort);
+        sortChanged=!sameSortSpec(target.sortColRefs,expectedSortColRefs);
+        if(sortChanged&&!sameSortSpec(target.sortColRefs,prior))
+          throw Error("Native saved sort conflicts with expected and desired state; reconcile first.");
+      }
+      if (expectedSortColRefs !== undefined&&sortChanged) {
         adapterUpdate.sortColRefs = expectedSortColRefs;
       }
 
@@ -2311,19 +2328,19 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||verifiedGridIntent) {
+      if(expectedChart||verifiedGridIntent||guardedSort) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
-        const fresh=await this.loadDocumentUi(id,freshTables,true,false);
+        const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort,false);
         assertCompleteUiSnapshot(fresh);
         const current=fresh.pages.find(candidate=>candidate.id===pageId)?.widgets.find(candidate=>candidate.id===widgetId);
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
           !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])) {
-          throw new Error(verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          throw new Error(guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
-      const dispatchCandidate = expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
+      const dispatchCandidate = sortChanged&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
           pendingNativeDispatch: dispatchCandidate && this.uiActions.previewPageWidgetUpdate(widgetId, adapterUpdate)};
@@ -2335,7 +2352,7 @@ export class AuthorizedGristService {
         const afterTableResponse =
           update.customWidgetSettings !== undefined ||
           update.calendarConfig !== undefined ||
-          chartIntention !== undefined || verifiedGridIntent ||
+          chartIntention !== undefined || verifiedGridIntent || guardedSort ||
           update.visibleFields !== undefined ||
           update.cardLayout !== undefined ||
           update.filters !== undefined
@@ -2399,6 +2416,12 @@ export class AuthorizedGristService {
           !sameSortSpec(widget.sortColRefs, expectedSortColRefs)
         ) {
           throw new Error(`Updated widget ${widgetId} did not match the requested saved sort on re-read.`);
+        }
+        if(guardedSort) {
+          const withoutSort=(w:GristPageWidget)=>({...w,sortColRefs:undefined,sort:undefined,sortNormalizationIncomplete:undefined});
+          if(widget.sortNormalizationIncomplete!==false||!isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(withoutSort(widget),withoutSort(target)))
+            throw Error("Native guarded saved sort did not preserve visible schema or untargeted widget state.");
         }
         if (
           expectedOptions !== undefined &&
@@ -2486,6 +2509,7 @@ export class AuthorizedGristService {
         }
         return { documentId: id, pageId,
           widget: {...projectPublicWidget(widget),...(frozenColumns?{frozenColumns}:{}),...(gridRowHeight?{gridRowHeight}:{})},
+          ...(guardedSort?{changed:sortChanged,persistedSortVerified:true,nativeRenderingQualified:false}:{}),
           ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
           ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
           ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),
