@@ -4,7 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-- Guard explicit attribute updates of one existing uniquely selected native conditional style rule across common column, raw-row and independent field owners. Reuse the generic expected-or-desired comparison and current differential style planner, with exactly the same selected attribute keys and explicit persisted values. Refuse conflict before preview or dispatch; preserve helpers, formulas, opaque attributes, neighboring rules, existing authorization and freshness/readback. No absent-attribute inference, formula/order/removal guard, rendering or atomic CAS claim.
+No selected unfinished work.
 
 ## Deferred work
 
