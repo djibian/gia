@@ -4,7 +4,13 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Guard standalone Card/Card List layout replacement with an optional complete
+expected stable-column tree. Reuse both existing native layout compilations;
+compare exact parsed persisted native trees, refusing implicit, stale-leaf or
+conflicting layout state. Require public field/table identity, reuse verified
+widget freshness and exact native layout, field and schema readback. Qualify
+conflict, preview, write, replay and restoration on disposable Grist. No local
+layout engine, new authority, rendering, historical identity or atomic CAS.
 
 ## Deferred work
 
