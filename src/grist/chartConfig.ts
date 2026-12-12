@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { tableColumnMaps } from "./tableColumnMaps.js";
-import { existingWidgetFields, resolveWidgetFieldsUpdate } from "./widgetFields.js";
+import { existingWidgetFields, resolveWidgetFieldsUpdate, nativeFieldRows, withoutPosition } from "./widgetFields.js";
 
 export const MAX_CHART_SERIES=12;
 export interface ChartConfigInput {
@@ -76,24 +76,6 @@ export function normalizeChartConfig(widget:ChartWidgetTarget,tableResponse:unkn
   return validConfig(widget,tableResponse,config)?{chartConfig:config}:{chartConfigNormalizationIncomplete:true};
 }
 
-function nativeFieldRows(widget:ChartWidgetTarget,sectionFields:unknown) {
-  const rows=record(sectionFields)?.records;
-  if(!Array.isArray(rows))throw new Error("Native chart field inventory is unavailable.");
-  const result=new Map<number,JsonRecord>();
-  for(const raw of rows) {
-    const row=record(raw),fields=record(row?.fields);
-    if(!row||!fields||typeof row.id!=="number"||!Number.isSafeInteger(row.id)||row.id<1||
-      typeof fields.parentId!=="number")throw new Error("Native chart field inventory is incomplete.");
-    if(fields.parentId!==widget.id)continue;
-    if(result.has(row.id))throw new Error("Native chart field identity is ambiguous.");
-    result.set(row.id,fields);
-  }
-  return result;
-}
-function withoutPosition(fields:JsonRecord):JsonRecord {
-  const {parentPos:_position,...rest}=fields;
-  return structuredClone(rest);
-}
 function removableField(fields:JsonRecord):boolean {
   // A role replacement must not implicitly discard separate field options or native helper ownership.
   return (fields.widgetOptions===""||fields.widgetOptions==="{}"||fields.widgetOptions===null)&&

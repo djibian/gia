@@ -53,7 +53,7 @@ import {
 } from "../grist/widgetSort.js";
 import {
   MAX_WIDGET_FIELD_WIDTH,
-  MAX_WIDGET_VISIBLE_FIELDS
+  MAX_WIDGET_VISIBLE_FIELDS, validGuardedFieldOrder
 } from "../grist/widgetFields.js";
 import {
   MAX_WIDGET_FILTERS,
@@ -652,6 +652,7 @@ function widgetUpdateSchema() {
       calendarConfig: calendarConfigSchema.optional(),
       gridOptions: gridOptionsUpdateSchema.optional(),
       visibleFields: widgetVisibleFieldsSchema.optional(),
+      expectedVisibleFieldOrder: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS).optional(),
       cardLayout: cardLayoutUpdateSchema.optional(),
       filters: widgetFilterUpdateSchema.optional(),
       expectedFilters: widgetFilterUpdateSchema.optional()
@@ -690,6 +691,10 @@ function widgetUpdateSchema() {
       Object.entries(value).every(([key,field])=>key==="filters"||key==="expectedFilters"||field===undefined)&&
       validGuardedFilterTargets(value.filters,value.expectedFilters)),
       "Expected saved filters require a standalone patch on the same distinct public columns with explicit pinning.")
+    .refine(value=>value.expectedVisibleFieldOrder===undefined||(value.visibleFields!==undefined&&
+      Object.entries(value).every(([key,field])=>key==="visibleFields"||key==="expectedVisibleFieldOrder"||field===undefined)&&
+      validGuardedFieldOrder(value.visibleFields,value.expectedVisibleFieldOrder)),
+      "Expected grid field order requires a standalone complete public field permutation without widths.")
     .refine(value=>(value.gridOptions?.frozenColumnIds===undefined&&value.gridOptions?.rowHeight===undefined)||
       Object.entries(value).every(([key,field])=>key==="gridOptions"||field===undefined),
       "Frozen columns and row height require a standalone gridOptions update.");
@@ -780,6 +785,7 @@ function normalizeWidgetUpdate(
           }))
         }
       : {}),
+    ...(update.expectedVisibleFieldOrder !== undefined ? {expectedVisibleFieldOrder:update.expectedVisibleFieldOrder} : {}),
     ...(update.cardLayout !== undefined
       ? { cardLayout: update.cardLayout }
       : {}),

@@ -2233,6 +2233,20 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
 - `visibleFields` is a complete ordered list of 0–200 current stable column IDs;
   optional widths are integers from 1–2000 pixels. Retained field-owned metadata
   is preserved. Hiding a field never deletes its table column.
+  Optional `update.expectedVisibleFieldOrder` is a complete ordered public
+  column ID array in a standalone native grid visibleFields reorder.
+  Both expected and desired must be complete permutations of the current
+  fields, with distinct native positions; desired entries must omit widths.
+  No addition, removal or resizing in guarded mode. Current order must equal
+  expected or desired; conflict refuses before preview/dispatch, desired
+  replay sends no write. Fresh schema/widget and native field inventory are
+  rechecked. Readback verifies order, exact retained native field identities
+  and metadata except positions, visible schema and untargeted observed widget
+  state. Returns `changed`, `persistedFieldOrderVerified:true` and
+  `nativeRenderingQualified:false`; preview retains pendingNativeDispatch.
+  The existing frozen count remains positional, so the frozen prefix may
+  change with field order. No historical identity, rendering or atomic CAS.
+  Omission retains legacy behavior.
 - `filters` patches at most 200 columns using include/exclude sets of at most 200
   scalar values, finite ordered numeric ranges, or removal. Date and DateTime
   range bounds also accept native relative-date arrays of one or two

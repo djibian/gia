@@ -138,7 +138,7 @@ import { approvedWidgets, assertTrustedWidgetSelectBySource, matchesTrustedWidge
   planTrustedWidgetInstall, planTrustedWidgetReferences,
   planTrustedWidgetRevisionUpdate, type TrustedWidgetReferences } from "./trustedWidgetInstall.js";
 import {
-  resolveWidgetFieldsUpdate,
+  resolveWidgetFieldsUpdate, validGuardedFieldOrder, guardWidgetFieldOrder, nativeFieldStateWithoutPosition,
   type WidgetFieldUpdateInput
 } from "./widgetFields.js";
 import {
@@ -160,6 +160,7 @@ export interface PageWidgetUpdateInput {
   calendarConfig?: CalendarConfigInput;
   gridOptions?: GridOptionsUpdateInput;
   visibleFields?: readonly WidgetFieldUpdateInput[];
+  expectedVisibleFieldOrder?: readonly string[];
   cardLayout?: CardLayoutUpdateInput;
   filters?: readonly WidgetFilterUpdateInput[];
   expectedFilters?: readonly WidgetFilterUpdateInput[];
@@ -2035,6 +2036,11 @@ export class AuthorizedGristService {
       !validGuardedFilterTargets(update.filters,update.expectedFilters))) {
       throw Error("Expected saved filters require a standalone patch on the same distinct public columns with explicit pinning.");
     }
+    const guardedFieldOrder=update.expectedVisibleFieldOrder!==undefined;
+    if(update.expectedVisibleFieldOrder!==undefined&&(!update.visibleFields||
+      Object.entries(update).some(([key,value])=>key!=="visibleFields"&&key!=="expectedVisibleFieldOrder"&&value!==undefined)||
+      !validGuardedFieldOrder(update.visibleFields,update.expectedVisibleFieldOrder)))
+      throw Error("Expected grid field order requires a standalone complete public field permutation without widths.");
     const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
     if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
@@ -2209,6 +2215,16 @@ export class AuthorizedGristService {
               update.visibleFields
             )
           : expectedChartConfig?.fields;
+      let guardedFieldState:ReturnType<typeof nativeFieldStateWithoutPosition>|undefined;
+      if(update.expectedVisibleFieldOrder!==undefined) {
+        if(target.type!=="record"||!target.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
+          !update.visibleFields||!expectedVisibleFields)
+          throw Error("Guarded visible field order requires a native grid on a public table.");
+        guardWidgetFieldOrder(target,tableResponse,before[SECTION_FIELDS_METADATA],
+          update.visibleFields,update.expectedVisibleFieldOrder,expectedVisibleFields);
+        guardedFieldState=nativeFieldStateWithoutPosition(target,before[SECTION_FIELDS_METADATA]);
+      }
+      const fieldOrderChanged=guardedFieldOrder&&!!expectedVisibleFields?.reposition.length;
       if (expectedVisibleFields !== undefined) {
         adapterUpdate.visibleFields = expectedVisibleFields;
       }
@@ -2343,7 +2359,7 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters) {
+      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters||guardedFieldOrder) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
         const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort&&!guardedFilters,guardedFilters);
         assertCompleteUiSnapshot(fresh);
@@ -2351,12 +2367,12 @@ export class AuthorizedGristService {
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
           !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
           !isDeepStrictEqual(fresh[FILTERS_METADATA],before[FILTERS_METADATA])) {
-          throw new Error(guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          throw new Error(guardedFieldOrder?"Native grid fields or schema changed before writing; reconcile first.":guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
-      const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
+      const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&(!guardedFieldOrder||fieldOrderChanged)&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
           pendingNativeDispatch: dispatchCandidate && this.uiActions.previewPageWidgetUpdate(widgetId, adapterUpdate)};
@@ -2495,6 +2511,15 @@ export class AuthorizedGristService {
             `Updated widget ${widgetId} did not match the requested visible fields on re-read.`
           );
         }
+        if(guardedFieldState) {
+          const withoutFields=(w:GristPageWidget)=>({...w,visibleFields:undefined,visibleFieldsNormalizationIncomplete:undefined});
+          const currentFields=existingWidgetFields(widget,afterTableResponse,after[SECTION_FIELDS_METADATA]);
+          if(!currentFields||new Set(currentFields.map(field=>field.parentPos)).size!==currentFields.length||
+            !isDeepStrictEqual(nativeFieldStateWithoutPosition(widget,after[SECTION_FIELDS_METADATA]),guardedFieldState)||
+            !isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(withoutFields(widget),withoutFields(target)))
+            throw Error("Native guarded grid field order did not preserve field identities, options, schema or untargeted widget state.");
+        }
         if (
           expectedCardLayout !== undefined &&
           (widget.cardLayoutNormalizationIncomplete ||
@@ -2533,6 +2558,7 @@ export class AuthorizedGristService {
           widget: {...projectPublicWidget(widget),...(frozenColumns?{frozenColumns}:{}),...(gridRowHeight?{gridRowHeight}:{})},
           ...(guardedSort?{changed:sortChanged,persistedSortVerified:true,nativeRenderingQualified:false}:{}),
           ...(guardedFilters?{changed:filtersChanged,persistedFiltersVerified:true,nativeSelectionQualified:false}:{}),
+          ...(guardedFieldOrder?{changed:fieldOrderChanged,persistedFieldOrderVerified:true,nativeRenderingQualified:false}:{}),
           ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
           ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
           ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),

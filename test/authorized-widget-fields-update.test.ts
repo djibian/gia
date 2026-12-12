@@ -6,10 +6,11 @@ import type { AuthorizationService } from "../src/auth/authorizationService.js";
 import type { Principal } from "../src/auth/principal.js";
 import { AuthorizedGristService } from "../src/grist/authorizedService.js";
 import type { GristService } from "../src/grist/service.js";
-import type { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
+import { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import type { WidgetFieldMutationPlan } from "../src/grist/widgetFields.js";
 
-function harness(applyWrite = true) {
+function harness(applyWrite = true,driftOnRead?:number,corruptRetained=false) {
+  let fieldReads=0;
   let nextFieldId = 200;
   let sectionFields = [
     {
@@ -92,7 +93,8 @@ function harness(applyWrite = true) {
         };
       }
       if (tableId === "_grist_Views_section_field") {
-        return { records: sectionFields };
+        if(++fieldReads===driftOnRead)sectionFields[0]!.fields.width++;
+        return { records: structuredClone(sectionFields) };
       }
       return { records: [] };
     }
@@ -120,14 +122,16 @@ function harness(applyWrite = true) {
     ]
   };
 
+  const previewAdapter=new GristUiActionsAdapter({applyUserActions:async()=>{throw Error("Preview dispatched.");}});
   const uiActions = {
+    previewPageWidgetUpdate:previewAdapter.previewPageWidgetUpdate.bind(previewAdapter),
     updatePageWidget: async (
       documentId: string,
       widgetId: number,
       update: { visibleFields?: WidgetFieldMutationPlan }
     ) => {
       writes.push({ documentId, widgetId, update });
-      if (!applyWrite || update.visibleFields === undefined) return;
+      if (!applyWrite || update.visibleFields === undefined) return true;
 
       const plan = update.visibleFields;
       const removed = new Set(plan.removeFieldIds);
@@ -141,6 +145,7 @@ function harness(applyWrite = true) {
         const field = sectionFields.find((candidate) => candidate.id === change.fieldId);
         if (field) field.fields.width = change.width;
       }
+      if(corruptRetained)sectionFields[0]!.fields.widgetOptions="changed";
       for (const change of plan.add) {
         sectionFields.push({
           id: nextFieldId++,
@@ -153,6 +158,7 @@ function harness(applyWrite = true) {
           }
         });
       }
+      return true;
     }
   } as unknown as GristUiActionsAdapter;
 
@@ -245,4 +251,41 @@ test("authorized widget-field update can clear all visible fields and verifies t
     currentSectionFields().filter((field) => field.fields.parentId === 21),
     []
   );
+});
+
+test("guarded grid field order is a complete permutation and preserves retained options",async()=>{
+  const {service,writes,currentSectionFields}=harness();
+  const prior=["Email","Name"],desired=[{columnId:"Name"},{columnId:"Email"}];
+  const input={visibleFields:desired,expectedVisibleFieldOrder:prior};
+  const base={documentId:"doc-1",pageId:7,widgetId:21,preview:true};
+  const before=structuredClone(currentSectionFields());
+  for(const invalid of [{...input,expectedVisibleFieldOrder:["Name","Name"]},
+    {...input,visibleFields:[{columnId:"City"},{columnId:"Name"}],expectedVisibleFieldOrder:["City","Name"]},
+    {...input,visibleFields:[{columnId:"Name",width:120},{columnId:"Email"}]},
+    {...input,visibleFields:[{columnId:"Name"}],expectedVisibleFieldOrder:["Name"]},
+    {...input,title:"Other"}])
+    await assert.rejects(service.updatePageWidget("doc-1",7,21,invalid),/permutation|membership/);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,input,{preview:true}),{...base,pendingNativeDispatch:true});
+  assert.equal(writes.length,0);
+  const applied=await service.updatePageWidget("doc-1",7,21,input) as {changed:boolean;persistedFieldOrderVerified:boolean};
+  assert.equal(applied.changed,true);
+  assert.equal(applied.persistedFieldOrderVerified,true);
+  const withoutPosition=(rows:typeof before)=>rows.map(row=>({...row,fields:{...row.fields,parentPos:0}}));
+  assert.deepEqual(withoutPosition(currentSectionFields()),withoutPosition(before));
+  const replay=await service.updatePageWidget("doc-1",7,21,input) as {changed:boolean};
+  assert.equal(replay.changed,false);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,input,{preview:true}),{...base,pendingNativeDispatch:false});
+  assert.equal(writes.length,1);
+});
+
+test("guarded grid field order detects raw metadata drift or collateral changes",async()=>{
+  const input={visibleFields:[{columnId:"Name"},{columnId:"Email"}],expectedVisibleFieldOrder:["Email","Name"]};
+  const drift=harness(true,2);
+  await assert.rejects(drift.service.updatePageWidget("doc-1",7,21,input,{preview:true}),/changed before writing/);
+  assert.equal(drift.writes.length,0);
+  const corrupt=harness(true,undefined,true);
+  await assert.rejects(corrupt.service.updatePageWidget("doc-1",7,21,input),/did not preserve/);
+  assert.equal(corrupt.writes.length,1);
+  const noWrite=harness(false);
+  await assert.rejects(noWrite.service.updatePageWidget("doc-1",7,21,input),/did not match the requested visible fields/);
 });
