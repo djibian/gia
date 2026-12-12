@@ -8279,8 +8279,27 @@ async function run(): Promise<void> {
       const fieldReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",fieldGuard),"native_field_guard_replay");
       assert(fieldReplay.changed===false&&fieldReplay.persistedFieldOrderVerified===true&&
         isDeepStrictEqual(await fieldNative(),fieldAfter),"native_field_guard_replay_dispatched");
-      await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuard,update:{visibleFields:fieldOrder(fieldPrior),expectedVisibleFieldOrder:fieldDesired}});
-      assert(isDeepStrictEqual(await fieldNative(),fieldBefore)&&isDeepStrictEqual(await markers(),["Near"]),"native_field_guard_restore_failed");
+      // Native positions encode order, not a portable numerical identity. Check
+      // the independent ordered native field IDs and retain exact other metadata.
+      const orderedFieldIds=(snapshot:MetaRecords)=>{
+        const rows=snapshot.records.filter(row=>row.fields.parentId===widget.widget.id);
+        const positions=rows.map(row=>row.fields.parentPos);
+        assert(rows.length===fieldPrior.length&&positions.every(pos=>typeof pos==="number"&&Number.isFinite(pos))&&
+          new Set(positions).size===positions.length,"native_field_guard_positions_ambiguous");
+        return rows.sort((a,b)=>Number(a.fields.parentPos)-Number(b.fields.parentPos)).map(row=>row.id);
+      };
+      const priorFieldIds=orderedFieldIds(fieldBefore);
+      assert(isDeepStrictEqual(orderedFieldIds(fieldAfter),[priorFieldIds[2],priorFieldIds[0],priorFieldIds[1]]),
+        "native_field_guard_native_order_wrong");
+      const fieldRestored=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuard,
+        update:{visibleFields:fieldOrder(fieldPrior),expectedVisibleFieldOrder:fieldDesired}}),"native_field_guard_restore");
+      const fieldRestoredNative=await fieldNative();
+      assert(fieldRestored.changed===true&&fieldRestored.persistedFieldOrderVerified===true,"native_field_guard_restore_unverified");
+      assert(isDeepStrictEqual(orderedFieldIds(fieldRestoredNative),priorFieldIds),"native_field_guard_restore_order_wrong");
+      assert(isDeepStrictEqual(fieldWithoutPosition(fieldRestoredNative),fieldWithoutPosition(fieldBefore)),
+        "native_field_guard_restore_metadata_wrong");
+      assert(isDeepStrictEqual(await nativeFilters(),fieldFiltersBefore),"native_field_guard_restore_filters_wrong");
+      assert(isDeepStrictEqual(await markers(),["Near"]),"native_field_guard_restore_csv_membership_wrong");
       const sortNative=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section/records?hidden=true") as MetaRecords;
       const sortBefore=await sortNative(), filtersBeforeSort=await nativeFilters();
       const priorSort=[{columnId:"Moment",direction:"asc"}], desiredSort=[{columnId:"Moment",direction:"desc"}];
