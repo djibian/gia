@@ -2121,3 +2121,22 @@ test("expected chart appearance shares the closed standalone patch shape",async(
     {...input.update,expectedChartAppearance:{orientation:"bad",stacked:false}}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected chart configuration shares the complete closed standalone role schema",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const desired={xColumnId:"Category",seriesColumnIds:["Second","Amount"]};
+  const prior={xColumnId:"Category",seriesColumnIds:["Amount","Second"]};
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{chartConfig:desired,expectedChartConfig:prior}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedChartConfig:prior},{...input.update,title:"Other"},
+    {...input.update,expectedChartConfig:{...prior,seriesColumnIds:["Amount","Amount"]}},
+    {...input.update,expectedChartConfig:{...prior,splitColumnId:"gristHelper_Display"}},
+    {...input.update,expectedChartConfig:{...prior,raw:true}}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

@@ -8390,6 +8390,42 @@ async function run(): Promise<void> {
       assert(replay.changed===false,"native_chart_roles_replay_not_noop");
       await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",
         update:{chartConfig:{xColumnId:"Category",seriesColumnIds:["Group"]}}});
+      const roleFields=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true") as MetaRecords;
+      const roleBefore=await roleFields(),roleSectionBefore=await section();
+      const reversedRoles={...chartConfig,seriesColumnIds:["Second","Amount"]};
+      const roleGuard={...target,action:"update_widget",update:{chartConfig:reversedRoles,expectedChartConfig:chartConfig}};
+      for(const preview of [true,undefined]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...roleGuard,...(preview?{preview}:{}),
+          update:{...roleGuard.update,expectedChartConfig:{xColumnId:"Category",seriesColumnIds:["Amount"]}}});
+      }
+      const rolePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...roleGuard,preview:true}),"native_chart_role_guard_preview");
+      assert(rolePreview.pendingNativeDispatch===true&&isDeepStrictEqual(await roleFields(),roleBefore)&&
+        isDeepStrictEqual(await section(),roleSectionBefore),"native_chart_role_guard_preview_changed");
+      const roleApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",roleGuard),"native_chart_role_guard_apply");
+      const roleAfter=await roleFields();
+      const nativeRoleIds=(snapshot:MetaRecords)=>{
+        const rows=snapshot.records.filter(row=>row.fields.parentId===widget.widget.id);
+        const positions=rows.map(row=>row.fields.parentPos);
+        assert(rows.length===4&&positions.every(pos=>typeof pos==="number"&&Number.isFinite(pos))&&
+          new Set(positions).size===positions.length,"native_chart_role_guard_ambiguous");
+        return rows.sort((a,b)=>Number(a.fields.parentPos)-Number(b.fields.parentPos)).map(row=>row.id);
+      };
+      const withoutRolePosition=(snapshot:MetaRecords)=>snapshot.records.map(row=>row.fields.parentId===widget.widget.id?
+        {...row,fields:{...row.fields,parentPos:undefined}}:row);
+      const roleIds=nativeRoleIds(roleBefore);
+      assert(roleApplied.changed===true&&roleApplied.persistedChartConfigVerified===true&&
+        isDeepStrictEqual(nativeRoleIds(roleAfter),[roleIds[0],roleIds[1],roleIds[3],roleIds[2]])&&
+        isDeepStrictEqual(withoutRolePosition(roleAfter),withoutRolePosition(roleBefore))&&
+        isDeepStrictEqual(await section(),roleSectionBefore),"native_chart_role_guard_apply_wrong");
+      const roleReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",roleGuard),"native_chart_role_guard_replay");
+      assert(roleReplay.changed===false&&roleReplay.persistedChartConfigVerified===true&&
+        isDeepStrictEqual(await roleFields(),roleAfter)&&isDeepStrictEqual(await section(),roleSectionBefore),"native_chart_role_guard_replay_changed");
+      const roleRestore=resultJson(await patch({chartConfig,expectedChartConfig:reversedRoles}),"native_chart_role_guard_restore");
+      const roleRestored=await roleFields();
+      assert(roleRestore.changed===true&&roleRestore.persistedChartConfigVerified===true&&
+        isDeepStrictEqual(nativeRoleIds(roleRestored),roleIds)&&
+        isDeepStrictEqual(withoutRolePosition(roleRestored),withoutRolePosition(roleBefore))&&
+        isDeepStrictEqual(await section(),roleSectionBefore)&&isDeepStrictEqual(await readValues(),before),"native_chart_role_guard_restore_wrong");
       const simple={xColumnId:"Category",seriesColumnIds:["Amount"]};
       const changed=resultJson(await patch({chartConfig:simple}),"native_chart_remove_split") as {widget:{chartConfig:unknown}};
       assert(isDeepStrictEqual(changed.widget.chartConfig,simple),"native_chart_split_not_removed");

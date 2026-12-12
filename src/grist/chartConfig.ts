@@ -112,6 +112,24 @@ export function resolveChartConfigUpdate(widget:ChartWidgetTarget,tableResponse:
     changed:optionsChanged||fields.add.length>0||fields.removeFieldIds.length>0||fields.reposition.length>0};
 }
 
+/** Compare exact native role plans without reimplementing chart semantics. */
+export function planGuardedChartConfig(widget:ChartWidgetTarget,tables:unknown,sectionFields:unknown,
+  desired:ChartConfigInput,expected?:ChartConfigInput) {
+  const plan=resolveChartConfigUpdate(widget,tables,sectionFields,desired);
+  if(expected!==undefined) {
+    const current=existingWidgetFields(widget,tables,sectionFields);
+    const options=chartOptions(widget);
+    if(!widget.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(widget.tableId)||!current||
+      new Set(current.map(field=>field.parentPos)).size!==current.length||
+      typeof options?.multiseries!=="boolean"||options.isXAxisUndefined!==false)
+      throw Error("Guarded chart roles require complete public native role metadata and distinct field positions.");
+    const prior=resolveChartConfigUpdate(widget,tables,sectionFields,expected);
+    if(plan.changed&&prior.changed)
+      throw Error("Native chart roles conflict with expected and desired state; reconcile first.");
+  }
+  return plan;
+}
+
 export function verifyChartFieldPreservation(widget:ChartWidgetTarget,sectionFields:unknown,
   plan:ReturnType<typeof resolveChartConfigUpdate>):boolean {
   const native=nativeFieldRows(widget,sectionFields);
