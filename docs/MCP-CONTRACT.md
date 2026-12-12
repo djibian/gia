@@ -2256,6 +2256,21 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   bounded section-aware membership; Gia neither exposes that export channel
   nor evaluates relative dates or other saved-filter predicates locally.
   Filters remain presentation, not authorization.
+  Optional `update.expectedFilters` on a standalone filter patch uses the
+  same distinct public columns as `filters` (1–200), in any input order.
+  Both patches require explicit Boolean pinned for each present filter and
+  mode remove to assert absence. Both resolve through the existing differential
+  planner against the same current visible schema and native filter inventory.
+  The entire selected normalized persisted state must already equal expected
+  or desired; mixed conflicting state and protected targets refuse, including
+  preview and replay. No inferred defaults or logical predicate equivalence.
+  Guarded replay sends no write. Fresh schema, observed widget and native
+  filter metadata are rechecked before preview/dispatch; existing complete
+  supported-filter and exact protected-neighbor readback and untargeted observed
+  widget/schema preservation are verified afterward. Returns `changed`,
+  `persistedFiltersVerified:true` and `nativeSelectionQualified:false`; preview
+  retains the existing pendingNativeDispatch result. No historical identity,
+  effective selection/access or atomic CAS. Omission retains legacy behavior.
 - `chartConfig` on `grist_change_ui(action="update_widget")` is a separate
   complete role mapping for an existing native chart (Grist's absent chart-type
   default is bar). Supply `{xColumnId,seriesColumnIds,splitColumnId?,labelColumnId?}`.
