@@ -153,6 +153,7 @@ export interface PageWidgetUpdateInput {
   chartType?: GristChartType;
   chartConfig?: ChartConfigInput;
   chartAppearance?: ChartAppearanceInput;
+  expectedChartAppearance?: ChartAppearanceInput;
   sort?: readonly WidgetSortInput[] | null;
   expectedSort?: readonly WidgetSortInput[] | null;
   selectBy?: (ColumnSelectByInput & { trustedSourceKey?: string | undefined }) | null;
@@ -2042,7 +2043,10 @@ export class AuthorizedGristService {
       !validGuardedFieldOrder(update.visibleFields,update.expectedVisibleFieldOrder)))
       throw Error("Expected grid field order requires a standalone complete public field permutation without widths.");
     const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
-    if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&value!==undefined)) {
+    if(update.expectedChartAppearance!==undefined&&update.chartAppearance===undefined)
+      throw Error("Expected chart appearance requires a desired chart appearance patch.");
+    if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&
+      !(chartIntention==="chartAppearance"&&key==="expectedChartAppearance")&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
     const frozenIntent=update.gridOptions?.frozenColumnIds!==undefined;
@@ -2173,7 +2177,7 @@ export class AuthorizedGristService {
       const expectedChartConfig=update.chartConfig!==undefined?
         resolveChartConfigUpdate(target,tableResponse,before[SECTION_FIELDS_METADATA],update.chartConfig):undefined;
       const expectedChartAppearance=update.chartAppearance!==undefined?
-        resolveChartAppearanceUpdate(target,update.chartAppearance):undefined;
+        planGuardedPresentation(target,update.chartAppearance,update.expectedChartAppearance,resolveChartAppearanceUpdate,"chart appearance"):undefined;
       const expectedChart=expectedChartConfig??expectedChartAppearance;
       const expectedCalendarConfig =
         update.calendarConfig !== undefined
