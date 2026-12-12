@@ -147,6 +147,9 @@ role configuration uses existing ordered widget fields and differential
 section options with stable axis, series, label and split identities.
 Differential native chart appearance preserves even protected field roles
 and other section options, with disposable native plot qualification.
+Optional expected appearance reuses the exact selected option-patch guard
+and existing freshness/readback; conflicting persisted overrides refuse
+before preview or dispatch, with no inferred defaults or additional reads.
 Native reciprocal references expose stable mutual identity, explicit native
 counterpart creation during empty-table bootstrap and bounded current-credential
 native paired-row membership observations, without a Gia relation engine.

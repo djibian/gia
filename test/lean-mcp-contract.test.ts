@@ -2105,3 +2105,19 @@ test("expected grid field order has closed standalone permutation input",async()
     {visibleFields:[{columnId:"gristHelper_Display"}],expectedVisibleFieldOrder:["gristHelper_Display"]}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected chart appearance shares the closed standalone patch shape",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{chartAppearance:{orientation:"h",stacked:true},expectedChartAppearance:{orientation:null,stacked:false}}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedChartAppearance:{stacked:false}},{...input.update,title:"Other"},
+    {...input.update,expectedChartAppearance:{orientation:"v"}},{...input.update,expectedChartAppearance:{orientation:"v",stacked:false,raw:true}},
+    {...input.update,expectedChartAppearance:{orientation:"bad",stacked:false}}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

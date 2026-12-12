@@ -2313,6 +2313,13 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   scatter, weighted pie and native occurrence-count donut. No model-facing
   browser or chart rendering channel is exposed.
 - `chartAppearance` is a separate differential `update_widget` intention.
+  Optional `expectedChartAppearance` uses the same closed patch and identical
+  selected keys. The entire selected persisted state must match expected or
+  desired; both patches are validated even on replay, and null means absent
+  override rather than a default. Conflict refuses before preview or dispatch.
+  The existing fresh schema/widget/field checks, changed-only dispatch and
+  verified readback remain. No additional native reads or CAS; omission retains
+  legacy behavior.
   `orientation:"h"|"v"`, `invertYAxis` and `logYAxis` apply to bar/line/area/
   scatter; the latter two refer to the native physical Y axis even when
   orientation is horizontal. `stacked` applies to bar/line, `lineMarkers` and

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeChartConfig,resolveChartConfigUpdate,verifyChartFieldPreservation,normalizeChartAppearance,resolveChartAppearanceUpdate } from "../src/grist/chartConfig.js";
+import { normalizeChartConfig,resolveChartConfigUpdate,verifyChartFieldPreservation,normalizeChartAppearance,resolveChartAppearanceUpdate,type ChartAppearanceInput } from "../src/grist/chartConfig.js";
+
+import { planGuardedPresentation } from "../src/grist/presentationOptions.js";
 
 const widget={id:7,tableRef:1,tableId:"Items",type:"chart",chartType:"bar",options:{stacked:true,opaque:{keep:true}}};
 const tables={tables:[{id:"Items",fields:{tableRef:1},columns:[
@@ -84,4 +86,19 @@ test("chart appearance patches independently of unsupported roles and preserves 
     {...widget.options,donutHoleSize:0.4,showTotal:true,textSize:24});
   assert.throws(()=>resolveChartAppearanceUpdate(donut,{donutHoleSize:1}),/current chart type/);
   assert.throws(()=>resolveChartAppearanceUpdate(donut,{textSize:97}),/current chart type/);
+});
+
+test("guarded chart appearance matches exact persisted selected options without default inference",()=>{
+  const target={...widget,options:{orientation:"v",stacked:true,opaque:{keep:true},errorBars:"symmetric"}};
+  const desired:ChartAppearanceInput={orientation:"h",stacked:false},expected:ChartAppearanceInput={orientation:"v",stacked:true};
+  const plan=planGuardedPresentation(target,desired,expected,resolveChartAppearanceUpdate,"chart appearance");
+  assert.deepEqual(plan.options,{...target.options,...desired});
+  assert.equal(planGuardedPresentation({...target,options:plan.options},desired,expected,resolveChartAppearanceUpdate,"chart appearance").changed,false);
+  assert.throws(()=>planGuardedPresentation(target,desired,{orientation:"v",stacked:false},resolveChartAppearanceUpdate,"chart appearance"),/differs from expected and desired/);
+  assert.throws(()=>planGuardedPresentation(target,desired,{orientation:"v"},resolveChartAppearanceUpdate,"chart appearance"),/exactly match/);
+  assert.throws(()=>planGuardedPresentation({...target,options:plan.options},desired,{orientation:"bad" as never,stacked:true},resolveChartAppearanceUpdate,"chart appearance"),/current chart type/);
+  const empty={...target,options:{opaque:true}};
+  assert.throws(()=>planGuardedPresentation(empty,{stacked:true},{stacked:false},resolveChartAppearanceUpdate,"chart appearance"),/differs from expected and desired/);
+  assert.equal(planGuardedPresentation(empty,{stacked:true} as ChartAppearanceInput,{stacked:null},resolveChartAppearanceUpdate,"chart appearance").changed,true);
+  assert.equal(planGuardedPresentation(empty,{stacked:null} as ChartAppearanceInput,{stacked:true},resolveChartAppearanceUpdate,"chart appearance").changed,false);
 });
