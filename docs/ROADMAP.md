@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Extend expected-or-desired comparison to complete standalone native calendar
+mapping replacements, using the existing stable-ID resolver and exact parsed
+native mapping state. Preserve opaque mapping neighbors, no-write replay,
+fresh schema/widget/field checks and native readback. Qualify and absorb.
 
 ## Deferred work
 
