@@ -123,6 +123,17 @@ test("frozen prefix follows native field order, clamp and stable visible identit
   assert.deepEqual(resolveGridOptionsUpdate(widget,{frozenColumnIds:[]},metadata).options,widget.options);
   for(const frozenColumnIds of [["B"],["A","A"],["A","C"],["A","B","C"],["Missing"]])
     assert.throws(()=>resolveGridOptionsUpdate(widget,{frozenColumnIds},metadata),/exact leading/);
+  const guarded={frozenColumnIds:["A","B"],expectedFrozenColumnIds:[]};
+  assert.deepEqual(resolveGridOptionsUpdate(widget,guarded,metadata).options,options);
+  assert.deepEqual(resolveGridOptionsUpdate({...widget,options},guarded,metadata).options,options);
+  for(const numFrozen of [1,9])
+    assert.throws(()=>resolveGridOptionsUpdate({...widget,options:{numFrozen}},guarded,metadata),/conflicts/);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,options},{...guarded,expectedFrozenColumnIds:["B"]},metadata),/public table and valid/);
+  assert.throws(()=>resolveGridOptionsUpdate(widget,{...guarded,zebraStripes:true},metadata),/standalone/);
+  assert.throws(()=>resolveGridOptionsUpdate(widget,{expectedFrozenColumnIds:[]},metadata));
+  const protectedTable={...widget,tableId:"_grist_Tables"};
+  const protectedMetadata={...metadata,tables:{tables:[{...tables.tables[0]!,id:"_grist_Tables"}]}};
+  assert.throws(()=>resolveGridOptionsUpdate(protectedTable,guarded,protectedMetadata),/public table and valid/);
   const tied=structuredClone(fields);
   tied.records[0]!.fields.parentPos=2;
   for(const invalid of [undefined,{tables,fields:tied},{tables,fields:{records:[...fields.records,{id:99,fields:{parentId:21,colRef:99,parentPos:4}}]}}]){

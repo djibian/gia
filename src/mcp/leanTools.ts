@@ -495,6 +495,9 @@ const widgetFilterUpdateSchema = z
     "Widget filter column IDs must be unique within one update."
   ).meta({id:"GiaWidgetFilterUpdate"});
 
+const frozenPrefixSchema=z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS-1)
+  .refine(ids=>new Set(ids).size===ids.length).meta({id:"GiaFrozenPrefix"});
+
 const gridOptionsUpdateSchema = z
   .object({
     verticalGridlines: z.boolean().optional(),
@@ -506,8 +509,8 @@ const gridOptionsUpdateSchema = z
       z.object({mode:z.literal("limited"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict(),
       z.object({mode:z.literal("uniform"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict()
     ]).optional(),
-    frozenColumnIds: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS-1)
-      .refine(ids=>new Set(ids).size===ids.length).optional()
+    frozenColumnIds: frozenPrefixSchema.optional(),
+    expectedFrozenColumnIds: frozenPrefixSchema.optional()
   })
   .strict()
   .refine(
@@ -517,7 +520,9 @@ const gridOptionsUpdateSchema = z
       value.zebraStripes !== undefined ||
       value.rowNumbers !== undefined || value.frozenColumnIds !== undefined || value.rowHeight !== undefined,
     "At least one grid display option must be supplied."
-  );
+  ).refine(value=>value.expectedFrozenColumnIds===undefined||(value.frozenColumnIds!==undefined&&
+    Object.entries(value).every(([key,field])=>key==="frozenColumnIds"||key==="expectedFrozenColumnIds"||field===undefined)),
+    "Expected frozen prefix requires a standalone desired frozen prefix.");
 
 const pageOrderSchema=z.array(positiveIdSchema).min(1).max(MAX_PAGE_ORDER_PAGES)
   .refine(ids=>new Set(ids).size===ids.length,"Page IDs must be unique.").meta({id:"GiaPageOrder"});
@@ -798,6 +803,9 @@ function normalizeWidgetUpdate(
             ...(update.gridOptions.rowHeight !== undefined ? {rowHeight:update.gridOptions.rowHeight} : {}),
             ...(update.gridOptions.frozenColumnIds !== undefined
               ? { frozenColumnIds: update.gridOptions.frozenColumnIds }
+              : {}),
+            ...(update.gridOptions.expectedFrozenColumnIds !== undefined
+              ? { expectedFrozenColumnIds: update.gridOptions.expectedFrozenColumnIds }
               : {})
           }
         }

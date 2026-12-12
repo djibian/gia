@@ -21,6 +21,7 @@ export interface GridOptionsUpdateInput {
   zebraStripes?: boolean | undefined;
   rowNumbers?: GridRowNumbersMode | undefined;
   frozenColumnIds?: readonly string[] | undefined;
+  expectedFrozenColumnIds?: readonly string[] | undefined;
 }
 
 export interface ResolvedGridOptionsUpdate {
@@ -180,6 +181,10 @@ export function resolveGridOptionsUpdate(
     throw new Error("At least one grid display option must be supplied.");
   }
 
+  if(update.expectedFrozenColumnIds!==undefined&&(!update.frozenColumnIds||
+      Object.entries(update).some(([key,value])=>key!=="frozenColumnIds"&&key!=="expectedFrozenColumnIds"&&value!==undefined)))
+    throw Error("Expected frozen prefix requires a standalone desired frozen prefix.");
+
   const currentOptions =
     widget.options === undefined || widget.options === null
       ? {}
@@ -226,9 +231,18 @@ export function resolveGridOptionsUpdate(
 
   if(update.frozenColumnIds!==undefined){
     const state=frozenGridState(widget,metadata),requested=update.frozenColumnIds;
-    if(!state||!Array.isArray(requested)||requested.length>Math.max(0,state.columnIds.length-1)||
-        !requested.every((id,index)=>id===state.columnIds[index]))
+    const validPrefix=(ids:readonly string[])=>state&&Array.isArray(ids)&&
+      ids.length<=Math.max(0,state.columnIds.length-1)&&
+      ids.every((id,index)=>id===state.columnIds[index]);
+    if(!state||!validPrefix(requested))
       throw Error("Frozen columns must be the exact leading visible column IDs, leaving at least one unfrozen field when present; complete native field metadata required.");
+    const expected=update.expectedFrozenColumnIds;
+    if(expected!==undefined){
+      if(!widget.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(widget.tableId)||!validPrefix(expected))
+        throw Error("Expected frozen columns require a public table and valid complete leading visible column IDs.");
+      if(state.count!==expected.length&&state.count!==requested.length)
+        throw Error("Native frozen prefix conflicts with expected and desired state; reconcile first.");
+    }
     if(state.count!==requested.length)options.numFrozen=requested.length;
   }
 

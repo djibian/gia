@@ -4,12 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Guard standalone native grid frozen-prefix replacement with an optional complete
-expected prior public prefix. Reuse the current native prefix resolver and
-verified grid update path; validate both prefixes even on replay, refuse clamped
-or conflicting persisted counts, preserve untargeted options and field identity.
-No new native read, tool, action, rendering or atomic CAS. Qualify conflict,
-preview, replay and native preservation in the retained grid regression.
+No selected unfinished work.
 
 ## Deferred work
 
