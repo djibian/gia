@@ -100,7 +100,7 @@ import { PUBLIC_FORMULA_COLUMN_ID, inspectColumnFormulas, planColumnFormulaRepla
 import { assertCalculationRecordIds, classifyNativeCalculation, observeNativeCalculation, observeNativeResult, selectNativeRows, projectNativeExpectations, validCalculationExpectations, type CalculationExpectation } from "./nativeCalculation.js";
 import { inspectNativeStyleRules, readStyleMutationState, planStyleMutation, exclusiveStyleHelper,
   styleCalculationTargets, validStyleInspectionTargets,
-  type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput } from "./styleRules.js";
+  type StyleTarget, type StyleIntent, type StylePatch, type ColumnStyleInput, type NativeStyleInput } from "./styleRules.js";
 import { planOwnerSchemaGuard, verifyOwnerSchemaGuard } from "./schemaEditGuard.js";
 import { resolveFormLayoutUpdate, type FormLayoutInput } from "./formLayout.js";
 import { planFormPublication, planFormUnpublication, readNativeFormPageLinkId, readNativeFormPageShare } from "./formPublication.js";
@@ -3889,8 +3889,9 @@ export class AuthorizedGristService {
     });
   }
 
-  async patchStyleRules(documentId: string, target: StyleTarget, patch: StylePatch, options:{preview?:boolean}={}): Promise<unknown> {
-    return this.mutateStyleRules("patch_style_rules", documentId, target, patch, false, options.preview===true);
+  async patchStyleRules(documentId: string, target: StyleTarget, patch: StylePatch,
+    options:{preview?:boolean;expected?:NativeStyleInput|undefined}={}): Promise<unknown> {
+    return this.mutateStyleRules("patch_style_rules", documentId, target, patch, false, options.preview===true,options.expected);
   }
 
   // Existing MCP action names retain their contract; execution is shared.
@@ -3932,11 +3933,14 @@ export class AuthorizedGristService {
   }
 
   private async mutateStyleRules(operation: string, documentId: string, target: StyleTarget,
-    intent: StyleIntent, legacy: boolean, preview=false): Promise<unknown> {
+    intent: StyleIntent, legacy: boolean, preview=false,expected?:NativeStyleInput): Promise<unknown> {
     return this.execute(operation,documentId,1,async id => {
       assertPublicTableId(target.tableId);
       if(preview&&target.columnId!==undefined&&!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))
         throw new Error("Style preview requires a public column ID.");
+      if(expected!==undefined&&(legacy||intent.kind!=="update"||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
+        (target.columnId!==undefined&&!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))))
+        throw new Error("Style expectation requires an attribute update and public target IDs.");
       if (!legacy) await this.inner.assertDocumentOwner(id);
       const limit=this.inner.maxReadRecords>0?this.inner.maxReadRecords:5000;
       const read=async()=>{
@@ -3944,7 +3948,10 @@ export class AuthorizedGristService {
         return {metadata,...readStyleMutationState(metadata,target,limit,!legacy)};
       };
       const before=await read();
-      const plan=planStyleMutation(before.sequence,intent,legacy);
+      const plan=expected!==undefined&&intent.kind==="update"
+        ?planGuardedPresentation(before.sequence,intent.style,expected,
+          (sequence,style)=>planStyleMutation(sequence,{...intent,style},false))
+        :planStyleMutation(before.sequence,intent,legacy);
       const base={documentId:id,...target};
       const previewResult={documentId:id,tableId:target.tableId,
         ...(target.columnId===undefined?{}:{columnId:target.columnId}),
