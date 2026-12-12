@@ -57,7 +57,8 @@ import {
 } from "../grist/widgetFields.js";
 import {
   MAX_WIDGET_FILTERS,
-  MAX_WIDGET_FILTER_VALUES, RELATIVE_DATE_UNITS, MAX_RELATIVE_DATE_QUANTITY
+  MAX_WIDGET_FILTER_VALUES, RELATIVE_DATE_UNITS, MAX_RELATIVE_DATE_QUANTITY,
+  validGuardedFilterTargets, type WidgetFilterUpdateInput
 } from "../grist/widgetFilters.js";
 import {
   columnCreationFieldsSchema,
@@ -492,7 +493,7 @@ const widgetFilterUpdateSchema = z
     (filters) =>
       new Set(filters.map((filter) => filter.columnId)).size === filters.length,
     "Widget filter column IDs must be unique within one update."
-  );
+  ).meta({id:"GiaWidgetFilterUpdate"});
 
 const gridOptionsUpdateSchema = z
   .object({
@@ -652,7 +653,8 @@ function widgetUpdateSchema() {
       gridOptions: gridOptionsUpdateSchema.optional(),
       visibleFields: widgetVisibleFieldsSchema.optional(),
       cardLayout: cardLayoutUpdateSchema.optional(),
-      filters: widgetFilterUpdateSchema.optional()
+      filters: widgetFilterUpdateSchema.optional(),
+      expectedFilters: widgetFilterUpdateSchema.optional()
     })
     .strict()
     .refine(
@@ -684,6 +686,10 @@ function widgetUpdateSchema() {
       Object.entries(value).every(([key,field])=>key==="sort"||key==="expectedSort"||field===undefined)&&
       [...(value.sort??[]),...(value.expectedSort??[])].every(item=>PUBLIC_FORMULA_COLUMN_ID.test(item.columnId))),
       "Expected saved sort requires a standalone sort update with public stable column IDs.")
+    .refine(value=>value.expectedFilters===undefined||(value.filters!==undefined&&
+      Object.entries(value).every(([key,field])=>key==="filters"||key==="expectedFilters"||field===undefined)&&
+      validGuardedFilterTargets(value.filters,value.expectedFilters)),
+      "Expected saved filters require a standalone patch on the same distinct public columns with explicit pinning.")
     .refine(value=>(value.gridOptions?.frozenColumnIds===undefined&&value.gridOptions?.rowHeight===undefined)||
       Object.entries(value).every(([key,field])=>key==="gridOptions"||field===undefined),
       "Frozen columns and row height require a standalone gridOptions update.");
@@ -777,31 +783,32 @@ function normalizeWidgetUpdate(
     ...(update.cardLayout !== undefined
       ? { cardLayout: update.cardLayout }
       : {}),
-    ...(update.filters !== undefined
-      ? {
-          filters: update.filters.map((filter) => {
-            if (filter.mode === "remove") {
-              return { columnId: filter.columnId, mode: "remove" as const };
-            }
-            if (filter.mode === "range") {
-              return {
-                columnId: filter.columnId,
-                mode: "range" as const,
-                ...(filter.min !== undefined ? { min: filter.min } : {}),
-                ...(filter.max !== undefined ? { max: filter.max } : {}),
-                ...(filter.pinned !== undefined ? { pinned: filter.pinned } : {})
-              };
-            }
-            return {
-              columnId: filter.columnId,
-              mode: filter.mode,
-              values: [...filter.values],
-              ...(filter.pinned !== undefined ? { pinned: filter.pinned } : {})
-            };
-          })
-        }
-      : {})
+    ...(update.filters !== undefined ? {filters:normalizeFilterUpdates(update.filters)} : {}),
+    ...(update.expectedFilters !== undefined ? {expectedFilters:normalizeFilterUpdates(update.expectedFilters)} : {})
   };
+}
+
+function normalizeFilterUpdates(filters:z.infer<typeof widgetFilterUpdateSchema>):WidgetFilterUpdateInput[] {
+  return filters.map((filter) => {
+  if (filter.mode === "remove") {
+    return { columnId: filter.columnId, mode: "remove" as const };
+  }
+  if (filter.mode === "range") {
+    return {
+      columnId: filter.columnId,
+      mode: "range" as const,
+      ...(filter.min !== undefined ? { min: filter.min } : {}),
+      ...(filter.max !== undefined ? { max: filter.max } : {}),
+      ...(filter.pinned !== undefined ? { pinned: filter.pinned } : {})
+    };
+  }
+  return {
+    columnId: filter.columnId,
+    mode: filter.mode,
+    values: [...filter.values],
+    ...(filter.pinned !== undefined ? { pinned: filter.pinned } : {})
+  };
+  });
 }
 
 // Select one existing public request branch, never reconstruct a parallel validator.

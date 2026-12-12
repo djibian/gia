@@ -143,7 +143,7 @@ import {
 } from "./widgetFields.js";
 import {
   resolveWidgetFiltersUpdate,
-  verifyWidgetFiltersUpdate,
+  verifyWidgetFiltersUpdate, validGuardedFilterTargets, hasWidgetFilterChanges,
   type WidgetFilterUpdateInput
 } from "./widgetFilters.js";
 
@@ -162,6 +162,7 @@ export interface PageWidgetUpdateInput {
   visibleFields?: readonly WidgetFieldUpdateInput[];
   cardLayout?: CardLayoutUpdateInput;
   filters?: readonly WidgetFilterUpdateInput[];
+  expectedFilters?: readonly WidgetFilterUpdateInput[];
 }
 
 const SECTION_FIELDS_METADATA = Symbol("sectionFieldsMetadata");
@@ -2028,6 +2029,12 @@ export class AuthorizedGristService {
       [...(update.sort??[]),...(update.expectedSort??[])].some(item=>!PUBLIC_FORMULA_COLUMN_ID.test(item.columnId)))) {
       throw Error("Expected saved sort requires a standalone sort update with public stable column IDs.");
     }
+    const guardedFilters=update.expectedFilters!==undefined;
+    if(update.expectedFilters!==undefined&&(!update.filters||
+      Object.entries(update).some(([key,value])=>key!=="filters"&&key!=="expectedFilters"&&value!==undefined)||
+      !validGuardedFilterTargets(update.filters,update.expectedFilters))) {
+      throw Error("Expected saved filters require a standalone patch on the same distinct public columns with explicit pinning.");
+    }
     const chartIntention=update.chartConfig!==undefined?"chartConfig":update.chartAppearance!==undefined?"chartAppearance":undefined;
     if(chartIntention&&Object.entries(update).some(([key,value])=>key!==chartIntention&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
@@ -2226,6 +2233,14 @@ export class AuthorizedGristService {
               update.filters
             )
           : undefined;
+      const filtersChanged=expectedFilters!==undefined&&hasWidgetFilterChanges(expectedFilters);
+      if(update.expectedFilters!==undefined) {
+        if(!target.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||expectedFilters===undefined)
+          throw Error("Complete public native saved-filter target required.");
+        const prior=resolveWidgetFiltersUpdate(target,tableResponse,before[FILTERS_METADATA],update.expectedFilters);
+        if(filtersChanged&&hasWidgetFilterChanges(prior))
+          throw Error("Native saved filters conflict with expected and desired state; reconcile first.");
+      }
       if (expectedFilters !== undefined) {
         adapterUpdate.filters = expectedFilters;
       }
@@ -2328,19 +2343,20 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||verifiedGridIntent||guardedSort) {
+      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
-        const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort,false);
+        const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort&&!guardedFilters,guardedFilters);
         assertCompleteUiSnapshot(fresh);
         const current=fresh.pages.find(candidate=>candidate.id===pageId)?.widgets.find(candidate=>candidate.id===widgetId);
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
-          !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])) {
-          throw new Error(guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
+          !isDeepStrictEqual(fresh[FILTERS_METADATA],before[FILTERS_METADATA])) {
+          throw new Error(guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
-      const dispatchCandidate = sortChanged&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
+      const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
           pendingNativeDispatch: dispatchCandidate && this.uiActions.previewPageWidgetUpdate(widgetId, adapterUpdate)};
@@ -2496,6 +2512,12 @@ export class AuthorizedGristService {
             `Updated widget ${widgetId} did not match the requested persistent filters on re-read.`
           );
         }
+        if(guardedFilters) {
+          const withoutFilters=(w:GristPageWidget)=>({...w,filters:undefined,protectedFilterColumnIds:undefined,filtersNormalizationIncomplete:undefined});
+          if(!isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(withoutFilters(widget),withoutFilters(target)))
+            throw Error("Native guarded saved filters did not preserve visible schema or untargeted widget state.");
+        }
         if (expectedSourceWidgetId === null && widget.selectBy !== undefined) {
           throw new Error(`Updated widget ${widgetId} still had a select-by link after clearing it.`);
         }
@@ -2510,6 +2532,7 @@ export class AuthorizedGristService {
         return { documentId: id, pageId,
           widget: {...projectPublicWidget(widget),...(frozenColumns?{frozenColumns}:{}),...(gridRowHeight?{gridRowHeight}:{})},
           ...(guardedSort?{changed:sortChanged,persistedSortVerified:true,nativeRenderingQualified:false}:{}),
+          ...(guardedFilters?{changed:filtersChanged,persistedFiltersVerified:true,nativeSelectionQualified:false}:{}),
           ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
           ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
           ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),

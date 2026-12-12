@@ -10,7 +10,8 @@ import { GristUiActionsAdapter } from "../src/grist/uiActionsAdapter.js";
 import type { WidgetFilterMutationPlan } from "../src/grist/widgetFilters.js";
 import { errorResult } from "../src/mcp/results.js";
 
-function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=false, failPostRead=false) {
+function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=false, failPostRead=false,driftOnRead?:number) {
+  let filterReads=0;
   let nextFilterId = 200;
   let filters = [
     {
@@ -88,7 +89,11 @@ function harness(applyWrite = true, protectedNeighbor=false,corruptNeighbor=fals
           ]
         };
       }
-      if (tableId === "_grist_Filters") return { records: filters };
+      if (tableId === "_grist_Filters") {
+        if(++filterReads===driftOnRead)filters=filters.map(row=>row.id===101?
+          {...row,fields:{...row.fields,pinned:!row.fields.pinned}}:row);
+        return { records: structuredClone(filters) };
+      }
       return { records: [] };
     }
   } as unknown as GristService;
@@ -276,4 +281,45 @@ test("widget filter previews share the differential plan and never dispatch",asy
   assert.deepEqual(await service.updatePageWidget("doc-1",7,21,pending,{preview:true}),
     {...base,pendingNativeDispatch:false});
   assert.equal(writes.length,1);
+});
+
+test("guarded filter patches require whole expected or desired state, explicit pinning and absence",async()=>{
+  const {service,writes,currentFilters}=harness(true,true);
+  const old=structuredClone(currentFilters());
+  const name={columnId:"Name",mode:"exclude" as const,values:["Archive"],pinned:false};
+  const city={columnId:"City",mode:"include" as const,values:["Nantes"],pinned:true};
+  const input={filters:[{columnId:"Name",mode:"remove" as const},city],
+    expectedFilters:[{columnId:"City",mode:"remove" as const},name]};
+  const mixed={...input,expectedFilters:[city,name]};
+  const preview={documentId:"doc-1",pageId:7,widgetId:21,preview:true};
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,mixed,{preview:true}),/conflict/);
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,mixed),/conflict/);
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,{...input,expectedFilters:[name]}),/same distinct/);
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,{...input,filters:[{...city,pinned:undefined},input.filters[0]!] } as never),/explicit pinning/);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,input,{preview:true}),{...preview,pendingNativeDispatch:true});
+  assert.deepEqual(currentFilters(),old);
+  assert.equal(writes.length,0);
+  const applied=await service.updatePageWidget("doc-1",7,21,input) as {changed:boolean;persistedFiltersVerified:boolean};
+  assert.equal(applied.changed,true);
+  assert.equal(applied.persistedFiltersVerified,true);
+  assert.deepEqual(currentFilters().find(row=>row.id===102),old.find(row=>row.id===102));
+  const replay=await service.updatePageWidget("doc-1",7,21,input) as {changed:boolean;persistedFiltersVerified:boolean};
+  assert.equal(replay.changed,false);
+  assert.equal(replay.persistedFiltersVerified,true);
+  assert.deepEqual(await service.updatePageWidget("doc-1",7,21,input,{preview:true}),{...preview,pendingNativeDispatch:false});
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,{...input,expectedFilters:[input.expectedFilters[0]!,{...name,values:["Archive","Archive"]}]}),/duplicates/);
+  const protectedInput={filters:[{columnId:"Age",mode:"remove" as const}],expectedFilters:[{columnId:"Age",mode:"remove" as const}]};
+  await assert.rejects(service.updatePageWidget("doc-1",7,21,protectedInput),/protected/);
+  assert.equal(writes.length,1);
+});
+
+test("guarded filters reject raw metadata drift before preview or dispatch and retain verified readback",async()=>{
+  const input={filters:[{columnId:"Name",mode:"remove" as const}],
+    expectedFilters:[{columnId:"Name",mode:"exclude" as const,values:["Archive"],pinned:false}]};
+  const drift=harness(true,false,false,false,2);
+  await assert.rejects(drift.service.updatePageWidget("doc-1",7,21,input,{preview:true}),/changed before writing/);
+  assert.equal(drift.writes.length,0);
+  const unverified=harness(false);
+  await assert.rejects(unverified.service.updatePageWidget("doc-1",7,21,input),/did not match the requested persistent filters/);
+  assert.equal(unverified.writes.length,1);
 });
