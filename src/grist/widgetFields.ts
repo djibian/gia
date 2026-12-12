@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { tableColumnMaps } from "./tableColumnMaps.js";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -58,6 +60,49 @@ function finiteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+
+export function nativeFieldRows(widget:WidgetIdentity,sectionFields:unknown) {
+  const rows=record(sectionFields)?.records;
+  if(!Array.isArray(rows))throw new Error("Native widget field inventory is unavailable.");
+  const result=new Map<number,JsonRecord>();
+  for(const raw of rows) {
+    const row=record(raw),fields=record(row?.fields);
+    if(!row||!fields||typeof row.id!=="number"||!Number.isSafeInteger(row.id)||row.id<1||
+      typeof fields.parentId!=="number")throw new Error("Native widget field inventory is incomplete.");
+    if(fields.parentId!==widget.id)continue;
+    if(result.has(row.id))throw new Error("Native widget field identity is ambiguous.");
+    result.set(row.id,fields);
+  }
+  return result;
+}
+export function withoutPosition(fields:JsonRecord):JsonRecord {
+  const {parentPos:_position,...rest}=fields;
+  return structuredClone(rest);
+}
+/** Guarded grid order is a permutation of all existing public field IDs. */
+export function validGuardedFieldOrder(desired:readonly WidgetFieldUpdateInput[],expected:readonly string[]):boolean {
+  const ids=new Set(desired.map(field=>field.columnId));
+  return desired.length<=MAX_WIDGET_VISIBLE_FIELDS&&ids.size===desired.length&&
+    expected.length===desired.length&&new Set(expected).size===expected.length&&
+    desired.every(field=>field.width===undefined&&PUBLIC_FORMULA_COLUMN_ID.test(field.columnId))&&
+    expected.every(id=>ids.has(id));
+}
+
+export function nativeFieldStateWithoutPosition(widget:WidgetIdentity,sectionFields:unknown) {
+  return new Map([...nativeFieldRows(widget,sectionFields)].map(([id,fields])=>[id,withoutPosition(fields)]));
+}
+
+export function guardWidgetFieldOrder(widget:WidgetIdentity,tableResponse:unknown,sectionFields:unknown,
+  desired:readonly WidgetFieldUpdateInput[],expected:readonly string[],plan:WidgetFieldMutationPlan):void {
+  const current=existingWidgetFields(widget,tableResponse,sectionFields);
+  if(!current||new Set(current.map(field=>field.parentPos)).size!==current.length||
+    !validGuardedFieldOrder(desired,expected)||plan.removeFieldIds.length||plan.add.length||plan.resize.length)
+    throw Error("Guarded grid order requires complete distinct existing public fields without width or membership changes.");
+  const order=current.map(field=>field.columnId),target=desired.map(field=>field.columnId);
+  if(isDeepStrictEqual(order,target))plan.reposition=[];
+  else if(!isDeepStrictEqual(order,expected))
+    throw Error("Native grid field order conflicts with expected and desired state; reconcile first.");
+}
 
 export function existingWidgetFields(
   widget: WidgetIdentity,

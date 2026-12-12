@@ -8257,6 +8257,30 @@ async function run(): Promise<void> {
         action:"update_widget",documentId:filterDoc,pageId:page.page.id,widgetId,
         update:{sort:[{columnId:"Moment",direction:"asc"}]}
       });
+      const fieldPrior=["Marker","Day","Moment"],fieldDesired=["Moment","Marker","Day"];
+      const fieldOrder=(ids:string[])=>ids.map(columnId=>({columnId}));
+      await callTool(bridgeBaseUrl,"grist_change_ui",{...pageTarget,action:"update_widget",update:{visibleFields:fieldOrder(fieldPrior)}});
+      const fieldNative=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section_field/records?hidden=true") as MetaRecords;
+      const fieldBefore=await fieldNative(),fieldFiltersBefore=await nativeFilters();
+      const fieldGuard={...pageTarget,action:"update_widget",update:{visibleFields:fieldOrder(fieldDesired),expectedVisibleFieldOrder:fieldPrior}};
+      for(const preview of [true,undefined]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...fieldGuard,...(preview?{preview}:{}),
+          update:{...fieldGuard.update,expectedVisibleFieldOrder:["Day","Marker","Moment"]}});
+      }
+      const fieldPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuard,preview:true}),"native_field_guard_preview");
+      assert(fieldPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await fieldNative(),fieldBefore),"native_field_guard_preview_dispatched");
+      const fieldApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",fieldGuard),"native_field_guard_apply");
+      const fieldAfter=await fieldNative();
+      const fieldWithoutPosition=(snapshot:MetaRecords)=>snapshot.records.map(row=>row.fields.parentId===widget.widget.id?
+        {...row,fields:{...row.fields,parentPos:undefined}}:row);
+      assert(fieldApplied.changed===true&&fieldApplied.persistedFieldOrderVerified===true&&
+        !isDeepStrictEqual(fieldBefore,fieldAfter)&&isDeepStrictEqual(fieldWithoutPosition(fieldBefore),fieldWithoutPosition(fieldAfter))&&
+        isDeepStrictEqual(await nativeFilters(),fieldFiltersBefore),"native_field_guard_preservation_wrong");
+      const fieldReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",fieldGuard),"native_field_guard_replay");
+      assert(fieldReplay.changed===false&&fieldReplay.persistedFieldOrderVerified===true&&
+        isDeepStrictEqual(await fieldNative(),fieldAfter),"native_field_guard_replay_dispatched");
+      await callTool(bridgeBaseUrl,"grist_change_ui",{...fieldGuard,update:{visibleFields:fieldOrder(fieldPrior),expectedVisibleFieldOrder:fieldDesired}});
+      assert(isDeepStrictEqual(await fieldNative(),fieldBefore)&&isDeepStrictEqual(await markers(),["Near"]),"native_field_guard_restore_failed");
       const sortNative=async()=>await gristApi(gristBaseUrl,apiKey,docPath+"/tables/_grist_Views_section/records?hidden=true") as MetaRecords;
       const sortBefore=await sortNative(), filtersBeforeSort=await nativeFilters();
       const priorSort=[{columnId:"Moment",direction:"asc"}], desiredSort=[{columnId:"Moment",direction:"desc"}];

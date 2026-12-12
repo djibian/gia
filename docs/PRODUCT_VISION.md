@@ -126,6 +126,11 @@ public target and pending-change status, not candidate visibility or access.
 Optional expected predicates reuse that same native compiler and differential
 plan to require exact expected or desired persisted text/parsed state,
 including absence, without extra native reads or inferred logical equivalence.
+Native grid visible-field reordering supports a complete expected prior order
+and desired permutation of existing public fields, with no membership or width
+change, fresh native metadata, no-write preview/replay and exact retained field
+metadata verification shared with chart role configuration. Native frozen
+count remains positional; no rendering or CAS is inferred.
 Native saved widget sort also supports a standalone optional complete expected
 sort, using the existing native resolver and exact persisted comparison,
 no-write preview/replay, fresh schema/widget check and verified readback.

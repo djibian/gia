@@ -2088,3 +2088,20 @@ test("expected saved filters use the same closed standalone public filter schema
     {...input.update,expectedFilters:[{...absent,privateRef:2}]}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected grid field order has closed standalone permutation input",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{visibleFields:[{columnId:"B"},{columnId:"A"}],expectedVisibleFieldOrder:["A","B"]}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedVisibleFieldOrder:["A"]},{...input.update,title:"Other"},
+    {...input.update,expectedVisibleFieldOrder:["A","A"]},{...input.update,expectedVisibleFieldOrder:["A","C"]},
+    {...input.update,visibleFields:[{columnId:"B",width:100},{columnId:"A"}]},
+    {visibleFields:[{columnId:"gristHelper_Display"}],expectedVisibleFieldOrder:["gristHelper_Display"]}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Guard standalone native grid visible-field reordering with a complete prior
-public field order and a complete desired permutation of existing fields.
-No membership or width changes in this guarded mode. Reuse the native field
-planner, verified-widget freshness and shared chart native field preservation
-snapshot; no-dispatch replay and exact retained identity/options verification.
-Qualify conflict, preview, reorder, replay and restoration on disposable Grist.
-No historical identity, rendering or atomic CAS.
+No selected unfinished work.
 
 ## Deferred work
 
