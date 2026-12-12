@@ -612,6 +612,15 @@ const formLayoutUpdateSchema = z.object({
   anotherResponse: z.boolean().optional()
 }).strict();
 
+const chartAppearancePatchSchema=z.object({
+        orientation:z.enum(["h","v"]).nullable().optional(),
+        invertYAxis:z.boolean().nullable().optional(),logYAxis:z.boolean().nullable().optional(),
+        stacked:z.boolean().nullable().optional(),lineMarkers:z.boolean().nullable().optional(),
+        lineConnectGaps:z.boolean().nullable().optional(),showTotal:z.boolean().nullable().optional(),
+        donutHoleSize:z.number().finite().min(0).max(0.99).nullable().optional(),
+        textSize:z.number().finite().min(1).max(96).nullable().optional()
+      }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"Supply a chart appearance key.").meta({id:"GiaChartAppearancePatch"});
+
 function widgetUpdateSchema() {
   return z
     .object({
@@ -628,14 +637,8 @@ function widgetUpdateSchema() {
           ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
         return new Set(ids).size===ids.length;
       },"Chart role columns must be distinct.").optional(),
-      chartAppearance:z.object({
-        orientation:z.enum(["h","v"]).nullable().optional(),
-        invertYAxis:z.boolean().nullable().optional(),logYAxis:z.boolean().nullable().optional(),
-        stacked:z.boolean().nullable().optional(),lineMarkers:z.boolean().nullable().optional(),
-        lineConnectGaps:z.boolean().nullable().optional(),showTotal:z.boolean().nullable().optional(),
-        donutHoleSize:z.number().finite().min(0).max(0.99).nullable().optional(),
-        textSize:z.number().finite().min(1).max(96).nullable().optional()
-      }).strict().refine(value=>Object.values(value).some(item=>item!==undefined),"Supply a chart appearance key.").optional(),
+      chartAppearance:chartAppearancePatchSchema.optional(),
+      expectedChartAppearance:chartAppearancePatchSchema.optional(),
       sort: widgetSortSchema.nullable().optional(),
       expectedSort: widgetSortSchema.nullable().optional(),
       selectBy: z
@@ -681,8 +684,12 @@ function widgetUpdateSchema() {
       "visibleFields and cardLayout must be updated in separate calls."
     ).refine(value=>{
       const key=value.chartConfig!==undefined?"chartConfig":value.chartAppearance!==undefined?"chartAppearance":undefined;
-      return !key||Object.entries(value).every(([name,field])=>name===key||field===undefined);
+      return !key||Object.entries(value).every(([name,field])=>name===key||
+        (key==="chartAppearance"&&name==="expectedChartAppearance")||field===undefined);
     },"Chart roles and appearance must be separate bounded intentions.")
+    .refine(value=>value.expectedChartAppearance===undefined||(value.chartAppearance!==undefined&&
+      samePresentationPatchKeys(value.chartAppearance,value.expectedChartAppearance)),
+      "Expected chart appearance must select the same fields as the desired patch.")
     .refine(value=>value.expectedSort===undefined||(value.sort!==undefined&&
       Object.entries(value).every(([key,field])=>key==="sort"||key==="expectedSort"||field===undefined)&&
       [...(value.sort??[]),...(value.expectedSort??[])].every(item=>PUBLIC_FORMULA_COLUMN_ID.test(item.columnId))),
@@ -711,6 +718,7 @@ function normalizeWidgetUpdate(
     ...(update.chartType !== undefined ? { chartType: update.chartType } : {}),
     ...(update.chartConfig !== undefined ? { chartConfig: update.chartConfig } : {}),
     ...(update.chartAppearance !== undefined ? { chartAppearance: update.chartAppearance } : {}),
+    ...(update.expectedChartAppearance !== undefined ? {expectedChartAppearance:update.expectedChartAppearance} : {}),
     ...(update.sort !== undefined ? { sort: update.sort } : {}),
     ...(update.expectedSort !== undefined ? { expectedSort: update.expectedSort } : {}),
     ...(update.selectBy !== undefined ? { selectBy: update.selectBy } : {}),
