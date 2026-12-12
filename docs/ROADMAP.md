@@ -4,13 +4,7 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-Guard standalone saved-widget filter patches with an optional expected patch
-on the identical distinct public columns. Require explicit pinning for each
-present filter and explicit removal for absence; reuse both existing native
-plans for whole selected expected-or-desired comparison and no-write replay.
-Reuse verified-widget freshness and native readback, retaining exact protected
-neighbors. Qualify conflict, preview, mutation, replay and native selection on
-disposable Grist. No local predicate evaluation, new authority or atomic CAS.
+No selected unfinished work.
 
 ## Deferred work
 

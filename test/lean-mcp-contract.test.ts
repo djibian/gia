@@ -2068,3 +2068,23 @@ test("expected saved sort is a closed standalone public stable-column intention"
     {...input.update,expectedSort:[{columnId:12,direction:"asc"}]}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected saved filters use the same closed standalone public filter schema",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const present={columnId:"Name",mode:"include",values:["A"],pinned:false};
+  const absent={columnId:"Name",mode:"remove"};
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{filters:[present],expectedFilters:[absent]}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedFilters:[absent]},{...input.update,title:"Other"},
+    {...input.update,expectedFilters:[{...absent,columnId:"Other"}]},
+    {...input.update,filters:[{...present,pinned:undefined}]},
+    {...input.update,filters:[{...present,columnId:"gristHelper_Display"}],expectedFilters:[{...absent,columnId:"gristHelper_Display"}]},
+    {...input.update,expectedFilters:[{...absent,privateRef:2}]}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

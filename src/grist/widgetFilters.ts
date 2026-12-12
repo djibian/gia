@@ -64,6 +64,24 @@ export interface WidgetFilterMutationPlan {
   }>;
 }
 
+/** Guarded patches state an entire selected filter set, including pinning and absence. */
+export function validGuardedFilterTargets(
+  desired:readonly {columnId:string;mode:string;pinned?:boolean|undefined}[],
+  expected:readonly {columnId:string;mode:string;pinned?:boolean|undefined}[]
+):boolean {
+  const valid=(items:typeof desired)=>items.length>0&&items.length<=MAX_WIDGET_FILTERS&&
+    items.every(item=>PUBLIC_FORMULA_COLUMN_ID.test(item.columnId)&&
+      (item.mode==="remove"||typeof item.pinned==="boolean"))&&
+    new Set(items.map(item=>item.columnId)).size===items.length;
+  const ids=new Set(desired.map(item=>item.columnId));
+  return valid(desired)&&valid(expected)&&expected.length===desired.length&&
+    expected.every(item=>ids.has(item.columnId));
+}
+
+export function hasWidgetFilterChanges(plan:WidgetFilterMutationPlan):boolean {
+  return plan.removeFilterIds.length>0||plan.update.length>0||plan.add.length>0;
+}
+
 interface WidgetIdentity {
   id: number;
   tableRef: number;

@@ -8223,6 +8223,28 @@ async function run(): Promise<void> {
       assert(protectedProjection.widget.filtersNormalizationIncomplete===true&&
         isDeepStrictEqual(protectedProjection.widget.protectedFilterColumnIds,["Moment"])&&
         !JSON.stringify(protectedProjection).includes("-4000"),"native_protected_filter_projection_wrong");
+      const filterGuardBefore=await nativeFilters();
+      const guardDesired={...request,min:[{quantity:-20,unit:"day"}]};
+      const filterGuard={...pageTarget,action:"update_widget",update:{filters:[guardDesired],expectedFilters:[request]}};
+      for(const preview of [true,undefined]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...filterGuard,
+          ...(preview?{preview}:{}),update:{...filterGuard.update,expectedFilters:[{columnId:"Day",mode:"remove"}]}});
+      }
+      const filterPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...filterGuard,preview:true}),"native_filter_guard_preview");
+      assert(filterPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await nativeFilters(),filterGuardBefore),
+        "native_filter_guard_preview_dispatched");
+      const appliedFilter=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",filterGuard),"native_filter_guard_apply");
+      const filterGuardAfter=await nativeFilters();
+      assert(appliedFilter.changed===true&&appliedFilter.persistedFiltersVerified===true&&appliedFilter.nativeSelectionQualified===false&&
+        isDeepStrictEqual(filterGuardAfter.records.find(row=>row.id===momentFilter.id),protectedBefore)&&
+        !isDeepStrictEqual(filterGuardAfter,filterGuardBefore)&&isDeepStrictEqual(await markers(),["Near","Past"]),
+        "native_filter_guard_effect_or_preservation_wrong");
+      const replayFilter=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",filterGuard),"native_filter_guard_replay");
+      assert(replayFilter.changed===false&&replayFilter.persistedFiltersVerified===true&&
+        isDeepStrictEqual(await nativeFilters(),filterGuardAfter),"native_filter_guard_replay_dispatched");
+      await callTool(bridgeBaseUrl,"grist_change_ui",{...filterGuard,update:{filters:[request],expectedFilters:[guardDesired]}});
+      assert(isDeepStrictEqual(await nativeFilters(),filterGuardBefore)&&isDeepStrictEqual(await markers(),["Near"]),
+        "native_filter_guard_restore_failed");
       await callTool(bridgeBaseUrl,"grist_add_structure",{
         action:"ensure_tables",documentId:filterDoc,tables:[{id:"OtherDates",columns:[
           {id:"Moment",fields:{type:"DateTime:Europe/Paris",isFormula:false}}

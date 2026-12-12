@@ -133,6 +133,10 @@ No effective row order, historical identity or atomic CAS is inferred.
 Native saved widget date filters support bounded relative period ranges without
 evaluating calendar semantics in Gia. Independent supported filter projection
 and differential edits preserve protected neighboring native filters.
+Optional expected filter patches reuse the same native differential planner
+for whole selected expected-or-desired comparison with explicit pinning or
+absence, no-write preview/replay, fresh native metadata and verified readback.
+No effective selection, historical identity or atomic CAS is inferred.
 Native bar/line/area, unsplit pie/donut and labelled unsplit scatter chart
 role configuration uses existing ordered widget fields and differential
 section options with stable axis, series, label and split identities.
