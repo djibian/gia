@@ -624,13 +624,13 @@ const chartAppearancePatchSchema=z.object({
 const chartConfigSchema=z.object({
         xColumnId:publicStableIdSchema,
         seriesColumnIds:z.array(publicStableIdSchema).max(MAX_CHART_SERIES),
-        splitColumnId:publicStableIdSchema.meta({id:"GiaChartConfig"});
+        splitColumnId:publicStableIdSchema.optional(),
         labelColumnId:publicStableIdSchema.optional()
       }).strict().refine(config=>{
         const ids=[config.xColumnId,...config.seriesColumnIds,...(config.splitColumnId!==undefined?[config.splitColumnId]:[]),
           ...(config.labelColumnId!==undefined?[config.labelColumnId]:[])];
         return new Set(ids).size===ids.length;
-      },"Chart role columns must be distinct.").optional(),
+      },"Chart role columns must be distinct.").meta({id:"GiaChartConfig"});
 
 function widgetUpdateSchema() {
   return z
