@@ -660,6 +660,10 @@ Chart appearance edits share the chart UI authority and exact preflight,
 change only applicable closed presentation keys, and verify all native field
 metadata and untargeted widget state. Opaque role mappings and error-bar
 pairings remain untouched; no renderer or additional authority is exposed.
+Optional expected appearance uses the same closed keys and exact persisted
+expected-or-desired comparison with the existing grant and freshness checks;
+conflict refuses before preview or dispatch without raw observed values,
+inferred defaults or atomic CAS.
 
 Native reciprocal reference creation requires explicit bidirectional intent,
 read/write/schema capabilities and native Owner. Only two verified empty
