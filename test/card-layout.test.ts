@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   normalizeCardLayout,
-  resolveCardLayoutUpdate
+  resolveCardLayoutUpdate, planGuardedCardLayout
 } from "../src/grist/cardLayout.js";
 
 const tables = {
@@ -207,4 +207,21 @@ test("requires finite positive native flex sizes", () => {
       }),
     /finite positive/
   );
+});
+
+test("guarded Card layout requires exact complete native trees, including on replay",()=>{
+  const prior={root:{kind:"group" as const,children:[
+    {kind:"field" as const,columnId:"Name"},{kind:"field" as const,columnId:"Email"}]}};
+  const desired={root:{kind:"group" as const,children:[prior.root.children[1]!,prior.root.children[0]!]}};
+  const current={...widget,tableId:"People",layoutSpec:{children:[{leaf:101},{leaf:102}]}};
+  const plan=planGuardedCardLayout(current,tables,sectionFields,desired,prior);
+  assert.equal(plan.changed,true);
+  const updated={...current,layoutSpec:JSON.parse(plan.layoutSpecJson)};
+  assert.equal(planGuardedCardLayout(updated,tables,sectionFields,desired,prior).changed,false);
+  assert.throws(()=>planGuardedCardLayout(updated,tables,sectionFields,desired,{root:prior.root.children[0]!}),/missing column/);
+  assert.throws(()=>planGuardedCardLayout(current,tables,sectionFields,desired,desired),/conflicts/);
+  assert.throws(()=>planGuardedCardLayout({...current,layoutSpec:undefined},tables,sectionFields,desired,prior),/conflicts/);
+  assert.throws(()=>planGuardedCardLayout({...current,layoutSpec:{children:[{leaf:101},{leaf:999},{leaf:102}]}},tables,sectionFields,desired,prior),/conflicts/);
+  assert.throws(()=>planGuardedCardLayout({...current,tableId:"_grist_Tables"},tables,sectionFields,desired,prior),/public native/);
+  assert.equal(planGuardedCardLayout(updated,tables,sectionFields,desired).changed,true);
 });

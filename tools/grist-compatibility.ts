@@ -2836,6 +2836,43 @@ async function run(): Promise<void> {
       ["_grist_Views_section","_grist_Views_section_field","_grist_Filters"].map(table =>
         gristApi(gristBaseUrl,apiKey,
           `/api/docs/${encodeURIComponent(documentId)}/tables/${table}/records?hidden=true`)));
+    const guardedCardPrior={root:{kind:"group",children:[{kind:"field",columnId:"Name"},{kind:"field",columnId:"Qty"}]}};
+    const guardedCardDesired={root:{kind:"group",children:[{kind:"field",columnId:"Qty"},{kind:"field",columnId:"Name"}]}};
+    const cardGuard={action:"update_widget",documentId,pageId,widgetId:firstCardId,
+      update:{cardLayout:guardedCardDesired,expectedCardLayout:guardedCardPrior}};
+    const cardGuardBefore=await readWidgetPreviewState();
+    for(const preview of [true,undefined]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...cardGuard,...(preview?{preview}:{}),
+        update:{...cardGuard.update,expectedCardLayout:guardedCardDesired}});
+    }
+    const cardGuardPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...cardGuard,preview:true}),"native_card_guard_preview");
+    assert(cardGuardPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await readWidgetPreviewState(),cardGuardBefore),
+      "native_card_guard_preview_dispatched");
+    const cardGuardApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",cardGuard),"native_card_guard_apply");
+    const cardGuardAfter=await readWidgetPreviewState();
+    const cardGuardSection=(snapshot:unknown[])=>{
+      const row=(snapshot[0] as MetaRecords).records.find(row=>row.id===firstCardId);
+      assert(row,"native_card_guard_section_missing");
+      return JSON.parse(String(row.fields.layoutSpec));
+    };
+    const cardGuardWithoutLayout=(snapshot:unknown[])=>[
+      (snapshot[0] as MetaRecords).records.map(row=>row.id===firstCardId?{...row,fields:{...row.fields,layoutSpec:undefined}}:row),
+      ...snapshot.slice(1)];
+    const originalCardTree=cardGuardSection(cardGuardBefore);
+    assert(cardGuardApplied.changed===true&&cardGuardApplied.persistedCardLayoutVerified===true&&
+      isDeepStrictEqual(cardGuardSection(cardGuardAfter),{children:[...originalCardTree.children].reverse()})&&
+      isDeepStrictEqual(cardGuardWithoutLayout(cardGuardAfter),cardGuardWithoutLayout(cardGuardBefore)),
+      "native_card_guard_apply_wrong");
+    const cardGuardReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",cardGuard),"native_card_guard_replay");
+    assert(cardGuardReplay.changed===false&&cardGuardReplay.persistedCardLayoutVerified===true&&
+      isDeepStrictEqual(await readWidgetPreviewState(),cardGuardAfter),"native_card_guard_replay_dispatched");
+    const cardGuardRestored=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...cardGuard,
+      update:{cardLayout:guardedCardPrior,expectedCardLayout:guardedCardDesired}}),"native_card_guard_restore");
+    const cardGuardRestoredState=await readWidgetPreviewState();
+    assert(cardGuardRestored.changed===true&&cardGuardRestored.persistedCardLayoutVerified===true&&
+      isDeepStrictEqual(cardGuardSection(cardGuardRestoredState),originalCardTree)&&
+      isDeepStrictEqual(cardGuardWithoutLayout(cardGuardRestoredState),cardGuardWithoutLayout(cardGuardBefore)),
+      "native_card_guard_restore_wrong");
     const cardPreviewBefore = await readWidgetPreviewState();
     const cardPreview = resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",
       {...cardFieldsIntent,preview:true}),"native_widget_preview_pending");

@@ -2409,6 +2409,18 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
 - Card/Card List layout is a complete tree over current visible fields, bounded
   to 500 nodes and depth 50 with finite positive sizes. `visibleFields` and
   `cardLayout` cannot be combined in one update; update the visible set first.
+  Optional `expectedCardLayout` on a standalone cardLayout uses that same
+  complete tree shape. Both trees resolve through the existing native compiler
+  against current public table and visible field identities, even on replay.
+  Exact parsed persisted native tree must equal expected or desired; implicit
+  layouts, stale leaves (even if pruned by inspection), unsupported metadata
+  and conflicting trees refuse before preview/dispatch. JSON formatting is
+  irrelevant; desired replay preserves original encoding and sends no write.
+  Fresh schema/widget and field inventory are rechecked; readback verifies
+  exact native tree, unchanged fields, schema and untargeted observed widget
+  state. Returns `changed`, `persistedCardLayoutVerified:true` and
+  `nativeRenderingQualified:false`. No historical identity, rendering or
+  atomic CAS. Omission retains legacy behavior.
   Inspection reports `unplacedColumnIds` rather than guessing browser defaults.
 - `groupByColumnIds` on widget creation accepts 0–20 unique columns from one
   ordinary source table; an empty list creates a native grand-total summary.
