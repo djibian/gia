@@ -490,6 +490,39 @@ test("conditional style preview retains native ownership, freshness and grant ch
   const privateTarget=make();
   await assert.rejects(()=>privateTarget.service.patchStyleRules("doc",{tableId:"Items",columnId:"gristHelper_ConditionalRule"},patch,preview),/public column/);
   assert(!privateTarget.calls.includes("_grist_Tables_column"));
+
+  const update={kind:"update",conditionFormula:"$Qty > 0",style:{fontBold:false}} as const;
+  const guarded=make();
+  assert.deepEqual(await guarded.service.patchStyleRules("doc",target,update,{preview:true,expected:{fontBold:true}}),
+    {documentId:"doc",...target,source:"column",preview:true,pendingChange:true});
+  assert.equal(guarded.calls.filter(c=>c==="_grist_Tables_column").length,2);
+  assert(!guarded.calls.includes("write"));
+  const already=make();
+  assert.deepEqual(await already.service.patchStyleRules("doc",target,{...update,style:{fontBold:true}},
+    {preview:true,expected:{fontBold:false}}),{documentId:"doc",...target,source:"column",preview:true,pendingChange:false});
+  assert.equal(already.calls.filter(c=>c==="_grist_Tables_column").length,1);
+  const conflictPatch={...update,style:{fontBold:false,fontItalic:true}};
+  for(const preview of [true,false]){
+    const conflict=make();
+    await assert.rejects(conflict.service.patchStyleRules("doc",target,conflictPatch,
+      {preview,expected:{fontBold:true,fontItalic:false}}),/differs from expected and desired/);
+    assert.equal(conflict.calls.filter(c=>c==="_grist_Tables_column").length,1);
+    assert(!conflict.calls.includes("write"));
+  }
+  for(const [opts,error] of [[{denied:true},/DENIED/],[{editor:true},/Owner required/],[{drift:true},/changed before mutation/]] as const){
+    const failed=make(opts);
+    await assert.rejects(failed.service.patchStyleRules("doc",target,update,{preview:true,expected:{fontBold:true}}),error);
+    assert(!failed.calls.includes("write"));
+  }
+  const invalidGuard=make();
+  await assert.rejects(invalidGuard.service.patchStyleRules("doc",target,patch,{expected:{fontItalic:true}}),/requires an attribute update/);
+  await assert.rejects(invalidGuard.service.patchStyleRules("doc",{tableId:"Items",columnId:"gristHelper_Private"},update,
+    {expected:{fontBold:true}}),/public target IDs/);
+  assert(!invalidGuard.calls.includes("_grist_Tables_column"));
+  await assert.rejects(make().service.patchStyleRules("doc",target,{...update,style:{fontBold:true}},
+    {expected:{fontItalic:true}}),/exactly match/);
+  await assert.rejects(make().service.patchStyleRules("doc",target,{...update,style:{fontBold:true}},
+    {expected:{fontBold:"bad" as unknown as boolean}}),/attributes are invalid/);
 });
 
 test("incoming dependency sets reuse the authorized native acquisition across tables",async()=>{
