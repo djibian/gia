@@ -6120,6 +6120,26 @@ async function run(): Promise<void> {
       assert(isDeepStrictEqual(preview,{documentId,tableId:TABLE_ID,...target,source,preview:true,pendingChange})&&
         isDeepStrictEqual(await readStylePreviewMetadata(),before),"native_style_patch_preview_changed_state");
     };
+    const qualifyGuardedStyle=async(target:Record<string,unknown>,source:string,conditionFormula:string,
+      expected:Record<string,unknown>,style:Record<string,unknown>,conflicting:Record<string,unknown>)=>{
+      const intent={action:"patch_style_rules",documentId,tableId:TABLE_ID,...target,
+        patch:{kind:"update",conditionFormula,style},expected};
+      const before=await readStylePreviewMetadata();
+      for(const preview of [false,true]){
+        await callToolExpectError(bridgeBaseUrl,"grist_change_structure",{...intent,expected:conflicting,...(preview?{preview:true}:{})});
+        assert(isDeepStrictEqual(await readStylePreviewMetadata(),before),"native_style_guard_conflict_changed_state");
+      }
+      const pending=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{...intent,preview:true}),"native_style_guard_preview");
+      assert(isDeepStrictEqual(pending,{documentId,tableId:TABLE_ID,...target,source,preview:true,pendingChange:true})&&
+        isDeepStrictEqual(await readStylePreviewMetadata(),before),"native_style_guard_preview_changed_state");
+      const written=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",intent),"native_style_guard_write");
+      assert(written.changed===true&&written.persistedStyleVerified===true,"native_style_guard_write_unverified");
+      const after=await readStylePreviewMetadata();
+      const replay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",intent),"native_style_guard_replay");
+      assert(replay.changed===false&&isDeepStrictEqual(await readStylePreviewMetadata(),after),"native_style_guard_replay_changed_state");
+      await callTool(bridgeBaseUrl,"grist_change_structure",{...intent,patch:{...intent.patch,style:expected},expected:style});
+      assert(isDeepStrictEqual(await readStylePreviewMetadata(),before),"native_style_guard_restore_changed_state");
+    };
     await verifyStylePreview({columnId:"Name"},{kind:"append",conditionFormula:"$Qty > 10",style:{fillColor:"#112233",fontBold:true}},"column",true);
     const styleCreated = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
       action: "style_rules", documentId, tableId: TABLE_ID, columnId: "Name",
@@ -6140,6 +6160,8 @@ async function run(): Promise<void> {
       JSON.parse(nativeStyleOptions).rulesOptions?.[0]?.fillColor === "#112233" &&
       JSON.parse(nativeStyleOptions).rulesOptions?.[0]?.fontBold === true,
       "native_conditional_style_options_missing");
+    await qualifyGuardedStyle({columnId:"Name"},"column","$Qty > 10",
+      {fontBold:true,fillColor:"#112233"},{fontBold:false,fillColor:"#445566"},{fontBold:true,fillColor:"#000000"});
     const styleIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
       action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Qty"
     }),"native_incoming_common_style") as {columnStyleLexical:{basis:string;references:unknown[];completeNativeDependencies:boolean}};
@@ -6236,6 +6258,8 @@ async function run(): Promise<void> {
     assert(Array.isArray(patchedFieldObservation.rules) &&
       isDeepStrictEqual(patchedFieldObservation.rules[0]?.style,{fontItalic:true,fontBold:true}),
       "native_local_style_patch_lost_attribute");
+    await qualifyGuardedStyle({columnId:"Name",widgetId:formSection.id},"field","$Qty < 1",
+      {fontItalic:true,fontBold:true},{fontItalic:false,fontBold:false},{fontItalic:true,fontBold:false});
     // Exercise every differential operation through the public MCP path on the
     // newly supported field owner, including a non-targeted neighbor.
     await fieldPatch({kind:"append",conditionFormula:"$Qty > 5",style:{fontUnderline:true}});
@@ -6504,6 +6528,8 @@ async function run(): Promise<void> {
     };
     assert(rowAdded.changed && rowAdded.persistedStyleVerified &&
       rowAdded.styleRuleCount === 1, "native_row_style_create_unverified");
+    await qualifyGuardedStyle({},"raw_row","$Qty > 10",
+      {fontBold:true,fillColor:"#ABCDEF"},{fontBold:false,fillColor:"#123456"},{fontBold:true,fillColor:"#000000"});
     const rawIncoming=resultJson(await callTool(bridgeBaseUrl,"grist_inspect",{
       action:"column_dependencies",documentId,tableId:TABLE_ID,columnId:"Qty"
     }),"native_incoming_raw_style") as {rawRowStyleLexical:{basis:string;references:unknown[];completeNativeDependencies:boolean}};

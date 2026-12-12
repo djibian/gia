@@ -2026,3 +2026,28 @@ test("expected page order shares the closed bounded wire permutation and preserv
   for(const expected of [[],[1,1],[0,2],[1.5],null,{pageIds:[1,2]}])
     assert.equal(schema.safeParse({...input,expected}).success,false);
 });
+
+
+test("guarded style attributes use the same closed keys and update-only scope",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({patchStyleRules:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const patch={kind:"update",conditionFormula:"$Qty > 0",style:{fontBold:false,textColor:"#FFFFFF"}};
+  const expected={fontBold:true,textColor:"#000000"};
+  const input={action:"patch_style_rules",documentId:"doc",tableId:"Items",columnId:"Name",widgetId:8,patch};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,expected,preview:true}));
+  assert.deepEqual(calls,[
+    ["doc",{tableId:"Items",columnId:"Name",widgetId:8},patch],
+    ["doc",{tableId:"Items",columnId:"Name",widgetId:8},patch,{preview:true,expected}]
+  ]);
+  assert.equal(schema.safeParse({...input,columnId:undefined,widgetId:undefined,expected}).success,true);
+  for(const invalid of [{...input,expected:null},{...input,expected:{}},
+    {...input,expected:{fontBold:true}},{...input,expected:{...expected,raw:true}},
+    {...input,expected:{...expected,textColor:null}},
+    {...input,expected,patch:{...patch,kind:"append"}},
+    {...input,expected,columnId:"gristHelper_Private"},
+    {...input,expected,tableId:"_grist_Tables"}])
+    assert.equal(schema.safeParse(invalid).success,false);
+});

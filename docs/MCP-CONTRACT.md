@@ -818,7 +818,7 @@ No predicate or option values, persisted effect, candidate visibility,
 native acceptance or reservation are claimed. Execution repeats preflight.
 
 Prefer `grist_change_structure(action="patch_style_rules", documentId, tableId,
-columnId?, widgetId?, patch, preview?)` for differential native conditional-style
+columnId?, widgetId?, patch, preview?, expected?)` for differential native conditional-style
 changes. Owner selection matches inspection; a widget field must already use
 native separate settings (Gia does not implicitly change its display or
 reference settings). Fresh native Owner proof and schema-write capability
@@ -830,6 +830,16 @@ are required. The closed patch is one of:
 or `{kind:"remove",conditionFormula,confirmRemoveRule:true}`.
 Style accepts #RRGGBB text/fill colors and boolean fontBold, fontItalic,
 fontUnderline and fontStrikethrough. Update merges only explicit attributes.
+Optional top-level `expected` is accepted only for an update patch, using
+the same closed attribute schema and exactly the selected style keys.
+For each of the three native owners the selected persisted attributes
+must as a whole equal expected or desired, with both patches validated
+even on replay. Conflict refuses before preview or dispatch. Public
+target IDs are required; missing attributes are not inferred defaults
+and no absent-value assertion is supported. Existing owner, helper,
+freshness and preservation checks remain; no additional native reads,
+historical identity, rendering or atomic CAS claim. Omission retains
+legacy behavior.
 Exact existing formula selectors must be unique. At most eight rules with
 complete native helper linkage and aligned options are writable; opaque
 attributes and untargeted formulas are retained verbatim. Unknown ownership,

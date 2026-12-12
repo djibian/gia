@@ -440,7 +440,12 @@ preserves opaque paired entries and refuses incomplete ownership, shared
 helper formula changes and deletion. Local widget patches never implicitly
 switch a field from common to separate settings. Uncertain native effects
 are not replayed. No raw action, helper identifier or arbitrary option JSON
-is exposed through the patch contract. Explicit no-write preview preserves
+is exposed through the patch contract. Optional expected attributes are
+accepted only for an explicit update of one unique existing rule with
+public target IDs and the same closed selected keys. Exact expected-or-desired
+comparison refuses conflicts without disclosing native attribute values,
+relaxing Owner/schema authority, or implying defaults or CAS.
+Explicit no-write preview preserves
 the same Owner/schema-write and initial owner, rule, exclusivity and
 freshness checks, with public selectors and redacted pending status only.
 It cannot qualify future helper creation or native effects. Owner-only calculation observation
