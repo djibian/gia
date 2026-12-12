@@ -3933,12 +3933,12 @@ export class AuthorizedGristService {
   }
 
   private async mutateStyleRules(operation: string, documentId: string, target: StyleTarget,
-    intent: StyleIntent, legacy: boolean, preview=false,expected?:NativeStyleInput): Promise<unknown> {
+    intent: StyleIntent, legacy: boolean, preview=false,expectedAttributes?:NativeStyleInput): Promise<unknown> {
     return this.execute(operation,documentId,1,async id => {
       assertPublicTableId(target.tableId);
       if(preview&&target.columnId!==undefined&&!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))
         throw new Error("Style preview requires a public column ID.");
-      if(expected!==undefined&&(legacy||intent.kind!=="update"||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
+      if(expectedAttributes!==undefined&&(legacy||intent.kind!=="update"||!PUBLIC_FORMULA_COLUMN_ID.test(target.tableId)||
         (target.columnId!==undefined&&!PUBLIC_FORMULA_COLUMN_ID.test(target.columnId))))
         throw new Error("Style expectation requires an attribute update and public target IDs.");
       if (!legacy) await this.inner.assertDocumentOwner(id);
@@ -3948,8 +3948,8 @@ export class AuthorizedGristService {
         return {metadata,...readStyleMutationState(metadata,target,limit,!legacy)};
       };
       const before=await read();
-      const plan=expected!==undefined&&intent.kind==="update"
-        ?planGuardedPresentation(before.sequence,intent.style,expected,
+      const plan=expectedAttributes!==undefined&&intent.kind==="update"
+        ?planGuardedPresentation(before.sequence,intent.style,expectedAttributes,
           (sequence,style)=>planStyleMutation(sequence,{...intent,style},false))
         :planStyleMutation(before.sequence,intent,legacy);
       const base={documentId:id,...target};
