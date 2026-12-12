@@ -47,7 +47,7 @@ import type {
 import type { GristChartType } from "./chartTypes.js";
 import { planGuardedChartConfig, verifyChartFieldPreservation, resolveChartAppearanceUpdate, type ChartConfigInput, type ChartAppearanceInput } from "./chartConfig.js";
 import {
-  resolveCalendarConfigUpdate,
+  planGuardedCalendarConfig,
   sameCalendarConfig,
   type CalendarConfigInput
 } from "./calendarConfig.js";
@@ -160,6 +160,7 @@ export interface PageWidgetUpdateInput {
   selectBy?: (ColumnSelectByInput & { trustedSourceKey?: string | undefined }) | null;
   customWidgetSettings?: CustomWidgetSettingsUpdateInput;
   calendarConfig?: CalendarConfigInput;
+  expectedCalendarConfig?: CalendarConfigInput;
   gridOptions?: GridOptionsUpdateInput;
   visibleFields?: readonly WidgetFieldUpdateInput[];
   expectedVisibleFieldOrder?: readonly string[];
@@ -2053,6 +2054,10 @@ export class AuthorizedGristService {
       !(chartIntention==="chartConfig"&&key==="expectedChartConfig")&&value!==undefined)) {
       throw new Error("Chart roles and appearance are separate bounded intentions.");
     }
+    const guardedCalendar=update.expectedCalendarConfig!==undefined;
+    if(guardedCalendar&&(!update.calendarConfig||Object.entries(update).some(([key,value])=>
+      key!=="calendarConfig"&&key!=="expectedCalendarConfig"&&value!==undefined)))
+      throw Error("Expected calendar mapping requires a standalone calendarConfig update.");
     const frozenIntent=update.gridOptions?.frozenColumnIds!==undefined;
     const rowHeightIntent=update.gridOptions?.rowHeight!==undefined;
     const verifiedGridIntent=frozenIntent||rowHeightIntent;
@@ -2094,7 +2099,7 @@ export class AuthorizedGristService {
       const before = await this.loadDocumentUi(
         id,
         tableResponse,
-        update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent,
+        update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent || guardedCalendar,
         update.filters !== undefined
       );
       assertCompleteUiSnapshot(before);
@@ -2185,10 +2190,11 @@ export class AuthorizedGristService {
       const expectedChart=expectedChartConfig??expectedChartAppearance;
       const expectedCalendarConfig =
         update.calendarConfig !== undefined
-          ? resolveCalendarConfigUpdate(
+          ? planGuardedCalendarConfig(
               target,
               tableResponse,
-              update.calendarConfig
+              update.calendarConfig,
+              update.expectedCalendarConfig
             )
           : undefined;
       let expectedOptions =
@@ -2367,7 +2373,7 @@ export class AuthorizedGristService {
           throw new Error("Trusted widget changed before granting data access; reconcile first.");
         }
       }
-      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters||guardedFieldOrder) {
+      if(expectedChart||verifiedGridIntent||guardedSort||guardedFilters||guardedFieldOrder||guardedCalendar) {
         const freshTables=await this.inner.listTables(id,{expandColumns:true});
         const fresh=await this.loadDocumentUi(id,freshTables,!guardedSort&&!guardedFilters,guardedFilters);
         assertCompleteUiSnapshot(fresh);
@@ -2375,13 +2381,14 @@ export class AuthorizedGristService {
         if(!isDeepStrictEqual(current,target)||!isDeepStrictEqual(freshTables,tableResponse)||
           !isDeepStrictEqual(fresh[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
           !isDeepStrictEqual(fresh[FILTERS_METADATA],before[FILTERS_METADATA])) {
-          throw new Error(guardedFieldOrder?"Native grid fields or schema changed before writing; reconcile first.":guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
+          throw new Error(guardedCalendar?"Native calendar mapping or schema changed before writing; reconcile first.":guardedFieldOrder?"Native grid fields or schema changed before writing; reconcile first.":guardedFilters?"Native saved filters or schema changed before writing; reconcile first.":guardedSort?"Native saved sort or schema changed before writing; reconcile first.":verifiedGridIntent?"Native verified grid configuration changed before writing; reconcile first.":"Native chart configuration changed before writing; reconcile first.");
         }
       }
       // Only the adapter knows whether a differential plan emitted native actions.
       // Let native request errors retain their typed uncertainty before acknowledgement.
       const dispatchCandidate = sortChanged&&(!guardedFilters||filtersChanged)&&(!guardedFieldOrder||fieldOrderChanged)&&
         (update.expectedChartConfig===undefined||expectedChartConfig?.changed===true)&&
+        (!guardedCalendar||expectedCalendarConfig?.changed===true)&&
         expectedChartAppearance?.changed!==false&&(!verifiedGridIntent||gridChanged);
       if (execution?.preview === true) {
         return {documentId: id, pageId, widgetId, preview: true,
@@ -2403,7 +2410,7 @@ export class AuthorizedGristService {
         const after = await this.loadDocumentUi(
           id,
           afterTableResponse,
-          update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent,
+          update.visibleFields !== undefined || update.cardLayout !== undefined || chartIntention !== undefined || verifiedGridIntent || guardedCalendar,
           update.filters !== undefined
         );
         assertCompleteUiSnapshot(after);
@@ -2521,6 +2528,13 @@ export class AuthorizedGristService {
             `Updated widget ${widgetId} did not match the requested calendar configuration on re-read.`
           );
         }
+        if(guardedCalendar) {
+          const withoutMapping=(w:GristPageWidget)=>({...w,options:undefined,calendarConfig:undefined,calendarConfigNormalizationIncomplete:undefined});
+          if(!isDeepStrictEqual(afterTableResponse,tableResponse)||
+            !isDeepStrictEqual(after[SECTION_FIELDS_METADATA],before[SECTION_FIELDS_METADATA])||
+            !isDeepStrictEqual(withoutMapping(widget),withoutMapping(target)))
+            throw Error("Guarded native calendar mapping did not preserve schema, fields or untargeted observed widget state.");
+        }
         if (
           expectedVisibleFields !== undefined &&
           (widget.visibleFieldsNormalizationIncomplete ||
@@ -2578,6 +2592,7 @@ export class AuthorizedGristService {
           ...(guardedSort?{changed:sortChanged,persistedSortVerified:true,nativeRenderingQualified:false}:{}),
           ...(guardedFilters?{changed:filtersChanged,persistedFiltersVerified:true,nativeSelectionQualified:false}:{}),
           ...(guardedFieldOrder?{changed:fieldOrderChanged,persistedFieldOrderVerified:true,nativeRenderingQualified:false}:{}),
+          ...(guardedCalendar?{changed:expectedCalendarConfig?.changed,persistedCalendarConfigVerified:true,nativeRenderingQualified:false}:{}),
           ...(verifiedGridIntent?{changed:gridChanged,nativeRenderingQualified:false}:{}),
           ...(frozenIntent?{persistedFrozenColumnsVerified:true}:{}),
           ...(rowHeightIntent?{persistedRowHeightVerified:true}:{}),

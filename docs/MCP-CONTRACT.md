@@ -1756,6 +1756,19 @@ For Ref/RefList columns, `grist_change_structure(action="update_columns")` addit
 
 Calendars remain one public widget concept, `calendar`. `grist_change_ui(action="update_widget")` accepts `calendarConfig: {titleColumnId,startDateColumnId,endDateColumnId?,allDayColumnId?,typeColumnId?}`; all values are stable column IDs on the widget table. Gia follows Grist's calendar mapping types: start/end are strict `Date|DateTime`, all-day is strict `Bool`, title accepts the native non-strict `Text|Any` semantics, and type accepts the native non-strict `Choice|ChoiceList|Any` semantics. Gia preserves untargeted widget options/mappings and verifies the normalized mapping after write. Calendar creation/configuration adapts internally across the supported Grist Community matrix: legacy persisted `custom.calendar` is used when the old bundled calendar is discoverable, otherwise native `calendar` is used. Inspection normalizes either representation back to public `calendar`. The compatibility probe exercises document type conversion, relation display and configured calendars on every supported Grist Community version 1.7.16–1.7.20.
 
+Optional `expectedCalendarConfig` on standalone `calendarConfig` uses the
+same complete mapping and public stable table/column IDs. Both inputs are
+resolved against the current schema; the parsed native custom-view mapping
+must already equal either plan, including explicit null for omitted optional
+roles (missing/zero encodings are not canonical matches). Formatting alone
+does not require a write; desired replay retains original encoding. A third
+state refuses before preview or dispatch. Fresh schema/widget/field metadata,
+exact options and normalized role readback, unchanged fields and observed
+untargeted widget state are verified. Returns `changed`,
+`persistedCalendarConfigVerified:true` and `nativeRenderingQualified:false`;
+preview uses pendingNativeDispatch. No historical identity, rendering or
+atomic CAS. Omission retains legacy behavior.
+
 ## Page order and layout
 
 Optional literal `preview:true` on `rename_page`, `reorder_pages`,

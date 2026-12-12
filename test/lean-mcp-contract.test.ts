@@ -2140,3 +2140,22 @@ test("expected chart configuration shares the complete closed standalone role sc
     {...input.update,expectedChartConfig:{...prior,raw:true}}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected calendar configuration shares closed standalone mapping schema",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const desired={titleColumnId:"Title",startDateColumnId:"Start"};
+  const prior={...desired,endDateColumnId:"End"};
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:21,
+    update:{calendarConfig:desired,expectedCalendarConfig:prior}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,21,input.update],["doc",7,21,input.update,{preview:true}]]);
+  for(const update of [{expectedCalendarConfig:prior},{...input.update,title:"Other"},
+    {...input.update,expectedCalendarConfig:{startDateColumnId:"Start"}},
+    {...input.update,expectedCalendarConfig:{...prior,endDateColumnId:"gristHelper_Display"}},
+    {...input.update,expectedCalendarConfig:{...prior,raw:true}}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

@@ -2683,6 +2683,41 @@ async function run(): Promise<void> {
     assert(nativeMapping.endDate === eventColumnRef("End"), "calendar_native_end_ref_mismatch");
     assert(nativeMapping.isAllDay === eventColumnRef("AllDay"), "calendar_native_all_day_ref_mismatch");
     assert(nativeMapping.type === eventColumnRef("Kind"), "calendar_native_type_ref_mismatch");
+    const calendarPrior={titleColumnId:"Title",startDateColumnId:"Start",endDateColumnId:"End",allDayColumnId:"AllDay",typeColumnId:"Kind"};
+    const calendarDesired={titleColumnId:"Title",startDateColumnId:"Start",allDayColumnId:"AllDay",typeColumnId:"Kind"};
+    const calendarGuard={action:"update_widget",documentId,pageId,widgetId:calendarWidgetId,
+      update:{calendarConfig:calendarDesired,expectedCalendarConfig:calendarPrior}};
+    const calendarSnapshot=()=>Promise.all(["_grist_Views_section","_grist_Views_section_field"].map(table=>
+      gristApi(gristBaseUrl,apiKey,`/api/docs/${encodeURIComponent(documentId)}/tables/${table}/records?hidden=true`)));
+    const calendarBefore=await calendarSnapshot();
+    for(const preview of [true,undefined]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...calendarGuard,...(preview?{preview}:{}),
+        update:{...calendarGuard.update,expectedCalendarConfig:{...calendarDesired,endDateColumnId:"End",typeColumnId:undefined}}});
+      assert(isDeepStrictEqual(await calendarSnapshot(),calendarBefore),"native_calendar_guard_conflict_changed");
+    }
+    const calendarPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...calendarGuard,preview:true}),"native_calendar_guard_preview");
+    assert(calendarPreview.pendingNativeDispatch===true&&isDeepStrictEqual(await calendarSnapshot(),calendarBefore),"native_calendar_guard_preview_changed");
+    const calendarApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",calendarGuard),"native_calendar_guard_apply");
+    const calendarAfter=await calendarSnapshot();
+    const calendarOptions=(snapshot:unknown[])=>{
+      const section=(snapshot[0] as MetaRecords).records.find(row=>row.id===calendarWidgetId);
+      assert(section,"native_calendar_guard_missing_section");
+      const opts=JSON.parse(String(section.fields.options));
+      return {...opts,customView:JSON.parse(String(opts.customView))};
+    };
+    assert(calendarApplied.changed===true&&calendarApplied.persistedCalendarConfigVerified===true&&
+      isDeepStrictEqual(calendarOptions(calendarAfter),{...nativeCalendarOptions,customView:{...nativeCalendarCustomView,
+        columnsMapping:{...nativeMapping,endDate:null}}})&&
+      isDeepStrictEqual(calendarAfter[1],calendarBefore[1]),"native_calendar_guard_apply_wrong");
+    const calendarReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",calendarGuard),"native_calendar_guard_replay");
+    assert(calendarReplay.changed===false&&calendarReplay.persistedCalendarConfigVerified===true&&
+      isDeepStrictEqual(await calendarSnapshot(),calendarAfter),"native_calendar_guard_replay_changed");
+    const calendarRestored=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...calendarGuard,
+      update:{calendarConfig:calendarPrior,expectedCalendarConfig:calendarDesired}}),"native_calendar_guard_restore");
+    const calendarRestoredSnapshot=await calendarSnapshot();
+    assert(calendarRestored.changed===true&&calendarRestored.persistedCalendarConfigVerified===true&&
+      isDeepStrictEqual(calendarOptions(calendarRestoredSnapshot),calendarOptions(calendarBefore))&&
+      isDeepStrictEqual(calendarRestoredSnapshot[1],calendarBefore[1]),"native_calendar_guard_restore_wrong");
 
     const groupedSummary = resultJson(
       await callTool(bridgeBaseUrl, "grist_add_ui", {

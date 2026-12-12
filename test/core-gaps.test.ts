@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   normalizeCalendarConfig,
-  resolveCalendarConfigUpdate
+  resolveCalendarConfigUpdate, planGuardedCalendarConfig
 } from "../src/grist/calendarConfig.js";
 import {
   resolveReferenceDisplayMutation,
@@ -322,4 +322,24 @@ test("calendar creation chooses legacy and native storage representations withou
     assert.deepEqual(result, { pageId: 7, tableRef: 2, widgetId: 11 });
     assert.equal((observed[0]![0] as unknown[])[3], expectedType);
   }
+});
+
+test("guarded calendar mappings compare exact parsed native roles, not JSON formatting or defaults",()=>{
+  const widget={id:7,type:"calendar",tableId:"Events",tableRef:1,options:{unrelated:{keep:true},
+    customView:JSON.stringify({columnsMapping:{opaque:88},other:true})}};
+  const prior={titleColumnId:"Title",startDateColumnId:"Start",endDateColumnId:"End",allDayColumnId:"AllDay",typeColumnId:"Kind"};
+  const desired={titleColumnId:"Title",startDateColumnId:"Start",allDayColumnId:"AllDay",typeColumnId:"Kind"};
+  const before=resolveCalendarConfigUpdate(widget,eventTables,prior).options;
+  const target={...widget,options:before};
+  const plan=planGuardedCalendarConfig(target,eventTables,desired,prior);
+  assert.equal(plan.changed,true);
+  assert.deepEqual(JSON.parse(String(plan.options.customView)),{columnsMapping:{opaque:88,startDate:12,title:11,endDate:null,isAllDay:14,type:15},other:true});
+  assert.deepEqual(plan.options.unrelated,widget.options.unrelated);
+  const formatted={...plan.options,customView:JSON.stringify(JSON.parse(String(plan.options.customView)),null,2)};
+  const replay=planGuardedCalendarConfig({...target,options:formatted},eventTables,desired,prior);
+  assert.equal(replay.changed,false);assert.deepEqual(replay.options,formatted);
+  assert.throws(()=>planGuardedCalendarConfig(target,eventTables,desired,{...prior,typeColumnId:undefined}),/conflicts/);
+  assert.throws(()=>planGuardedCalendarConfig({...target,options:formatted},eventTables,desired,{...prior,startDateColumnId:"Title"}),/expected Date or DateTime/);
+  const absent=JSON.parse(String(plan.options.customView));delete absent.columnsMapping.endDate;
+  assert.throws(()=>planGuardedCalendarConfig({...target,options:{...plan.options,customView:JSON.stringify(absent)}},eventTables,desired,prior),/conflicts/);
 });

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { PUBLIC_FORMULA_COLUMN_ID } from "./columnFormulaReplacement.js";
 import { tableColumnMaps } from "./tableColumnMaps.js";
 
 type JsonRecord = Record<string, unknown>;
@@ -5,9 +7,9 @@ type JsonRecord = Record<string, unknown>;
 export interface CalendarConfigInput {
   titleColumnId: string;
   startDateColumnId: string;
-  endDateColumnId?: string;
-  allDayColumnId?: string;
-  typeColumnId?: string;
+  endDateColumnId?: string | undefined;
+  allDayColumnId?: string | undefined;
+  typeColumnId?: string | undefined;
 }
 
 export interface NormalizedCalendarConfig {
@@ -312,6 +314,28 @@ export function resolveCalendarConfigUpdate(
     optionsJson: JSON.stringify(options),
     calendarConfig: config
   };
+}
+
+/** Compare the existing native plans without treating absent/zero mappings
+ * as explicit null, or JSON serialization order as a semantic change. */
+export function planGuardedCalendarConfig(widget:CalendarWidgetTarget,tables:unknown,
+  desired:CalendarConfigInput,expected?:CalendarConfigInput):ResolvedCalendarConfigUpdate & {changed:boolean} {
+  const plan=resolveCalendarConfigUpdate(widget,tables,desired);
+  if(expected===undefined)return {...plan,changed:true};
+  const prior=resolveCalendarConfigUpdate(widget,tables,expected);
+  if(!widget.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(widget.tableId)||
+    ![...Object.values(plan.calendarConfig),...Object.values(prior.calendarConfig)].every(id=>PUBLIC_FORMULA_COLUMN_ID.test(id)))
+    throw Error("Guarded calendar mapping requires public stable table and column IDs.");
+  const observed=customViewOptions(widget.options);
+  const changed=!isDeepStrictEqual(observed,customViewOptions(plan.options));
+  if(changed&&!isDeepStrictEqual(observed,customViewOptions(prior.options)))
+    throw Error("Native calendar mapping conflicts with expected and desired state; reconcile first.");
+  // On replay retain the original outer and nested encoding verbatim.
+  if(!changed){
+    const options=record(widget.options)!;
+    return {...plan,options,optionsJson:JSON.stringify(options),changed};
+  }
+  return {...plan,changed};
 }
 
 export function sameCalendarConfig(

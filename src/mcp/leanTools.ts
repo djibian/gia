@@ -381,7 +381,7 @@ const calendarConfigSchema = z
     allDayColumnId: columnIdSchema.optional(),
     typeColumnId: columnIdSchema.optional()
   })
-  .strict();
+  .strict().meta({id:"GiaCalendarConfig"});
 
 const customWidgetOptionScalar = z.union([
   z.string().max(160),
@@ -656,6 +656,7 @@ function widgetUpdateSchema() {
         .optional(),
       customWidgetSettings: customWidgetSettingsUpdateSchema.optional(),
       calendarConfig: calendarConfigSchema.optional(),
+      expectedCalendarConfig: calendarConfigSchema.optional(),
       gridOptions: gridOptionsUpdateSchema.optional(),
       visibleFields: widgetVisibleFieldsSchema.optional(),
       expectedVisibleFieldOrder: z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS).optional(),
@@ -696,6 +697,10 @@ function widgetUpdateSchema() {
     .refine(value=>value.expectedChartAppearance===undefined||(value.chartAppearance!==undefined&&
       samePresentationPatchKeys(value.chartAppearance,value.expectedChartAppearance)),
       "Expected chart appearance must select the same fields as the desired patch.")
+    .refine(value=>value.expectedCalendarConfig===undefined||(value.calendarConfig!==undefined&&
+      Object.entries(value).every(([key,field])=>key==="calendarConfig"||key==="expectedCalendarConfig"||field===undefined)&&
+      [...Object.values(value.calendarConfig),...Object.values(value.expectedCalendarConfig)].every(id=>id===undefined||PUBLIC_FORMULA_COLUMN_ID.test(id))),
+      "Expected calendar mapping requires a standalone calendarConfig update with public stable column IDs.")
     .refine(value=>value.expectedSort===undefined||(value.sort!==undefined&&
       Object.entries(value).every(([key,field])=>key==="sort"||key==="expectedSort"||field===undefined)&&
       [...(value.sort??[]),...(value.expectedSort??[])].every(item=>PUBLIC_FORMULA_COLUMN_ID.test(item.columnId))),
@@ -770,6 +775,7 @@ function normalizeWidgetUpdate(
           }
         }
       : {}),
+    ...(update.expectedCalendarConfig!==undefined?{expectedCalendarConfig:update.expectedCalendarConfig}:{}),
     ...(update.gridOptions !== undefined
       ? {
           gridOptions: {

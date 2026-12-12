@@ -167,6 +167,10 @@ existing direct widget links to connect a summary grid to its ordinary source
 grid or a strictly finer summary of that source, with disposable native
 cursor/row-selection regression; persisted
 configuration alone is not interactive filtering or effective access evidence.
+Complete native calendar mapping replacements support expected-or-desired
+comparison using the existing stable-ID plans, exact parsed mapping and
+fresh schema/widget/field readback. Explicit null optional roles are not
+inferred defaults; no-write replay preserves original native encoding.
 Native grid frozen columns expose the current stable visible prefix and bounded
 differential configuration via native grid options, preserving field identities,
 order and other options; disposable browser tests observe the native frozen

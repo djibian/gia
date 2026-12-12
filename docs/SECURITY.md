@@ -656,6 +656,12 @@ metadata and unrelated section options. Omitted fields with local presentation
 or display/rule dependencies are protected. No regrouping or production chart
 renderer is exposed. Persisted configuration is not access or rendering proof.
 
+Guarded standalone calendar mappings retain schema-write authority and public
+stable table/column selectors. Both mappings use the same native resolver;
+conflicting parsed state refuses before preview or dispatch. Fresh schema,
+widget and field metadata and exact options/readback preserve untargeted
+state; no private references, inferred defaults, additional authority or CAS.
+
 Chart appearance edits share the chart UI authority and exact preflight,
 change only applicable closed presentation keys, and verify all native field
 metadata and untargeted widget state. Opaque role mappings and error-bar
