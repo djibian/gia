@@ -80,7 +80,7 @@ export function withoutPosition(fields:JsonRecord):JsonRecord {
   return structuredClone(rest);
 }
 /** Guarded grid order is a permutation of all existing public field IDs. */
-export function validGuardedFieldOrder(desired:readonly WidgetFieldUpdateInput[],expected:readonly string[]):boolean {
+export function validGuardedFieldOrder(desired:readonly {columnId:string;width?:number|undefined}[],expected:readonly string[]):boolean {
   const ids=new Set(desired.map(field=>field.columnId));
   return desired.length<=MAX_WIDGET_VISIBLE_FIELDS&&ids.size===desired.length&&
     expected.length===desired.length&&new Set(expected).size===expected.length&&
