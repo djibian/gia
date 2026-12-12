@@ -1679,9 +1679,14 @@ export function registerLeanTools(
         z.object({
           action:z.literal("patch_style_rules"),documentId:documentIdSchema,tableId:tableIdSchema,
           columnId:columnIdSchema.optional(),widgetId:positiveIdSchema.optional(),patch:stylePatchSchema,
-          preview:z.literal(true).optional()
+          preview:z.literal(true).optional(),expected:nativeStylePatchAttributes.optional()
         }).strict().refine(input=>input.preview!==true||input.columnId===undefined||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId),
-          "Style preview requires a public column ID."),
+          "Style preview requires a public column ID.")
+          .refine(input=>input.expected===undefined||(input.patch.kind==="update"&&
+            PUBLIC_FORMULA_COLUMN_ID.test(input.tableId)&&
+            (input.columnId===undefined||PUBLIC_FORMULA_COLUMN_ID.test(input.columnId))&&
+            samePresentationPatchKeys(input.patch.style,input.expected)),
+            "Style expectation requires an attribute update with the same selected keys and public target IDs."),
         z
           .object({
             action: z.literal("style_rules"),
@@ -2000,7 +2005,8 @@ export function registerLeanTools(
           case "patch_style_rules":
             return textResult(await grist.patchStyleRules(input.documentId,{
               tableId:input.tableId,columnId:input.columnId,widgetId:input.widgetId
-            },input.patch,...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]));
+            },input.patch,...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+              ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])));
           case "style_rules":
             return textResult(await grist.changeColumnStyleRule(
               input.documentId, input.tableId, input.columnId, {
