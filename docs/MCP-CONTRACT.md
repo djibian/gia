@@ -2381,6 +2381,12 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   refs are exposed by this projection. In a standalone `update_widget`
   with `update:{gridOptions:{frozenColumnIds:[...]}}`, supply the exact
   current leading visible column IDs in order (0–199); [] clears.
+  Optional `gridOptions.expectedFrozenColumnIds` requires a standalone
+  frozen-prefix intention (no other grid options or widget changes). Both
+  prefixes must be valid on the current public table, including on replay.
+  The exact unclamped native count must match expected or desired; clamped
+  or conflicting counts refuse before preview or dispatch. Missing count
+  retains the native zero semantics. No historical identity or CAS.
   Set field order separately before freezing. Other grid display flags
   may be patched in the same gridOptions object. The existing schema-write
   boundary applies. Missing/malformed metadata, non-prefix requests and

@@ -364,8 +364,9 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         const frozenFieldsBefore=await readMeta("_grist_Views_section_field");
         const frozenRows=()=>gristApi(baseUrl,ownerKey,docPath+"/tables/"+tableId+"/records");
         const frozenRowsBefore=await frozenRows();
-        const patchFrozen=(frozenColumnIds:string[])=>callTool(bridge.baseUrl,"grist_change_ui",{
-          action:"update_widget",documentId:docId,pageId,widgetId:section.id,update:{gridOptions:{frozenColumnIds}}
+        const patchFrozen=(frozenColumnIds:string[],expectedFrozenColumnIds?:string[],preview?:true)=>callTool(bridge.baseUrl,"grist_change_ui",{
+          action:"update_widget",documentId:docId,pageId,widgetId:section.id,...(preview?{preview}:{}),
+          update:{gridOptions:{frozenColumnIds,...(expectedFrozenColumnIds!==undefined?{expectedFrozenColumnIds}:{})}}
         }) as Promise<{changed:boolean;persistedFrozenColumnsVerified:boolean;widget:{frozenColumns:unknown}}>;
         const inspectFrozen=async()=>{
           const result=await callTool(bridge.baseUrl,"grist_inspect",{action:"page_widgets",documentId:docId,pageId}) as
@@ -403,14 +404,19 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
           console.log(JSON.stringify({version,surface:"web",scope:"native_grid_frozen_prefix",count:expected.length,status:last?"FAIL":"UNKNOWN",observed:last}));
           throw Error("native_grid_frozen_prefix_mismatch");
         };
-        const initial=await patchFrozen(["Context","Eligible"]);
+        const beforeGuard=await readMeta("_grist_Views_section");
+        const rejected=await patchFrozen(["Context","Eligible"],["Context"]).then(()=>false,()=>true);
+        assertThat(rejected&&isDeepStrictEqual(await readMeta("_grist_Views_section"),beforeGuard),"native_frozen_guard_conflict");
+        const preview=await patchFrozen(["Context","Eligible"],[],true) as unknown as {preview:boolean;pendingNativeDispatch:boolean};
+        assertThat(preview.preview&&preview.pendingNativeDispatch&&isDeepStrictEqual(await readMeta("_grist_Views_section"),beforeGuard),"native_frozen_guard_preview");
+        const initial=await patchFrozen(["Context","Eligible"],[]);
         assertThat(initial.changed&&initial.persistedFrozenColumnsVerified&&
           isDeepStrictEqual(initial.widget.frozenColumns,{status:"observed",columnIds:["Context","Eligible"],clamped:false})&&
           isDeepStrictEqual(await inspectFrozen(),initial.widget.frozenColumns),"native_frozen_persistence_wrong");
-        const replay=await patchFrozen(["Context","Eligible"]);
+        const replay=await patchFrozen(["Context","Eligible"],[]);
         assertThat(!replay.changed&&replay.persistedFrozenColumnsVerified,"native_frozen_replay_wrong");
         await observeFrozen(["Context","Eligible"]);
-        const clear=await patchFrozen([]);
+        const clear=await patchFrozen([],["Context","Eligible"]);
         assertThat(clear.changed&&clear.persistedFrozenColumnsVerified&&
           isDeepStrictEqual(await inspectFrozen(),{status:"observed",columnIds:[],clamped:false}),"native_frozen_clear_wrong");
         await observeFrozen([]);

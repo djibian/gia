@@ -2177,3 +2177,15 @@ test("expected Card layout shares the closed standalone recursive tree schema",a
     {...input.update,expectedCardLayout:{root:{kind:"group",children:[]}}}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("expected frozen prefix is a standalone bounded intention",()=>{
+  const write=capture({}).find(entry=>entry.name==="grist_change_ui")!;
+  const request={action:"update_widget",documentId:"doc-1",pageId:1,widgetId:7,
+    update:{gridOptions:{frozenColumnIds:["A"],expectedFrozenColumnIds:[]}}};
+  assert.deepEqual(write.options.inputSchema!.parse(request),request);
+  for(const update of [{gridOptions:{expectedFrozenColumnIds:[]}},{gridOptions:{...request.update.gridOptions,zebraStripes:true}},
+    {gridOptions:{...request.update.gridOptions,expectedFrozenColumnIds:["A","A"]}},
+    {gridOptions:{...request.update.gridOptions,expectedFrozenColumnIds:["_grist_Tables"]}},
+    {...request.update,title:"Other"}])
+    assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
+});
