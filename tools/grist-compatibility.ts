@@ -8444,8 +8444,11 @@ async function run(): Promise<void> {
       assert(guardReplay.changed===false&&isDeepStrictEqual(await section(),guardAfter)&&
         isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_replay_changed_state");
       const restoredAppearance=resultJson(await patch({chartAppearance:{showTotal:true},expectedChartAppearance:{showTotal:null}}),"native_chart_guard_restore");
-      assert(restoredAppearance.changed===true&&restoredAppearance.persistedChartAppearanceVerified===true&&
-        isDeepStrictEqual(await section(),guardBefore),"native_chart_guard_restore_wrong");
+      const restoredSection=await section();
+      assert(restoredAppearance.changed===true&&restoredAppearance.persistedChartAppearanceVerified===true&&restoredSection&&guardBefore&&
+        isDeepStrictEqual({...restoredSection,fields:{...restoredSection.fields,options:JSON.parse(String(restoredSection.fields.options))}},
+          {...guardBefore,fields:{...guardBefore.fields,options:JSON.parse(String(guardBefore.fields.options))}})&&
+        isDeepStrictEqual(await nativeFields(),fieldsBefore),"native_chart_guard_restore_wrong");
       await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...target,action:"update_widget",update:{chartAppearance:{stacked:true}}});
       // Existing native error bar configuration protects roles, not independent appearance.
       await patch({chartType:"bar"});
