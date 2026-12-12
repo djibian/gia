@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Extend expected-or-desired comparison to standalone native chart appearance
+patches, reusing the existing closed planner, exact key guard, freshness and
+verified native readback. Preserve chart roles, opaque options and fields;
+no inferred defaults or rendering/CAS claim. Qualify and absorb.
 
 ## Deferred work
 
