@@ -45,6 +45,10 @@ formula dependencies, and bounded differential edits preserving opaque
 paired neighbors. The differential style patch previews the same authorized
 initial plan and existing helper ownership checks without creating helpers
 or writing metadata, exposing only public owner and pending-change status.
+Explicit attribute updates of an existing unique conditional rule share
+the expected-or-desired comparison and existing native differential plan
+across all three owners, preserving opaque attributes and neighbors without
+inferred defaults, extra native reads or a rendering claim.
 Native typed REST calculation observations classify
 selected helper results without exposing raw cells or claiming visual rendering.
 Explicit same-table style owner sets share one authorized metadata acquisition
