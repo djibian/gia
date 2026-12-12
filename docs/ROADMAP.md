@@ -4,7 +4,10 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Extend expected-or-desired comparison to complete explicit page layout
+replacement, reusing the existing bounded native compiler and exact parsed
+tree comparison. Refuse unrepresentable collapsed metadata, verify fresh
+observed UI identity and preserve untargeted observed UI state. Qualify and absorb.
 
 ## Deferred work
 
