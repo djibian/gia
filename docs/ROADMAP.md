@@ -4,7 +4,11 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Guard standalone native grid row-height configuration with an optional prior
+observed mode and line count. Reuse the existing native observation and verified
+planner, validate both modes on replay, preserve dormant expansion and unrelated
+options, refuse conflicts, qualify preview and no-write replay on the retained
+native grid fixture. No new tool, action, native acquisition or rendering claim.
 
 ## Deferred work
 
