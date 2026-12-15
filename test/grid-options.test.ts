@@ -162,3 +162,20 @@ test("row height reconciles native automatic, limited and uniform modes without 
     assert.deepEqual(resolveGridOptionsUpdate(target,{zebraStripes:true}).options,{...options,zebraStripes:true});
   }
 });
+
+test("guarded row height validates both modes and compares active native state without changing dormant options",()=>{
+  const widget={...tableWidget,tableRef:2,tableId:"People",options:{...tableWidget.options,rowHeight:0,rowHeightUniform:true}};
+  const desired={mode:"limited" as const,lines:3};
+  const guarded={rowHeight:desired,expectedRowHeight:{mode:"auto" as const}};
+  const plan=resolveGridOptionsUpdate(widget,guarded).options;
+  assert.deepEqual(plan,{...widget.options,rowHeight:3,rowHeightUniform:false});
+  assert.deepEqual(resolveGridOptionsUpdate({...widget,options:plan},guarded).options,plan);
+  assert.deepEqual(resolveGridOptionsUpdate(widget,{rowHeight:{mode:"auto"},expectedRowHeight:desired}).options,widget.options);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,options:{rowHeight:3,rowHeightUniform:true}},guarded),/conflicts/);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,options:plan},{...guarded,expectedRowHeight:{mode:"limited",lines:0}}),/valid prior mode/);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,options:{rowHeightUniform:"true"}},guarded),/malformed/);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,options:undefined},guarded),/native options object/);
+  assert.throws(()=>resolveGridOptionsUpdate({...widget,tableId:"_grist_Tables"},guarded),/public table/);
+  assert.throws(()=>resolveGridOptionsUpdate(widget,{...guarded,zebraStripes:true}),/standalone/);
+  assert.throws(()=>resolveGridOptionsUpdate(widget,{expectedRowHeight:{mode:"auto"}}));
+});

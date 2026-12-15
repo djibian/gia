@@ -2205,3 +2205,19 @@ test("expected page layout shares the bounded closed recursive wire shape",async
     {root:{kind:"widget",widgetId:11,leaf:11}},null])
     assert.equal(schema.safeParse({...input,expected}).success,false);
 });
+
+test("expected row height shares the closed bounded wire mode and standalone scope",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageWidget:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const gridOptions={rowHeight:{mode:"uniform",lines:3},expectedRowHeight:{mode:"auto"}};
+  const input={action:"update_widget",documentId:"doc",pageId:7,widgetId:11,update:{gridOptions}};
+  await registration.callback(schema.parse(input));
+  assert.deepEqual(calls,[["doc",7,11,{gridOptions}]]);
+  for(const update of [{gridOptions:{expectedRowHeight:{mode:"auto"}}},
+    {gridOptions:{...gridOptions,expectedRowHeight:{mode:"limited",lines:0}}},
+    {gridOptions:{...gridOptions,expectedRowHeight:{mode:"auto",lines:2}}},
+    {gridOptions:{...gridOptions,zebraStripes:true}},{...input.update,title:"Other"}])
+    assert.equal(schema.safeParse({...input,update}).success,false);
+});

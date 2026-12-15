@@ -2381,7 +2381,14 @@ JWT/JWKS verification enforces: optional `nbf` is enforced, unsupported JOSE cri
   Limited caps height; uniform also expands shorter rows. Auto removes the
   active height limit, retaining the dormant expansion preference, as Grist
   does. Unknown native values are refused when targeted; independent grid
-  options remain available. Uses the same verified grid update preflight and
+  options remain available. Optional `gridOptions.expectedRowHeight` uses the
+  same mode shape in a standalone row-height intention, with a public table
+  and native options object. Both modes must validate even on replay; the
+  observed active mode and line count must match expected or desired, else
+  refuse before preview or dispatch. Auto compares native missing/zero limit
+  semantics, not the dormant expansion preference. Desired replay preserves
+  the native encoding; no historical identity or atomic CAS.
+  Uses the same verified grid update preflight and
   preservation as frozen columns, exact replay, and
   `persistedRowHeightVerified:true` with `nativeRenderingQualified:false`.
   Disposable browser tests observe the native row-height model, DOM classes
