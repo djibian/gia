@@ -2189,3 +2189,19 @@ test("expected frozen prefix is a standalone bounded intention",()=>{
     {...request.update,title:"Other"}])
     assert.throws(()=>write.options.inputSchema!.parse({...request,update}));
 });
+
+test("expected page layout shares the bounded closed recursive wire shape",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updatePageLayout:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_ui")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const prior={root:{kind:"group",children:[{kind:"widget",widgetId:11},{kind:"widget",widgetId:12}]}};
+  const layout={root:{kind:"widget",widgetId:11},collapsedWidgetIds:[12]};
+  const input={action:"update_layout",documentId:"doc",pageId:7,layout,expected:prior};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",7,layout,{expected:prior}],["doc",7,layout,{preview:true,expected:prior}]]);
+  for(const expected of [{root:{kind:"widget",widgetId:0}},{root:{kind:"group",children:[]}},
+    {root:{kind:"widget",widgetId:11,leaf:11}},null])
+    assert.equal(schema.safeParse({...input,expected}).success,false);
+});

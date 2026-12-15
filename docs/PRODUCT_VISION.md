@@ -126,6 +126,11 @@ public target and pending-change status, not candidate visibility or access.
 Optional expected predicates reuse that same native compiler and differential
 plan to require exact expected or desired persisted text/parsed state,
 including absence, without extra native reads or inferred logical equivalence.
+Native page layout replacement supports optional complete expected trees
+through the existing bounded compiler and exact parsed native comparison.
+Implicit or unrepresentable collapsed metadata is not inferred to match;
+fresh observed UI identities, no-write replay and exact layout/observed
+untargeted page/widget readback preserve the existing authority boundary.
 Native Card/Card List layout replacement supports an optional complete expected
 tree using the same stable-column compiler twice, exact parsed native tree
 comparison, no-write replay and verified widget/field preservation. Implicit

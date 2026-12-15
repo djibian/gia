@@ -585,7 +585,7 @@ const pageLayoutUpdateSchema = z
       .max(MAX_NORMALIZED_LAYOUT_WIDGET_IDS)
       .optional()
   })
-  .strict();
+  .strict().meta({id:"GiaPageLayout"});
 
 const formParagraphSchema = z.object({
   type: z.literal("paragraph"), text: z.string().max(300),
@@ -2362,7 +2362,8 @@ export function registerLeanTools(
             preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             pageId: positiveIdSchema,
-            layout: pageLayoutUpdateSchema
+            layout: pageLayoutUpdateSchema,
+            expected: pageLayoutUpdateSchema.optional()
           })
           .strict(),
         z
@@ -2492,7 +2493,8 @@ export function registerLeanTools(
                 input.documentId,
                 input.pageId,
                 input.layout,
-                ...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}]
+                ...(input.preview===true||input.expected!==undefined?[{...(input.preview===true?{preview:true}:{}),
+                  ...(input.expected!==undefined?{expected:input.expected}:{})}] as const:[])
               )
             );
           case "update_form_layout":

@@ -65,7 +65,7 @@ import {
   type GridOptionsUpdateInput
 } from "./gridOptions.js";
 import {
-  resolvePageLayoutUpdate,
+  resolvePageLayoutUpdate, guardPageLayout,
   type PageLayoutUpdateInput
 } from "./pageLayout.js";
 import {
@@ -1492,7 +1492,7 @@ export class AuthorizedGristService {
   async updatePageLayout(
     documentIdOrUrl: string,
     pageId: number,
-    layout: PageLayoutUpdateInput, options:{preview?:boolean}={}
+    layout: PageLayoutUpdateInput, options:{preview?:boolean;expected?:PageLayoutUpdateInput}={}
   ): Promise<unknown> {
     if (!Number.isInteger(pageId) || pageId < 1) {
       throw new Error("Grist page ID must be a positive integer.");
@@ -1518,13 +1518,24 @@ export class AuthorizedGristService {
       const result = (current: typeof page, changed: boolean) => ({
         documentId: id,
         changed,
+        ...(options.expected!==undefined?{persistedPageLayoutVerified:true,nativeRenderingQualified:false}:{}),
         page: {
           ...projectPublicPage(current),
           widgetCount: current.widgets.length,
           widgetIds: current.widgets.map(widget => widget.id)
         }
       });
-      const changed=!sameJsonValue(page.layoutNormalized,resolved.expectedLayout);
+      const guarded=options.expected!==undefined;
+      const changed=options.expected===undefined
+        ? !sameJsonValue(page.layoutNormalized,resolved.expectedLayout)
+        : guardPageLayout(page.layoutSpec,page.widgets.map(widget=>widget.id),resolved,options.expected);
+      if(guarded){
+        const fresh=await this.loadDocumentUi(id);
+        assertCompleteUiSnapshot(fresh);
+        if(!sameUiCreationSnapshot(before,fresh,"views")||
+          !isDeepStrictEqual(before[NATIVE_UI_IDENTITIES],fresh[NATIVE_UI_IDENTITIES]))
+          throw Error("Native page layout or observed UI identity changed before writing; reconcile first.");
+      }
       if(options.preview===true)return {documentId:id,pageId,preview:true,pendingChange:changed};
       if (!changed) {
         return result(page, false);
@@ -1545,6 +1556,14 @@ export class AuthorizedGristService {
           throw new Error(
             `Updated page ${pageId} did not match the requested normalized layout on re-read.`
           );
+        }
+        if(guarded){
+          const withoutLayout=(p:typeof page)=>p.id===pageId
+            ? {...p,layoutSpec:undefined,layoutNormalized:undefined,layoutNormalizationIncomplete:undefined}:p;
+          if(!isDeepStrictEqual(updatedPage.layoutSpec,resolved.layoutSpec)||
+            !isDeepStrictEqual(after[NATIVE_UI_IDENTITIES],before[NATIVE_UI_IDENTITIES])||
+            !isDeepStrictEqual(after.pages.map(withoutLayout),before.pages.map(withoutLayout)))
+            throw Error("Guarded native page layout did not preserve observed UI identities or untargeted page/widget state.");
         }
         return result(updatedPage, true);
       } catch (error) {

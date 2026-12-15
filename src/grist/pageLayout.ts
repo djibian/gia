@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 export const MAX_NORMALIZED_LAYOUT_NODES = 1000;
 export const MAX_NORMALIZED_LAYOUT_DEPTH = 50;
 export const MAX_NORMALIZED_LAYOUT_WIDGET_IDS = 1000;
@@ -229,6 +231,16 @@ export function resolvePageLayoutUpdate(
     layoutSpecJson: JSON.stringify(layoutSpec),
     expectedLayout
   };
+}
+
+/** Compare the exact parsed tree, not the lossy normalized projection. */
+export function guardPageLayout(current:unknown,widgetIds:readonly number[],
+  desired:ResolvedPageLayoutUpdate,expected:PageLayoutUpdateInput):boolean {
+  const prior=resolvePageLayoutUpdate(expected,widgetIds);
+  const changed=!isDeepStrictEqual(current,desired.layoutSpec);
+  if(changed&&!isDeepStrictEqual(current,prior.layoutSpec))
+    throw Error("Native page layout conflicts with expected and desired state; reconcile first.");
+  return changed;
 }
 
 /**

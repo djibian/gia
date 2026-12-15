@@ -5,7 +5,7 @@ import {
   MAX_NORMALIZED_LAYOUT_DEPTH,
   MAX_NORMALIZED_LAYOUT_NODES,
   normalizePageLayout,
-  resolvePageLayoutUpdate
+  resolvePageLayoutUpdate, guardPageLayout
 } from "../src/grist/pageLayout.js";
 
 test("normalizes BoxSpec leaves to stable widget IDs", () => {
@@ -261,4 +261,20 @@ test("layout mutation enforces the same depth bound as normalization", () => {
     () => resolvePageLayoutUpdate({ root }, [1]),
     /maximum depth/
   );
+});
+
+test("guarded page layout compares complete native trees, including unprojected collapsed sizes",()=>{
+  const ids=[1,2,3];
+  const prior={root:{kind:"group" as const,children:[{kind:"widget" as const,widgetId:1},{kind:"widget" as const,widgetId:2}]},collapsedWidgetIds:[3]};
+  const desired={root:{kind:"group" as const,children:[...prior.root.children].reverse()},collapsedWidgetIds:[3]};
+  const before=resolvePageLayoutUpdate(prior,ids),plan=resolvePageLayoutUpdate(desired,ids);
+  assert.equal(guardPageLayout(before.layoutSpec,ids,plan,prior),true);
+  assert.equal(guardPageLayout(plan.layoutSpec,ids,plan,prior),false);
+  assert.throws(()=>guardPageLayout(before.layoutSpec,ids,plan,desired),/conflicts/);
+  assert.throws(()=>guardPageLayout(plan.layoutSpec,ids,plan,{root:prior.root.children[0]!}),/missing widget/);
+  assert.throws(()=>guardPageLayout(undefined,ids,plan,prior),/conflicts/);
+  const hiddenSize={...before.layoutSpec,collapsed:[{leaf:3,size:25}]};
+  assert.deepEqual(normalizePageLayout(hiddenSize,ids).layoutNormalized,before.expectedLayout);
+  assert.throws(()=>guardPageLayout(hiddenSize,ids,plan,prior),/conflicts/);
+  assert.throws(()=>guardPageLayout({...before.layoutSpec,collapsed:[]},ids,plan,prior),/conflicts/);
 });

@@ -7910,6 +7910,36 @@ async function run(): Promise<void> {
         `${docPath}/tables/_grist_Views/records?hidden=true`) as MetaRecords;
       return views.records.find(row => row.id === batchPageId)?.fields.layoutSpec;
     };
+    const guardLayoutBefore=await constructionUiRead();
+    const guardLayoutPrior=pageLayoutIntent.layout;
+    const guardLayoutChildren=guardLayoutPrior.root.children;
+    assert(guardLayoutChildren.length===3,"native_page_layout_guard_fixture");
+    const guardLayoutDesired={root:{kind:"group",children:[guardLayoutChildren[1],guardLayoutChildren[0]]},
+      collapsedWidgetIds:[guardLayoutChildren[2]!.widgetId]};
+    const guardLayoutThird={root:{kind:"group",children:[...guardLayoutChildren].reverse()}};
+    const guardLayout={...pageLayoutIntent,layout:guardLayoutDesired,expected:guardLayoutPrior};
+    for(const preview of [true,undefined]){
+      await callToolExpectError(bridgeBaseUrl,"grist_change_ui",{...guardLayout,expected:guardLayoutThird,...(preview?{preview}:{})});
+      assert(isDeepStrictEqual(await constructionUiRead(),guardLayoutBefore),"native_page_layout_guard_conflict_changed");
+    }
+    const guardLayoutPreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...guardLayout,preview:true}),"native_page_layout_guard_preview");
+    assert(guardLayoutPreview.pendingChange===true&&isDeepStrictEqual(await constructionUiRead(),guardLayoutBefore),"native_page_layout_guard_preview_changed");
+    const guardLayoutApplied=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guardLayout),"native_page_layout_guard_apply");
+    const guardLayoutAfter=await constructionUiRead();
+    const withoutBatchLayout=(snapshot:unknown[])=>snapshot.map((entry,index)=>index===1?
+      (entry as MetaRecords).records.map(row=>row.id===batchPageId?{...row,fields:{...row.fields,layoutSpec:undefined}}:row):entry);
+    assert(guardLayoutApplied.changed===true&&guardLayoutApplied.persistedPageLayoutVerified===true&&
+      isDeepStrictEqual(JSON.parse(String(await readBatchPageLayout())),{
+        children:[{leaf:guardLayoutChildren[1]!.widgetId},{leaf:guardLayoutChildren[0]!.widgetId}],
+        collapsed:[{leaf:guardLayoutChildren[2]!.widgetId}]} )&&
+      isDeepStrictEqual(withoutBatchLayout(guardLayoutAfter),withoutBatchLayout(guardLayoutBefore)),"native_page_layout_guard_apply_wrong");
+    const guardLayoutReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",guardLayout),"native_page_layout_guard_replay");
+    assert(guardLayoutReplay.changed===false&&guardLayoutReplay.persistedPageLayoutVerified===true&&
+      isDeepStrictEqual(await constructionUiRead(),guardLayoutAfter),"native_page_layout_guard_replay_changed");
+    const guardLayoutRestore=resultJson(await callTool(bridgeBaseUrl,"grist_change_ui",{...guardLayout,layout:guardLayoutPrior,expected:guardLayoutDesired}),"native_page_layout_guard_restore");
+    assert(guardLayoutRestore.changed===true&&guardLayoutRestore.persistedPageLayoutVerified===true&&
+      isDeepStrictEqual(JSON.parse(String(await readBatchPageLayout())),{children:guardLayoutChildren.map(item=>({leaf:item.widgetId}))})&&
+      isDeepStrictEqual(withoutBatchLayout(await constructionUiRead()),withoutBatchLayout(guardLayoutBefore)),"native_page_layout_guard_restore_wrong");
     const originalLayout = await readBatchPageLayout();
     assert(typeof originalLayout === "string" && originalLayout.length > 0,
       "native_widget_reconciliation_missing_configured_layout");
