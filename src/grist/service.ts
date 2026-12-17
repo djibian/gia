@@ -575,19 +575,21 @@ export class GristService {
 
   async updateDocument(
     documentIdOrUrl: string,
-    update: DocumentMetadataUpdateInput
+    update: DocumentMetadataUpdateInput,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     const documentId = await this.accessPolicy.assertDocumentAllowed(documentIdOrUrl);
+    const preview=options.preview===true;
     if (update.locale !== undefined) {
       if (update.name !== undefined || update.type !== undefined || update.timezone !== undefined)
         throw Error("Send locale separately from other metadata.");
-      return this.updateDocumentLocale(documentId, update.locale);
+      return this.updateDocumentLocale(documentId, update.locale, preview);
     }
     if (update.timezone !== undefined) {
       if (update.name !== undefined || update.type !== undefined) {
         throw new Error("Send a timezone update separately from a name or type update.");
       }
-      return this.updateDocumentTimezone(documentId, update.timezone);
+      return this.updateDocumentTimezone(documentId, update.timezone, preview);
     }
     if (update.name === undefined && update.type === undefined) {
       throw new Error("At least one document metadata field must be updated.");
@@ -611,7 +613,9 @@ export class GristService {
       name: requestedName ?? before.name,
       type: update.type ?? before.type
     };
-    if (before.name === expected.name && before.type === expected.type) {
+    const changed=before.name!==expected.name||before.type!==expected.type;
+    if(preview)return {documentId,preview:true,pendingNativeDispatch:changed};
+    if (!changed) {
       return { document: before, changed: false };
     }
 
@@ -645,12 +649,13 @@ export class GristService {
     }
   }
 
-  private async updateDocumentLocale(documentId: string, locale: string): Promise<unknown> {
+  private async updateDocumentLocale(documentId: string, locale: string, preview:boolean): Promise<unknown> {
     const read = () => this.client.queryRecords(documentId, "_grist_DocInfo", {
       limit: 2, hidden: true
     });
     const before = await read();
     const plan = planDocumentLocaleUpdate(before, locale);
+    if(preview)return {documentId,preview:true,pendingNativeDispatch:plan.changed};
     if (!plan.changed) return { documentId,
       settings: projectDocumentSettings(before), changed: false };
     await this.client.applyUserActions(documentId, [
@@ -669,11 +674,12 @@ export class GristService {
     }
   }
 
-  private async updateDocumentTimezone(documentId: string, value: string): Promise<unknown> {
+  private async updateDocumentTimezone(documentId: string, value: string, preview:boolean): Promise<unknown> {
     const timezone = DOCUMENT_TIMEZONE_CHOICES.find(choice => choice === value);
     if (!timezone) throw new Error("Timezone must be UTC or Europe/Paris for the qualified native settings update.");
     const before = await this.readDocumentSettings(documentId);
     if (!before.timezone) throw new Error("Current Grist timezone metadata is unavailable.");
+    if(preview)return {documentId,preview:true,pendingNativeDispatch:before.timezone!==timezone};
     if (before.timezone === timezone) return { documentId, settings: before, changed: false };
 
     await this.client.applyUserActions(documentId, [

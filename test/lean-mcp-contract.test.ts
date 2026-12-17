@@ -2221,3 +2221,16 @@ test("expected row height shares the closed bounded wire mode and standalone sco
     {gridOptions:{...gridOptions,zebraStripes:true}},{...input.update,title:"Other"}])
     assert.equal(schema.safeParse({...input,update}).success,false);
 });
+
+test("document metadata preview forwards only an explicit true flag and retains legacy dispatch",async()=>{
+  const calls:unknown[][]=[];
+  const registration=capture({updateDocument:async(...args:unknown[])=>{calls.push(args);return {};}})
+    .find(entry=>entry.name==="grist_change_structure")!;
+  const schema=registration.options.inputSchema! as z.ZodType;
+  const input={action:"update_document",documentId:"doc",update:{locale:"fr-FR"}};
+  await registration.callback(schema.parse(input));
+  await registration.callback(schema.parse({...input,preview:true}));
+  assert.deepEqual(calls,[["doc",{locale:"fr-FR"}],["doc",{locale:"fr-FR"},{preview:true}]]);
+  for(const request of [{...input,preview:false},{...input,preview:1},{...input,preview:true,update:{locale:"fr-FR",timezone:"UTC"}},{...input,preview:true,update:{}}])
+    assert.equal(schema.safeParse(request).success,false);
+});
