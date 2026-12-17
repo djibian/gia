@@ -1586,6 +1586,7 @@ export function registerLeanTools(
         z
           .object({
             action: z.literal("update_document"),
+            preview:z.literal(true).optional(),
             documentId: documentIdSchema,
             update: documentUpdateSchema
           })
@@ -1990,7 +1991,7 @@ export function registerLeanTools(
                 ...(input.update.locale !== undefined
                   ? { locale: input.update.locale }
                   : {})
-              })
+              },...(input.preview===true?[{preview:true}]:[]) as []|[{preview:boolean}])
             );
           case "update_tables":
             return textResult(

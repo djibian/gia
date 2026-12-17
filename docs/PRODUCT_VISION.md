@@ -291,6 +291,10 @@ field checks with unrestricted bootstrap policy, one native removal and
 bounded native absence observation under unchanged schema. It refuses already
 absent targets rather than treating a reusable row ID as permanent identity;
 native cascade effects are not attested by absence.
+Native document name/type, locale and timezone changes can preview their same
+authorized initial plan, returning identity and pending native dispatch only,
+without additional native reads or a separate planner. No native acceptance,
+reservation, changed state or recalculation is inferred.
 Ordinary table and column PATCH share the explicit rename's bounded fresh
 identity preflight and native resulting-ID correlation. Common reference display
 configuration re-resolves its native plan before dispatch and verifies both

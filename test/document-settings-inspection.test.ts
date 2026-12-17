@@ -97,3 +97,34 @@ test("document inspection retains independently readable settings and reports pr
   assert.deepEqual((await duplicateSettings.getDocumentMetadata("synthetic")).settings,
     { status: "incomplete" });
 });
+
+test("document metadata preview shares native preconditions and returns only dispatch status", async () => {
+  let reads=0;
+  let writes=0;
+  const app=service(async()=>{
+    reads++;
+    return {records:[{id:1,fields:{timezone:"UTC",documentSettings:'{"locale":"fr-FR","opaque":"synthetic-private"}'}}]};
+  },async()=>{writes++;throw Error("unexpected native dispatch");});
+  const preview={preview:true};
+  const result={documentId:"synthetic",preview:true};
+  for(const [update,pendingNativeDispatch] of [
+    [{name:"Application",type:"normal"},false],
+    [{name:"New application"},true],
+    [{type:"template"},true],
+    [{timezone:"UTC"},false],
+    [{timezone:"Europe/Paris"},true],
+    [{locale:"fr-FR"},false],
+    [{locale:"en-US"},true]
+  ] as const){
+    assert.deepEqual(await app.updateDocument("synthetic",update,preview),{...result,pendingNativeDispatch});
+  }
+  assert.equal(reads,4);
+  assert.equal(writes,0);
+  for(const update of [{locale:"de-DE"},{timezone:"Europe/Invalid"},{locale:"fr-FR",timezone:"UTC"},{}]){
+    await assert.rejects(app.updateDocument("synthetic",update,preview));
+  }
+  assert.equal(reads,4);
+  const malformed=service(async()=>({records:[{id:1,fields:{timezone:"invalid",documentSettings:"{"}}]}));
+  await assert.rejects(malformed.updateDocument("synthetic",{locale:"fr-FR"},preview));
+  await assert.rejects(malformed.updateDocument("synthetic",{timezone:"UTC"},preview));
+});

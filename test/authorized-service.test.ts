@@ -581,3 +581,24 @@ test("incoming dependency sets reuse the authorized native acquisition across ta
   await assert.rejects(absent.service.inspectColumnDependencySet("doc",[targets[0]!,{tableId:"Items",columnId:"Absent"}]),/existing visible ordinary column/);
   assert(!absent.calls.includes("_grist_Pages"));
 });
+
+test("document metadata preview retains the schema-write authorization before native preflight",async()=>{
+  let denied=true;
+  const calls:unknown[][]=[];
+  const inner={updateDocument:async(...args:unknown[])=>{calls.push(args);return {};}} as unknown as GristService;
+  const authorization={assertDocumentAllowed:async(_principal:Principal,id:string,capability:string)=>{
+    assert.equal(capability,"doc.schema:write");
+    if(denied)throw Error("schema write denied");
+    return id;
+  }} as unknown as AuthorizationService;
+  const audit={nextRequestId:()=>"request-preview",record:()=>undefined} as unknown as AuditLogger;
+  const principal:Principal={id:"test-client",transport:"mcp",grants:[]};
+  const service=new AuthorizedGristService(inner,authorization,audit,principal,{} as GristUiActionsAdapter);
+  const update={locale:"fr-FR"};
+  await assert.rejects(service.updateDocument("doc-1",update,{preview:true}),/schema write denied/);
+  assert.deepEqual(calls,[]);
+  denied=false;
+  await service.updateDocument("doc-1",update,{preview:true});
+  await service.updateDocument("doc-1",update);
+  assert.deepEqual(calls,[["doc-1",update,{preview:true}],["doc-1",update]]);
+});

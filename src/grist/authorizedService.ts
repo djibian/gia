@@ -3632,10 +3632,11 @@ export class AuthorizedGristService {
 
   async updateDocument(
     documentIdOrUrl: string,
-    update: DocumentMetadataUpdateInput
+    update: DocumentMetadataUpdateInput,
+    options:{preview?:boolean}={}
   ): Promise<unknown> {
     return this.execute("update_document", documentIdOrUrl, 1, (id) =>
-      this.inner.updateDocument(id, update)
+      this.inner.updateDocument(id, update,...(options.preview===true?[options]:[]) as []|[typeof options])
     );
   }
 

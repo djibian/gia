@@ -693,6 +693,18 @@ async function run(): Promise<void> {
       afterRevocation.users.filter(u=>u.email!==grantRecipient)),
       "native_revoke_changed_unrelated_access");
 
+    const metadataPath=`/api/docs/${encodeURIComponent(documentId)}`;
+    const metadataSnapshot=async()=>{
+      const doc=await gristApi(gristBaseUrl,apiKey,metadataPath) as {name:unknown;type:unknown};
+      return {name:doc.name,type:doc.type};
+    };
+    const templatePreviewRequest={action:"update_document",documentId,preview:true,
+      update:{name:"Compatibility Probe Renamed",type:"template"}};
+    const beforeTemplatePreview=await metadataSnapshot();
+    const templatePreview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",templatePreviewRequest),
+      "native_document_metadata_preview");
+    assert(isDeepStrictEqual(templatePreview,{documentId,preview:true,pendingNativeDispatch:true})&&
+      isDeepStrictEqual(await metadataSnapshot(),beforeTemplatePreview),"native_document_metadata_preview_changed");
     const templateMetadata = resultJson(
       await callTool(bridgeBaseUrl, "grist_change_structure", {
         action: "update_document",
@@ -709,6 +721,11 @@ async function run(): Promise<void> {
         : undefined;
     assert(templateDocument?.name === "Compatibility Probe Renamed", "document_rename_not_persisted");
     assert(templateDocument?.type === "template", "document_template_type_not_persisted");
+    const beforeTemplateReplay=await metadataSnapshot();
+    const templateReplay=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",templatePreviewRequest),
+      "native_document_metadata_preview_replay");
+    assert(isDeepStrictEqual(templateReplay,{documentId,preview:true,pendingNativeDispatch:false})&&
+      isDeepStrictEqual(await metadataSnapshot(),beforeTemplateReplay),"native_document_metadata_preview_replay_changed");
 
     const tutorialMetadata = resultJson(
       await callTool(bridgeBaseUrl, "grist_change_structure", {
@@ -5756,9 +5773,19 @@ async function run(): Promise<void> {
         action: "update_document", documentId, update
       });
     }
+    const settingsSnapshot=()=>gristApi(gristBaseUrl,apiKey,`${settingsDocPath}/tables/_grist_DocInfo/records?hidden=true`);
+    const assertSettingsPreview=async(update:{timezone:string}|{locale:string},pendingNativeDispatch:boolean)=>{
+      const before=await settingsSnapshot();
+      const preview=resultJson(await callTool(bridgeBaseUrl,"grist_change_structure",{
+        action:"update_document",documentId,update,preview:true
+      }),"native_document_settings_preview");
+      assert(isDeepStrictEqual(preview,{documentId,preview:true,pendingNativeDispatch})&&
+        isDeepStrictEqual(await settingsSnapshot(),before),"native_document_settings_preview_changed");
+    };
     for (const [timezone, expectedChanged] of [
       ["Europe/Paris", true], ["Europe/Paris", false], ["UTC", true], ["Europe/Paris", true]
     ] as const) {
+      await assertSettingsPreview({timezone},expectedChanged);
       const updateResult = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
         action: "update_document", documentId, update: { timezone }
       }), "native_document_timezone_update");
@@ -5778,6 +5805,7 @@ async function run(): Promise<void> {
       action: "update_document", documentId, update: { locale: "en-US", timezone: "UTC" }
     });
     for (const [locale, changed] of [["en-US", true], ["en-US", false], ["fr-FR", true]] as const) {
+      await assertSettingsPreview({locale},changed);
       const result = resultJson(await callTool(bridgeBaseUrl, "grist_change_structure", {
         action: "update_document", documentId, update: { locale }
       }), "native_document_locale_write") as { changed: boolean; settings: {
