@@ -120,10 +120,14 @@ test("document metadata preview shares native preconditions and returns only dis
   }
   assert.equal(reads,4);
   assert.equal(writes,0);
-  for(const update of [{locale:"de-DE"},{timezone:"Europe/Invalid"},{locale:"fr-FR",timezone:"UTC"},{}]){
+  // Direct service locale validation uses the existing native plan after its read.
+  await assert.rejects(app.updateDocument("synthetic",{locale:"de-DE"},preview),/Unqualified locale/);
+  assert.equal(reads,5);
+  for(const update of [{timezone:"Europe/Invalid"},{locale:"fr-FR",timezone:"UTC"},{}]){
     await assert.rejects(app.updateDocument("synthetic",update,preview));
   }
-  assert.equal(reads,4);
+  assert.equal(reads,5);
+  assert.equal(writes,0);
   const malformed=service(async()=>({records:[{id:1,fields:{timezone:"invalid",documentSettings:"{"}}]}));
   await assert.rejects(malformed.updateDocument("synthetic",{locale:"fr-FR"},preview));
   await assert.rejects(malformed.updateDocument("synthetic",{timezone:"UTC"},preview));
