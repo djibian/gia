@@ -190,6 +190,9 @@ native counts before preview or dispatch, with no-write replay.
 Native grid row-height configuration composes automatic, limited and uniform
 modes through the same verified grid options mechanism, with disposable native
 model and DOM-binding qualification, not pixel-height or access claims.
+Optional prior row-height mode reuses that native observation and verified
+plan, comparing active lines and mode, preserving dormant expansion and
+refusing conflicting state before preview or dispatch without extra reads.
 Incoming direct column dependency inspection composes native visible schema,
 reciprocal identities, explicit trigger dependencies and verified summary grouping
 into bounded public reverse references, without a formula engine or mutation

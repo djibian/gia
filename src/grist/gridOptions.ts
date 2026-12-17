@@ -16,6 +16,7 @@ export type GridRowHeight = {mode:"auto"} | {mode:"limited"|"uniform";lines:numb
 
 export interface GridOptionsUpdateInput {
   rowHeight?: GridRowHeight | undefined;
+  expectedRowHeight?: GridRowHeight | undefined;
   verticalGridlines?: boolean | undefined;
   horizontalGridlines?: boolean | undefined;
   zebraStripes?: boolean | undefined;
@@ -136,6 +137,12 @@ export function inspectGridRowHeight(widget:GridWidgetTarget):
     {status:"observed",mode:uniform?"uniform":"limited",lines};
 }
 
+function validGridRowHeight(value:GridRowHeight):boolean {
+  return !!record(value)&&(value.mode==="auto"?Object.keys(value).length===1:
+    (value.mode==="limited"||value.mode==="uniform")&&Object.keys(value).length===2&&
+    Number.isSafeInteger(value.lines)&&value.lines>=1&&value.lines<=MAX_GRID_ROW_HEIGHT_LINES);
+}
+
 type GridFieldMetadata = {tables:unknown;fields:unknown};
 
 /** Native ViewSectionRec.numFrozen clamps the persisted count to leave one field unfrozen. */
@@ -184,6 +191,9 @@ export function resolveGridOptionsUpdate(
   if(update.expectedFrozenColumnIds!==undefined&&(!update.frozenColumnIds||
       Object.entries(update).some(([key,value])=>key!=="frozenColumnIds"&&key!=="expectedFrozenColumnIds"&&value!==undefined)))
     throw Error("Expected frozen prefix requires a standalone desired frozen prefix.");
+  if(update.expectedRowHeight!==undefined&&(!update.rowHeight||
+      Object.entries(update).some(([key,value])=>key!=="rowHeight"&&key!=="expectedRowHeight"&&value!==undefined)))
+    throw Error("Expected row height requires a standalone desired row height.");
 
   const currentOptions =
     widget.options === undefined || widget.options === null
@@ -214,11 +224,18 @@ export function resolveGridOptionsUpdate(
 
   if(update.rowHeight!==undefined){
     const previous=inspectGridRowHeight(widget),desired=update.rowHeight;
-    if(previous.status!=="observed"||!desired||
-      (desired.mode==="auto"?Object.keys(desired).length!==1:
-        !["limited","uniform"].includes(desired.mode)||Object.keys(desired).length!==2||
-        !Number.isSafeInteger(desired.lines)||desired.lines<1||desired.lines>MAX_GRID_ROW_HEIGHT_LINES))
+    if(previous.status!=="observed"||!validGridRowHeight(desired))
       throw Error("Row height requires a supported mode and bounded native line count; malformed current options refused.");
+    const expected=update.expectedRowHeight;
+    if(expected!==undefined){
+      if(!widget.tableId||!PUBLIC_FORMULA_COLUMN_ID.test(widget.tableId)||!widget.tableRef||
+          !record(widget.options)||!validGridRowHeight(expected))
+        throw Error("Expected row height requires a public table, native options object and valid prior mode.");
+      const matches=(value:GridRowHeight)=>previous.mode===value.mode&&
+        (value.mode==="auto"||(previous.mode!=="auto"&&previous.lines===value.lines));
+      if(!matches(expected)&&!matches(desired))
+        throw Error("Native row height conflicts with expected and desired state; reconcile first.");
+    }
     if(desired.mode==="auto"){
       // Native auto removes the limit, retaining the dormant expansion preference.
       if(previous.mode!=="auto")delete options.rowHeight;

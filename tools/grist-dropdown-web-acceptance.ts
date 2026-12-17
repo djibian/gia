@@ -422,10 +422,22 @@ async function run({ baseUrl, version }: DisposableGrist): Promise<void> {
         await observeFrozen([]);
         // Observe native configuration, class binding and CSS variable on the
         // same grid; no pixel-height approximation or production browser.
-        for(const rowHeight of [{mode:"limited",lines:3},{mode:"uniform",lines:3},{mode:"auto"}] as const){
-          const result=await callTool(bridge.baseUrl,"grist_change_ui",{
-            action:"update_widget",documentId:docId,pageId,widgetId:section.id,update:{gridOptions:{rowHeight}}
-          }) as {changed:boolean;persistedRowHeightVerified:boolean;widget:{gridRowHeight:unknown}};
+        const heights=[{mode:"auto"},{mode:"limited",lines:3},{mode:"uniform",lines:3},{mode:"auto"}] as const;
+        for(let i=1;i<heights.length;i++){
+          const rowHeight=heights[i]!,expectedRowHeight=heights[i-1]!;
+          const request={action:"update_widget",documentId:docId,pageId,widgetId:section.id,
+            update:{gridOptions:{rowHeight,expectedRowHeight}}};
+          const beforeHeight=await readMeta("_grist_Views_section");
+          const rejected=await callTool(bridge.baseUrl,"grist_change_ui",{
+            ...request,update:{gridOptions:{rowHeight,expectedRowHeight:{mode:"uniform",lines:99}}}
+          }).then(()=>false,()=>true);
+          assertThat(rejected&&isDeepStrictEqual(await readMeta("_grist_Views_section"),beforeHeight),"native_row_height_guard_conflict");
+          const preview=await callTool(bridge.baseUrl,"grist_change_ui",{...request,preview:true}) as {preview:boolean;pendingNativeDispatch:boolean};
+          assertThat(preview.preview&&preview.pendingNativeDispatch&&isDeepStrictEqual(await readMeta("_grist_Views_section"),beforeHeight),"native_row_height_guard_preview");
+          const result=await callTool(bridge.baseUrl,"grist_change_ui",request) as {changed:boolean;persistedRowHeightVerified:boolean;widget:{gridRowHeight:unknown}};
+          const afterHeight=await readMeta("_grist_Views_section");
+          const replay=await callTool(bridge.baseUrl,"grist_change_ui",request) as {changed:boolean;persistedRowHeightVerified:boolean};
+          assertThat(!replay.changed&&replay.persistedRowHeightVerified&&isDeepStrictEqual(await readMeta("_grist_Views_section"),afterHeight),"native_row_height_guard_replay");
           const expected={status:"observed",...rowHeight};
           assertThat(result.changed&&result.persistedRowHeightVerified&&
             isDeepStrictEqual(result.widget.gridRowHeight,expected),"native_row_height_persistence_wrong");

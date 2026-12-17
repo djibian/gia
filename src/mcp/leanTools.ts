@@ -498,17 +498,20 @@ const widgetFilterUpdateSchema = z
 const frozenPrefixSchema=z.array(publicStableIdSchema).max(MAX_WIDGET_VISIBLE_FIELDS-1)
   .refine(ids=>new Set(ids).size===ids.length).meta({id:"GiaFrozenPrefix"});
 
+const gridRowHeightSchema=z.discriminatedUnion("mode",[
+  z.object({mode:z.literal("auto")}).strict(),
+  z.object({mode:z.literal("limited"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict(),
+  z.object({mode:z.literal("uniform"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict()
+]).meta({id:"GiaGridRowHeight"});
+
 const gridOptionsUpdateSchema = z
   .object({
     verticalGridlines: z.boolean().optional(),
     horizontalGridlines: z.boolean().optional(),
     zebraStripes: z.boolean().optional(),
     rowNumbers: z.enum(GRID_ROW_NUMBER_MODES).optional(),
-    rowHeight:z.discriminatedUnion("mode",[
-      z.object({mode:z.literal("auto")}).strict(),
-      z.object({mode:z.literal("limited"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict(),
-      z.object({mode:z.literal("uniform"),lines:z.number().int().min(1).max(MAX_GRID_ROW_HEIGHT_LINES)}).strict()
-    ]).optional(),
+    rowHeight:gridRowHeightSchema.optional(),
+    expectedRowHeight:gridRowHeightSchema.optional(),
     frozenColumnIds: frozenPrefixSchema.optional(),
     expectedFrozenColumnIds: frozenPrefixSchema.optional()
   })
@@ -522,7 +525,10 @@ const gridOptionsUpdateSchema = z
     "At least one grid display option must be supplied."
   ).refine(value=>value.expectedFrozenColumnIds===undefined||(value.frozenColumnIds!==undefined&&
     Object.entries(value).every(([key,field])=>key==="frozenColumnIds"||key==="expectedFrozenColumnIds"||field===undefined)),
-    "Expected frozen prefix requires a standalone desired frozen prefix.");
+    "Expected frozen prefix requires a standalone desired frozen prefix.")
+  .refine(value=>value.expectedRowHeight===undefined||(value.rowHeight!==undefined&&
+    Object.entries(value).every(([key,field])=>key==="rowHeight"||key==="expectedRowHeight"||field===undefined)),
+    "Expected row height requires a standalone desired row height.");
 
 const pageOrderSchema=z.array(positiveIdSchema).min(1).max(MAX_PAGE_ORDER_PAGES)
   .refine(ids=>new Set(ids).size===ids.length,"Page IDs must be unique.").meta({id:"GiaPageOrder"});
@@ -801,6 +807,7 @@ function normalizeWidgetUpdate(
               ? { rowNumbers: update.gridOptions.rowNumbers }
               : {}),
             ...(update.gridOptions.rowHeight !== undefined ? {rowHeight:update.gridOptions.rowHeight} : {}),
+            ...(update.gridOptions.expectedRowHeight !== undefined ? {expectedRowHeight:update.gridOptions.expectedRowHeight} : {}),
             ...(update.gridOptions.frozenColumnIds !== undefined
               ? { frozenColumnIds: update.gridOptions.frozenColumnIds }
               : {}),
