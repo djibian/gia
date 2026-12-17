@@ -4,7 +4,12 @@ Gia implements [MCP contract major 3](MCP-CONTRACT.md) with ten tools.
 
 ## Selected unfinished work
 
-No selected unfinished work.
+Expose the existing authorized initial plans for native document name/type,
+locale and timezone reconciliation as a no-write preview through the current
+`update_document` action. Return only document identity and pending native
+dispatch; retain existing validation, independent native paths and scope.
+Qualify pending and no-op previews against disposable native metadata, without
+claiming native acceptance, reservation, changed state or recalculation.
 
 ## Deferred work
 
